@@ -53,3 +53,41 @@ export function settleAgeUps(clicks, times) {
     return { ...c, reachedAt: i < times.length ? times[i++] : null, exact: true };
   });
 }
+
+/**
+ * What the game shows over the map, in time order: what players wrote, each
+ * age arrival and each resignation. `replay` gives the chat (`data.chat`), the
+ * arrivals (`ageMarks()`, exact with the notices, else estimated) and
+ * `resignedAt`. Entries: { id, t, player, kind: 'chat' | 'age' | 'resign', text?, team?, age? }.
+ */
+export function messageFeed(replay) {
+  const feed = [];
+  for (const c of playerChat(replay.data)) {
+    feed.push({ t: c.t, player: c.player, kind: 'chat', text: c.message, team: c.channel != null && c.channel !== 0 });
+  }
+  for (const m of replay.ageMarks()) feed.push({ t: m.t, player: m.player, kind: 'age', age: m.age });
+  for (const [player, t] of replay.resignedAt ?? []) feed.push({ t, player, kind: 'resign' });
+  feed.sort((a, b) => a.t - b.t || (a.player ?? 0) - (b.player ?? 0));
+  return feed.map((e, id) => ({ id, ...e }));
+}
+
+/** Game ms a line stays on screen: about 10 s of real time at any speed. */
+export function feedWindow(speed) {
+  return Math.max(20_000, speed * 10_000);
+}
+
+/**
+ * Lines on screen at t: those of the last `windowMs`, at most `max` (the
+ * newest), each with `fade` (1 while fresh, down to 0 at the end of its time).
+ */
+export function visibleFeed(feed, t, { windowMs = 20_000, max = 6 } = {}) {
+  const lines = [];
+  for (let i = feed.length - 1; i >= 0 && lines.length < max; i--) {
+    const e = feed[i];
+    if (e.t > t) continue;
+    const age = t - e.t;
+    if (age >= windowMs) break;
+    lines.push({ ...e, fade: Math.min(1, (windowMs - age) / (windowMs * 0.25)) });
+  }
+  return lines.reverse();
+}

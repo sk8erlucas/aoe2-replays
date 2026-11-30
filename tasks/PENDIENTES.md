@@ -2,7 +2,7 @@
 
 Lista general de lo que falta, separado entre lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Las pruebas a mano (navegador, celular, Safari, Docker) están en [`PRUEBAS.md`](./PRUEBAS.md).
 
-Planes abiertos, con más detalle: [08 experiencia de juego](./08-experiencia-de-juego.md), [10 SEO y redes](./10-seo-y-redes.md), [11 apertura pública](./11-apertura-publica.md), [13 cuentas](./13-cuentas.md), [18 visores de partida](./18-visores-de-partida.md) y [26 vida y muertes](./26-vida-y-muertes.md). Los terminados, o con poco pendiente, están en [`done/`](./done/): lo que les quedaba abierto pasó a esta lista el 25/11/2026.
+Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 apertura pública](./11-apertura-publica.md) y [13 cuentas](./13-cuentas.md). Los terminados, o con poco pendiente, están en [`done/`](./done/): lo que les quedaba abierto pasó a esta lista (el 25/11/2026, y el 30/11/2026 los planes 08, 18 y 26).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -23,8 +23,8 @@ Planes abiertos, con más detalle: [08 experiencia de juego](./08-experiencia-de
 ## Automático (se puede avanzar sin vos)
 
 ### Motor del visor (estimaciones)
-- [ ] Castillos y torres que tiran edificios por orden del jugador: hoy dibujan las flechas y cuentan para la regla del asalto, pero no les sacan vida ([26](./26-vida-y-muertes.md)).
-- [ ] **Peleas**: que empiecen cuando en el juego (responder al que pega desde lejos, el asedio dispara solo, unidades que se juntan antes de atacar); monjes, regeneración, Química y Balística, altura, aldeanos que reparan ([25](./done/25-bosques-flechas-y-soldados.md), [26](./26-vida-y-muertes.md)).
+- [ ] Castillos y torres que tiran edificios por orden del jugador: hoy dibujan las flechas y cuentan para la regla del asalto, pero no les sacan vida ([26](./done/26-vida-y-muertes.md)).
+- [ ] **Peleas**: que empiecen cuando en el juego (responder al que pega desde lejos, el asedio dispara solo, unidades que se juntan antes de atacar); monjes, regeneración, Química y Balística, altura, aldeanos que reparan ([25](./done/25-bosques-flechas-y-soldados.md), [26](./done/26-vida-y-muertes.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
 - [ ] `SPECIAL` con `order_id` 8 (grupos de aldeanos, sin objetivo) y 1 (militares): sin identificar ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Colas con Shift de otras órdenes (mover, recolectar): hoy se toman como reemplazo ([17](./done/17-murallas-jabalies-granjas.md)).
@@ -36,13 +36,14 @@ Planes abiertos, con más detalle: [08 experiencia de juego](./08-experiencia-de
 - [ ] Costo del motor (~2-5 s en partidas largas de 8): si molesta en celulares, armar la partida en un Web Worker ([16](./done/16-animales-ids-y-video.md)).
 
 ### Visores y análisis
-- [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte) ([18](./18-visores-de-partida.md)).
-- [ ] Configurar los visores: elegir y ordenar, guardarlo, versión compacta en celular ([18](./18-visores-de-partida.md)).
+- [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte) ([18](./done/18-visores-de-partida.md)).
+- [ ] Configurar los visores: elegir y ordenar, guardarlo, versión compacta en celular ([18](./done/18-visores-de-partida.md)).
 - [ ] Más estadísticas por jugador (build orders, APM promedio: piden bajar y procesar sus replays) y partidas destacadas de ELO alto en la portada ([09](./done/09-partidas-online.md), [10](./10-seo-y-redes.md)).
 
 ### Gráficos y sonido
 - [ ] Partir las páginas `b-*-other` del atlas (muros, puertas y edificios únicos juntos, ~23 MB decodificadas en Alta) por tipo de edificio. Necesita otra corrida del extractor (~1,5 h) ([14](./done/14-calidad-grafica.md)).
-- [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise) ([08](./08-experiencia-de-juego.md)).
+- [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
+- [ ] Puertas abiertas y cerradas según las unidades que pasan ([08](./done/08-experiencia-de-juego.md)).
 - [ ] Rehacer las capturas (`public/images/visor`, `og.jpg`, `docs/screenshots`) con la orientación nueva, y dejar el grabador del video demo en `tools/` ([15](./done/15-orientacion-chat-y-herramientas.md), [16](./done/16-animales-ids-y-video.md)).
 - [ ] Revisar el peso de la portada y las capturas en celular ([14](./done/14-calidad-grafica.md)).
 
@@ -56,11 +57,15 @@ Planes abiertos, con más detalle: [08 experiencia de juego](./08-experiencia-de
 ### Parser
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
 
+## Hecho el 30/11/2026
+- **Chat y avisos sobre el mapa**, como en el juego: abajo a la izquierda, arriba del minimapa, cada línea con la hora, la muestra de color y el nombre del jugador; lo que escriben (con "(equipo)" si fue al equipo), cuando cada uno llega a una edad (exacto con los avisos del juego, estimado sin ellos) y cuando abandona. Cada línea dura unos 10 s reales a cualquier velocidad y se desvanece. Botón "Chat" y tecla `C`, guardado en el navegador; si está prendido sale también en el video. Cálculo en `notices.js` (`messageFeed`, `visibleFeed`, `feedWindow`), con tests.
+- **Planes cerrados**: 08 (experiencia de juego), 18 (visores) y 26 (vida y muertes) pasaron a [`done/`](./done/); lo abierto está en esta lista.
+
 ## Hecho el 26/11/2026
-- **Vida de los edificios**: caen cuando sus atacantes les sacan la vida, con la armadura del juego; la regla del asalto queda de respaldo ([26](./26-vida-y-muertes.md)).
+- **Vida de los edificios**: caen cuando sus atacantes les sacan la vida, con la armadura del juego; la regla del asalto queda de respaldo ([26](./done/26-vida-y-muertes.md)).
 - **Flechas con guarnición**: cada unidad adentro de un castillo, torre o centro urbano suma una flecha.
 - **Perfiles ocultos** a pedido del jugador (`HIDDEN_PROFILES`, ver [DEPLOY](../docs/DEPLOY.md)): sin página, búsqueda, vista previa, sitemap ni seguidores; sus partidas siguen. La página de privacidad explica cómo pedirlo.
-- **APM del momento** en la pestaña Resumen del panel ([18](./18-visores-de-partida.md)).
+- **APM del momento** en la pestaña Resumen del panel ([18](./done/18-visores-de-partida.md)).
 - **Lo que más juega cada jugador** en su perfil: civilizaciones y mapas con partidas y % de victorias, sobre las partidas cargadas.
 
 ## Hecho el 25/11/2026
@@ -68,14 +73,14 @@ Planes abiertos, con más detalle: [08 experiencia de juego](./08-experiencia-de
 - **Mejoras del juego en la niebla y los viajes**: `game-data.json` trae ahora los efectos de visión, velocidad y carga, la clase de los edificios y lo que carga cada aldeano (los cazadores, 35). `Replay.attributeAt` los aplica: con Guardia y Patrulla del pueblo las torres y edificios ven más lejos, las edades suben la visión de exploradores y puestos, y con Carretilla y Carro de mano los aldeanos cargan más y caminan más rápido al depositar.
 - **Descripción de las partidas** para buscadores y redes: mapa, modo, tamaño, duración, jugadores con ELO y ganadores ([10](./10-seo-y-redes.md)).
 - **Velocidad con mejoras**: las unidades caminan con su velocidad del momento, con las mejoras de su jugador y los bonus de su civilización (Carretilla, Carro de mano, Crianza, Escuderos...) y la de su tipo mejorado.
-- **Puntajes estimados**: pestaña "Puntaje" en el panel (militar, economía, tecnología y sociedad) ([18](./18-visores-de-partida.md)).
+- **Puntajes estimados**: pestaña "Puntaje" en el panel (militar, economía, tecnología y sociedad) ([18](./done/18-visores-de-partida.md)).
 - **Jugadores en el sitemap** ([10](./10-seo-y-redes.md)).
 - **Cimientos planificados** para todos los edificios: ya estaba desde el plan 21 (la obra arranca cuando llega el primer constructor).
 - **Licencias de las dependencias** revisadas y registradas en [LEGAL](../docs/LEGAL.md) ([11](./11-apertura-publica.md)).
 
 ## Historial
 Lo hecho en cada sesión está en su plan:
-- 22/11/2026: vida y muertes ([26](./26-vida-y-muertes.md)); bosques, flechas y soldados ([25](./done/25-bosques-flechas-y-soldados.md)); mapa explorado y video ([24](./done/24-niebla-viajes-y-video.md)).
+- 22/11/2026: vida y muertes ([26](./done/26-vida-y-muertes.md)); bosques, flechas y soldados ([25](./done/25-bosques-flechas-y-soldados.md)); mapa explorado y video ([24](./done/24-niebla-viajes-y-video.md)).
 - 21/11/2026: niebla, viajes a depositar y video ([24](./done/24-niebla-viajes-y-video.md)).
 - 20/11/2026: recursos por tipo, cancelaciones y población ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - 19/11/2026: puertas, abandonos y pestañas ([22](./done/22-puertas-abandonos-y-pestanas.md)).

@@ -4,7 +4,7 @@ Dirección visual de la web: **pergamino ilustrado**. Papel envejecido, tinta os
 
 Referencia de inspiración (no se copian sus ilustraciones): un sitio con estética de grabado a tinta sobre papel, guardado localmente en `docs/design/referencias/` (fuera de git, es material de terceros).
 
-> El mapa del visor **no** sigue este estilo: es la "ventana al juego" y apunta a parecerse lo más posible a una partida real (ver [`tasks/08-experiencia-de-juego.md`](../tasks/08-experiencia-de-juego.md)). El pergamino es todo lo que rodea al mapa.
+> El mapa del visor **no** sigue este estilo: es la "ventana al juego" y apunta a parecerse lo más posible a una partida real (ver [`tasks/done/08-experiencia-de-juego.md`](../tasks/done/08-experiencia-de-juego.md)). El pergamino es todo lo que rodea al mapa.
 
 ## Principios
 1. **Papel y tinta.** Fondo claro y cálido, texto casi negro con tinte marrón. Nada de blancos puros ni grises fríos.

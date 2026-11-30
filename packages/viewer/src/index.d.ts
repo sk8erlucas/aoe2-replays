@@ -386,6 +386,31 @@ export function isSystemMessage(message: { message: string }): boolean;
 /** The chat without the game's announcements: only what players wrote. */
 export function playerChat(data: ReplayData): ReplayData['chat'];
 
+/** A line the game shows over the map: chat, an age arrival or a resignation. */
+export interface FeedEntry {
+  /** Position in the feed: a stable key. */
+  id: number;
+  t: number;
+  player: number | null;
+  kind: 'chat' | 'age' | 'resign';
+  /** Chat only: what the player wrote (user content: show it as text). */
+  text?: string;
+  /** Chat only: sent to the team. */
+  team?: boolean;
+  /** Age arrivals only: 2 Feudal .. 4 Imperial. */
+  age?: number;
+}
+/** Chat, age arrivals and resignations in time order. */
+export function messageFeed(replay: Replay): FeedEntry[];
+/** Game ms a line stays on screen at this speed (about 10 s of real time). */
+export function feedWindow(speed: number): number;
+/** Lines on screen at t (the newest `max`), with `fade` from 1 to 0 as they expire. */
+export function visibleFeed(
+  feed: FeedEntry[],
+  t: number,
+  options?: { windowMs?: number; max?: number },
+): Array<FeedEntry & { fade: number }>;
+
 export type VideoHeight = 720 | 1080;
 export const VIDEO_SIZES: Record<VideoHeight, [number, number]>;
 /** Length of the video in ms: (to - from) / speed. */

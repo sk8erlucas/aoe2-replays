@@ -3,7 +3,7 @@
 Pregunta de Lucas del 22/11/2026: no vemos la vida de las unidades, entonces ¿cómo sabemos cuándo mueren? ¿No conviene calcular la vida para saberlo más exacto?
 
 ## Cómo se sabe hoy
-El replay no trae vida, daño ni muertes: solo las órdenes de los jugadores (ver [23](./done/23-recursos-cancelaciones-y-exactitud.md#se-puede-hacer-exacto)). El motor estima las muertes **después** de simular la partida (`#estimateFalls`, `#enforcePopulationLimit`):
+El replay no trae vida, daño ni muertes: solo las órdenes de los jugadores (ver [23](./23-recursos-cancelaciones-y-exactitud.md#se-puede-hacer-exacto)). El motor estima las muertes **después** de simular la partida (`#estimateFalls`, `#enforcePopulationLimit`):
 - Exactas: lo borrado por su dueño (`DELETE`) y los animales que se terminan de comer.
 - Estimadas: una unidad mandada a atacar (o a terreno enemigo) que su jugador **nunca vuelve a mover** cae cuando termina la pelea (25 s, `ATTACK_HOLD_MS`), si el jugador siguió jugando al menos un minuto más. Y si un jugador tiene más unidades que población, sobran las que murieron.
 
@@ -72,14 +72,16 @@ Las dos primeras columnas cuentan los soldados con evidencia según la regla de 
 - El motor quedó **más rápido** que antes de esta sesión, porque los muertos dejan de simularse: 2,0 → 1,9 s, 6,4 → 5,3 s y 4,4 → 3,4 s.
 
 ## Falta
+> 30/11/2026: cerrado. Lo abierto quedó en [`PENDIENTES.md`](../PENDIENTES.md) ("Peleas" y "Castillos y torres") y la prueba en el navegador en [`PRUEBAS.md`](../PRUEBAS.md).
+
 - [x] Paso 4 (26/11/2026): vida de los edificios (`#attackBuildings`). Una orden de atacar un edificio con datos de vida dura hasta que cae (antes, 25 s); cada paso de pelea, todo atacante que llegó (asedio, soldados y aldeanos) le pega con el mismo cálculo que a las unidades, contra la armadura del edificio. Un edificio en obra tiene la vida de lo construido. Nadie lo tira antes de la última orden que lo nombra (la del dueño o la de un enemigo sobre él), y queda en `razedBy` quién lo tiró (puntaje militar). La regla del asalto sigue como respaldo, como la evidencia en las unidades: la simulación pega menos que el juego (atacantes sin ID, el asedio que pelea solo). Medido: en `522846419` caen 49 edificios por su vida (7 centros urbanos, 6 castillos) y en total 115 (antes 91); en `522363603`, 19 y 58 (antes 55). El motor tarda lo mismo.
 - [x] Flechas extra: cada unidad guarnecida en un castillo, torre o centro urbano suma una flecha a la andanada (daño y dibujo; todas cuentan, una simplificación).
 - [ ] Que las peleas empiecen cuando en el juego: responder al que pega desde lejos, que el asedio dispare solo, unidades que se juntan antes de atacar.
-- [ ] Monjes (conversión y curación), regeneración, flechas extra de los edificios con guarnición, altura, bonus de equipo.
+- [ ] Monjes (conversión y curación), regeneración, altura, bonus de equipo.
 - [ ] Probar en el navegador: que los ejércitos se achiquen en la pelea y que el panel "Ejército" baje a tiempo.
 
 ## Riesgos y límites
-- **Nunca va a ser exacto**: el juego vuelve a simular la partida con su motor (ver [23](./done/23-recursos-cancelaciones-y-exactitud.md)). El objetivo es que las muertes caigan en el momento correcto cuando el replay lo dice, y que sean razonables cuando no.
+- **Nunca va a ser exacto**: el juego vuelve a simular la partida con su motor (ver [23](./23-recursos-cancelaciones-y-exactitud.md)). El objetivo es que las muertes caigan en el momento correcto cuando el replay lo dice, y que sean razonables cuando no.
 - **Selecciones que se separan**: un jugador que divide un ejército en dos grupos no hace morir a nadie. La regla exige que la unidad no vuelva a aparecer nunca. Las que solo se dejan de usar (quedan quietas en casa) no salen de ningún grupo, así que no dan evidencia.
 - **Costo del paso 3**: un daño por recarga para cada unidad en pelea. Con los pasos 1 y 2 hechos antes, hay muchas menos unidades vivas en la simulación, así que debería compensar.
 - **Datos del juego**: hay que extraerlos de nuevo con el juego instalado (`tools/sprites`), y registrar en `docs/LEGAL.md` si cambia algo.

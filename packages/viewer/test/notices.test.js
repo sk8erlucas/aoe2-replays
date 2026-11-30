@@ -68,3 +68,27 @@ test("the map is turned to the game's orientation: (x, y) -> (y, n - x)", () => 
   assert.deepEqual(out.map.elevation, []);
   assert.deepEqual(data.initial_objects[0], { id: 1, x: 0.5, y: 2.5 }); // the original is untouched
 });
+
+test('message feed: chat, age arrivals and resignations, fading out in order', async () => {
+  const { messageFeed, visibleFeed, feedWindow } = await import('../src/notices.js');
+  const replay = {
+    data: { chat: [...chat, { t: 160_000, player: 1, channel: 2, message: 'push now' }] },
+    ageMarks: () => [{ player: 1, age: 2, t: 140_000 }, { player: 2, age: 2, t: 150_000 }],
+    resignedAt: new Map([[2, 170_000]]),
+  };
+  const feed = messageFeed(replay);
+  assert.deepEqual(feed.map((e) => [e.t, e.kind]), [
+    [1_000, 'chat'], [140_000, 'age'], [150_000, 'age'], [160_000, 'chat'], [170_000, 'resign'],
+  ]);
+  assert.equal(feed[3].team, true);
+  assert.equal(feed[0].team, false);
+
+  const shown = visibleFeed(feed, 166_000, { windowMs: 20_000 });
+  assert.deepEqual(shown.map((e) => e.t), [150_000, 160_000]);
+  assert.ok(shown[0].fade < 1 && shown[0].fade > 0);
+  assert.equal(shown[1].fade, 1);
+  assert.deepEqual(visibleFeed(feed, 165_000, { windowMs: 20_000, max: 1 }).map((e) => e.t), [160_000]);
+  assert.deepEqual(visibleFeed(feed, 100_000), []);
+  assert.equal(feedWindow(2), 20_000);
+  assert.equal(feedWindow(16), 160_000);
+});

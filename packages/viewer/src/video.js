@@ -20,6 +20,7 @@ import {
 } from 'mediabunny';
 import { Renderer } from './render.js';
 import { formatTime } from './engine.js';
+import { visibleFeed } from './notices.js';
 import { AUDIO_BITRATE, BITS_PER_PIXEL, VIDEO_ZOOMS, videoSize } from './videoPlan.js';
 
 // Best first: H.264 MP4 plays everywhere (phones, WhatsApp); WebM as a fallback.
@@ -61,7 +62,8 @@ function abortError() {
  * - `zoom`: 'viewer' (its framing), 'close', 'medium', 'far' or 'map' (all of it).
  * - `vertical`: 9:16 instead of 16:9.
  * - `music`: URLs of tracks to play under the video (in order, looping), or null.
- * - `overlay`: { players: [{ name, color }], watermark: string | null, font: CSS font family }.
+ * - `overlay`: { players: [{ name, color }], watermark: string | null, font: CSS font family,
+ *   table (the players panel), feed (chat and age-up notices) }.
  * - `onProgress(fraction)` is called once per frame; `signal` cancels.
  */
 export async function recordVideo(replay, options) {
@@ -221,7 +223,7 @@ async function musicMix(urls, seconds, signal) {
   return ctx.startRendering();
 }
 
-function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'system-ui, sans-serif', table = null }) {
+function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'system-ui, sans-serif', table = null, feed = null }) {
   const unit = Math.min(w, h) / 720; // sizes are designed for 720p (the short side)
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -248,6 +250,7 @@ function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'sys
   });
 
   if (table) drawTable(ctx, w, t, table, unit, font);
+  if (feed) drawFeed(ctx, w, h, t, feed, unit, font);
 
   if (watermark) {
     ctx.font = `600 ${14 * unit}px ${font}`;
@@ -258,6 +261,60 @@ function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'sys
     ctx.fillText(watermark, w - pad, h - pad - 8 * unit);
   }
   ctx.restore();
+}
+
+// Chat and notices, bottom left: one plate per line, the newest at the bottom,
+// fading out like in the viewer. Long lines are cut (a video can't scroll).
+function drawFeed(ctx, w, h, t, { windowMs, entries }, unit, font) {
+  const lines = visibleFeed(entries, t, { windowMs, max: 6 });
+  if (!lines.length) return;
+  const pad = 6 * unit;
+  const line = 22 * unit;
+  const swatch = 10 * unit;
+  const maxW = w * 0.55;
+  const x0 = 14 * unit;
+  let y = h - 14 * unit - line * lines.length - 2 * unit * (lines.length - 1);
+  ctx.textAlign = 'left';
+  for (const e of lines) {
+    ctx.globalAlpha = e.fade;
+    const time = formatTime(e.t);
+    ctx.font = `500 ${13 * unit}px ${font}`;
+    const timeW = ctx.measureText(time).width + 6 * unit;
+    ctx.font = `600 ${13 * unit}px ${font}`;
+    const who = e.kind === 'chat' ? `${e.name}: ` : `${e.name} `;
+    const whoW = ctx.measureText(who).width;
+    ctx.font = `${e.kind === 'chat' ? '' : 'italic '}500 ${13 * unit}px ${font}`;
+    const swatchW = e.color ? swatch + 5 * unit : 0;
+    let text = e.line;
+    const room = maxW - pad * 2 - timeW - swatchW - whoW;
+    if (ctx.measureText(text).width > room) {
+      while (text.length > 1 && ctx.measureText(`${text}…`).width > room) text = text.slice(0, -1);
+      text = `${text}…`;
+    }
+    const width = pad * 2 + timeW + swatchW + whoW + ctx.measureText(text).width;
+    ctx.fillStyle = 'rgba(11, 12, 13, 0.62)';
+    ctx.fillRect(x0, y, width, line);
+    const mid = y + line / 2;
+    let x = x0 + pad;
+    ctx.font = `500 ${13 * unit}px ${font}`;
+    ctx.fillStyle = 'rgba(243, 234, 216, 0.65)';
+    ctx.fillText(time, x, mid);
+    x += timeW;
+    if (e.color) {
+      ctx.fillStyle = e.color;
+      ctx.fillRect(x, mid - swatch / 2, swatch, swatch);
+      x += swatchW;
+    }
+    ctx.font = `600 ${13 * unit}px ${font}`;
+    ctx.fillStyle = '#f3ead8';
+    ctx.fillText(who, x, mid);
+    x += whoW;
+    ctx.font = `${e.kind === 'chat' ? '' : 'italic '}500 ${13 * unit}px ${font}`;
+    ctx.fillStyle = e.kind === 'chat' ? '#f3ead8' : '#d39a5f';
+    ctx.fillText(text, x, mid);
+    y += line + 2 * unit;
+  }
+  ctx.globalAlpha = 1;
 }
 
 // The viewer's players panel (the tab picked there), top right: a caption, a

@@ -1,5 +1,5 @@
 // '@aoe2-replays/viewer/video': the video encoder (browser only, loads Mediabunny).
-import type { Quality, Renderer, Replay, SpriteSet, TerrainSet, VideoHeight, VideoZoom } from './index';
+import type { FeedEntry, Quality, Renderer, Replay, SpriteSet, TerrainSet, VideoHeight, VideoZoom } from './index';
 
 export interface VideoFormat {
   codec: 'avc' | 'vp9' | 'vp8';
@@ -15,6 +15,13 @@ export interface VideoTable {
   players: Array<{ number: number; name: string; color: string; newTeam?: boolean }>;
   /** Cells by player number at game time t (numbers already formatted are fine). */
   rows: (t: number) => Map<number, Record<string, number | string | null>>;
+}
+/** Chat and age-up notices, drawn bottom left as the viewer shows them. */
+export interface VideoFeed {
+  /** Game ms a line stays on screen. */
+  windowMs: number;
+  /** In time order; `line` is the text after the name (chat or the notice, already translated). */
+  entries: Array<FeedEntry & { name: string; color: string | null; line: string }>;
 }
 export interface VideoOptions {
   /** Game ms. */
@@ -38,7 +45,7 @@ export interface VideoOptions {
   vertical?: boolean;
   /** Tracks to play under the video, in order, looping; null for none. */
   music?: string[] | null;
-  overlay?: { players?: { name: string; color: string }[]; watermark?: string | null; font?: string; table?: VideoTable | null };
+  overlay?: { players?: { name: string; color: string }[]; watermark?: string | null; font?: string; table?: VideoTable | null; feed?: VideoFeed | null };
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
 }

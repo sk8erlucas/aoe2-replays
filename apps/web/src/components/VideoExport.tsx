@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   estimateBytes,
+  feedWindow,
   formatTime,
   videoLengthMs,
   type Quality,
@@ -12,9 +13,10 @@ import {
   type TerrainSet,
   type VideoHeight,
   type VideoZoom,
+  type FeedEntry,
 } from "@aoe2-replays/viewer";
 import type { Player } from "@aoe2-replays/shared";
-import type { VideoFormat, VideoTable } from "@aoe2-replays/viewer/video";
+import type { VideoFeed, VideoFormat, VideoTable } from "@aoe2-replays/viewer/video";
 import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -40,6 +42,8 @@ type Props = {
   color: (n: number) => string | undefined;
   /** The players panel is shown in the viewer: the video draws it too unless unticked. */
   panels: boolean;
+  /** Chat and age-up notices shown over the map in the viewer (null: off): the video draws them too. */
+  feed: FeedEntry[] | null;
   quality: Quality;
   mapName: string | null;
   loadGraphics: () => Promise<[SpriteSet | null, TerrainSet | null]>;
@@ -68,7 +72,7 @@ function slug(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "match";
 }
 
-export function VideoExport({ replay, renderer, now, pause, players, color, panels, quality, mapName, loadGraphics }: Props) {
+export function VideoExport({ replay, renderer, now, pause, players, color, panels, feed, quality, mapName, loadGraphics }: Props) {
   const { t } = useI18n();
   const v = t.viewer.video;
   const { open, setOpen, box } = usePopup();
@@ -129,6 +133,25 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
     return a < end ? { from: a, to: end } : null;
   })();
 
+  // Chat and notices as the viewer writes them, lasting as long on screen as there.
+  function videoFeed(entries: FeedEntry[]): VideoFeed {
+    const o = t.chat.overlay;
+    return {
+      windowMs: feedWindow(speed),
+      entries: entries.map((e) => ({
+        ...e,
+        name: e.player == null ? t.chat.system : (replay.playerByNumber.get(e.player)?.name ?? ""),
+        color: e.player == null ? null : (color(e.player) ?? null),
+        line:
+          e.kind === "chat"
+            ? `${e.team ? `${t.chat.team} ` : ""}${e.text ?? ""}`
+            : e.kind === "age"
+              ? o.advanced(o.ages[e.age ?? 2] ?? "")
+              : o.resigned,
+      })),
+    };
+  }
+
   // The players panel with the tab picked in the viewer, cells as the panel shows them.
   function videoTable(): VideoTable {
     const p = t.viewer.panels;
@@ -180,6 +203,7 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
           watermark: watermark ? location.host : null,
           font: getComputedStyle(document.body).fontFamily,
           table: withPanel ? videoTable() : null,
+          feed: feed ? videoFeed(feed) : null,
         },
         signal: controller.signal,
         onProgress: (p) => {
