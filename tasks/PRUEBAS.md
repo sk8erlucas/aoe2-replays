@@ -19,7 +19,7 @@ Los enlaces van a producción: https://aoe2replays.sitemaster.com.ar. Las partid
 ## Visor: motor y mapa
 - [ ] **Orientación**: una partida conocida comparada con el minimapa del juego ([15](./done/15-orientacion-chat-y-herramientas.md)).
 - [ ] **Edificios que caen por su vida** (nuevo, 26/11/2026): en `522846419` y `522595678`, que los centros urbanos y castillos que caen tengan sentido (en el juego, ¿cayeron?) y que no desaparezcan edificios que siguen en pie. Flechas de más en un castillo o centro urbano con gente adentro (campana).
-- [ ] **Muertes** (`522846419`, pelea del min 39-41): los ejércitos se achican durante la pelea y el panel "Ejército" baja a tiempo ([26](./26-vida-y-muertes.md)).
+- [ ] **Muertes** (`522846419`, pelea del min 39-41): los ejércitos se achican durante la pelea y el panel "Ejército" baja a tiempo ([26](./done/26-vida-y-muertes.md)).
 - [ ] **Flechas** (`522846419`): castillos, torres, centros urbanos y arqueros; también con niebla y en el video ([25](./done/25-bosques-flechas-y-soldados.md)).
 - [ ] **Bosques de abetos** (`522846419`): sin huecos y las unidades los rodean.
 - [ ] **Murallas** (`522846419`, `520532792`): postes en puntas y esquinas; las canceladas no quedan; planificada, en obra y terminada se ven distinto.
@@ -32,6 +32,7 @@ Los enlaces van a producción: https://aoe2replays.sitemaster.com.ar. Las partid
 - [ ] **Reportes de Santiago** (`520532792`, `520299380`): que él confirme murallas, jabalíes y granjas.
 
 ## Visor: interfaz
+- [ ] **Chat sobre el mapa** (nuevo, 30/11/2026, `521966600`, Fibonaku escribe bastante): las líneas aparecen abajo a la izquierda sin tapar el minimapa ni los paneles, se van a los ~10 s a 2x y a 16x, "(equipo)" en el chat de equipo, avisos de edad y abandonos; botón "Chat" y tecla `C`; en celular y pantalla completa; también en el video.
 - [ ] **Puntaje** (nuevo, 25/11/2026): la pestaña nueva del panel entra bien con cinco pestañas, también en celular y en el video; si tenés una partida con los puntajes del juego anotados, comparar.
 - [ ] **Paneles** (`V`): pestañas Aldeanos, Ejército, Recursos y Resumen e investigaciones en curso, en escritorio y celular, y con pantalla completa.
 - [ ] **Pantalla completa** (`Mayús+F`), también en iPhone (sin Fullscreen API: modo a toda la ventana).

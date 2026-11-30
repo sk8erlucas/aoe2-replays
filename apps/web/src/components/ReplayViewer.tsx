@@ -11,8 +11,10 @@ import {
   Replay,
   SpriteSet,
   TerrainSet,
+  feedWindow,
   formatTime,
   lowerQuality,
+  messageFeed,
   pickQuality,
   playerChat,
   toGameOrientation,
@@ -24,6 +26,7 @@ import {
 } from "@aoe2-replays/viewer";
 import { AiContextPanel } from "@/components/AiContextPanel";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
+import { ChatOverlay } from "@/components/ChatOverlay";
 import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels } from "@/components/GamePanels";
 import { MusicControl } from "@/components/MusicControl";
@@ -95,6 +98,18 @@ function readPanels(): boolean {
   return window.matchMedia?.("(min-width: 761px)").matches ?? true;
 }
 
+const CHAT_KEY = "viewer-chat";
+
+/** Chat over the map: on unless turned off before. */
+function readChatOverlay(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(CHAT_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 let gameDataPromise: Promise<GameData | null> | null = null;
 function loadGameData() {
   gameDataPromise ??= fetch("/sprites/game-data.json", { cache: "no-cache" })
@@ -136,6 +151,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   // The engine and renderer get the map turned to the game's orientation; panels keep the original.
   const replay = useMemo(() => new Replay(toGameOrientation(data), { gameData }), [data, gameData]);
   const chatCount = useMemo(() => playerChat(data).length, [data]);
+  const feed = useMemo(() => messageFeed(replay), [replay]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const minimap = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<Renderer | null>(null);
@@ -165,6 +181,16 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   const root = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [panels, setPanels] = useState(readPanels);
+  const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
+
+  function toggleChatOverlay() {
+    setChatOverlay(!chatOverlay);
+    try {
+      localStorage.setItem(CHAT_KEY, chatOverlay ? "off" : "on");
+    } catch {
+      // storage blocked: lasts this visit
+    }
+  }
 
   function togglePanels() {
     setPanels(!panels);
@@ -401,6 +427,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
         if (full && !document.fullscreenElement) setFull(false); // the browser's own full screen exits by itself
       } else if (e.code === "KeyF" && e.shiftKey) toggleFullscreen();
       else if (e.code === "KeyV") togglePanels();
+      else if (e.code === "KeyC") toggleChatOverlay();
       else if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -617,6 +644,9 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
           {panels && !loadingGraphics && (
             <GamePanels replay={replay} t={t} follow={follow} players={players} color={playerColor} />
           )}
+          {chatOverlay && (
+            <ChatOverlay feed={feed} t={t} windowMs={feedWindow(speed)} name={playerName} color={playerColor} />
+          )}
           {loadingGraphics && (
             <div className="stage-loading" role="status">
               {tr.viewer.loadingGraphics}
@@ -805,6 +835,9 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
         <button type="button" aria-pressed={panels} onClick={togglePanels} title={tr.viewer.panels.buttonTitle}>
           {tr.viewer.panels.button}
         </button>
+        <button type="button" aria-pressed={chatOverlay} onClick={toggleChatOverlay} title={tr.chat.overlay.buttonTitle}>
+          {tr.chat.overlay.button}
+        </button>
         <MusicControl playing={playing} />
         <VideoExport
           replay={replay}
@@ -814,6 +847,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
           players={players}
           color={playerColor}
           panels={panels}
+          feed={chatOverlay ? feed : null}
           quality={quality}
           mapName={data.map.name ?? null}
           loadGraphics={() => Promise.all([loadSprites(), loadTerrain()])}
