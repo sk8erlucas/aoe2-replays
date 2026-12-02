@@ -23,7 +23,6 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 ## Automático (se puede avanzar sin vos)
 
 ### Motor del visor (estimaciones)
-- [ ] Castillos y torres que tiran edificios por orden del jugador: hoy dibujan las flechas y cuentan para la regla del asalto, pero no les sacan vida ([26](./done/26-vida-y-muertes.md)).
 - [ ] **Peleas**: que empiecen cuando en el juego (responder al que pega desde lejos, el asedio dispara solo, unidades que se juntan antes de atacar); monjes, regeneración, Química y Balística, altura, aldeanos que reparan ([25](./done/25-bosques-flechas-y-soldados.md), [26](./done/26-vida-y-muertes.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
 - [ ] `SPECIAL` con `order_id` 8 (grupos de aldeanos, sin objetivo) y 1 (militares): sin identificar ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
@@ -52,10 +51,13 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 - [ ] Tests de la API contra una base de prueba en el CI: subida, permisos, expiración, cuentas y favoritos ([13](./13-cuentas.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
-- [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 25/11/2026: Prisma 7.10.1 sigue con `effect` 3.20.0) ([11](./11-apertura-publica.md)).
+- [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 02/12/2026: Prisma 7.10.1, y también la 8.0.0-rc.36, siguen con `effect` 3.20.0) ([11](./11-apertura-publica.md)).
 
 ### Parser
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
+
+## Hecho el 02/12/2026
+- **Castillos y torres contra edificios**: el que su jugador manda a tirarle a un edificio enemigo (con vida en los datos del juego) le saca vida con sus flechas, las de la guarnición incluidas, hasta que cae o recibe otra orden (`#orderShooters`, `#autoFight`); las flechas se dibujan hasta entonces, no solo 25 s. Medido en `522846419` y `522363603`: hay 8 y 0 órdenes así, todas de castillos sobre murallas, y no cambia cuántos edificios caen (116 y 59) ni lo que tarda el motor: el jugador cambia de muralla cada uno o dos segundos y esas murallas ya caían por la regla del asalto (castillo sobre muralla). Se nota con órdenes largas sobre casas, torres o centros urbanos.
 
 ## Hecho el 30/11/2026
 - **Chat y avisos sobre el mapa**, como en el juego: abajo a la izquierda, arriba del minimapa, cada línea con la hora, la muestra de color y el nombre del jugador; lo que escriben (con "(equipo)" si fue al equipo), cuando cada uno llega a una edad (exacto con los avisos del juego, estimado sin ellos) y cuando abandona. Cada línea dura unos 10 s reales a cualquier velocidad y se desvanece. Botón "Chat" y tecla `C`, guardado en el navegador; si está prendido sale también en el video. Cálculo en `notices.js` (`messageFeed`, `visibleFeed`, `feedWindow`), con tests.

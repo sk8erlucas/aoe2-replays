@@ -13,7 +13,8 @@
 // Orders on animals become hunting or herding, orders on enemies an attack of a
 // fixed length (the replay never says who won), and deleted objects disappear.
 // Castles, towers and town centers shoot at enemies in range, and archers and
-// siege at their target (shotsAt): only drawn, arrows take no hit points.
+// siege at their target (shotsAt). Their hits are worked out in #autoFight; a
+// castle or tower told to shoot at an enemy building keeps at it until it falls.
 // Soldiers also fight on their own by stance (STANCE command; aggressive by
 // default), and on attack-move and patrol, what they meet (#autoFight).
 // Deaths, while simulating: a soldier left out when its group is ordered again
@@ -919,6 +920,7 @@ export class Replay {
       if (MOVING_COMMANDS.has(e.type) && e.x != null) {
         this.focusPoints.push({ t: e.t, player: e.player, x: e.x, y: e.y });
       }
+      if (e.type === 'ORDER' || e.type === 'STOP') this.#orderShooters(e, ids);
 
       // A click on an animal says where it is, whoever gives it: after a lure the
       // town center's arrows and gather point on the boar are often the only clicks
@@ -1957,6 +1959,13 @@ export class Replay {
     for (const b of this.#firingBuildings(now)) {
       const side = sides.get(b.player) ?? 0;
       const fire = this.#fire(b);
+      const o = b.shootAt;
+      if (o && o.t <= now && o.target.removedAt > now) {
+        if (Math.hypot(o.target.x - b.x, o.target.y - b.y) <= fire.range + (b.size + o.target.size) / 2) {
+          this.#hit(b, o.target, now, this.#arrows(b, fire, now));
+          continue;
+        }
+      }
       const target = nearest({ at: b, side }, fire.range + b.size / 2);
       if (target && target.u.removedAt > now) this.#hit(b, target.u, now, this.#arrows(b, fire, now));
     }
@@ -1986,6 +1995,25 @@ export class Replay {
       const d = Math.hypot(b.x - at.x, b.y - at.y) - b.size / 2;
       if (d <= reach + 1) this.#hit(u, b, now);
       else if (!at.moving) this.#approach(u, now, b, b.size / 2 + reach, 0);
+    }
+  }
+
+  // Castles and towers told to shoot at an enemy building keep at it (in
+  // #autoFight) until it falls or they get another order; any other order or a
+  // stop lets them go back to the nearest enemies. Buildings without hit points
+  // in the game data are left to the assault rule (#estimateRazed).
+  #orderShooters(e, ids) {
+    for (const id of ids) {
+      const b = this.buildingById.get(id);
+      if (!b || b.player !== e.player || !this.#fire(b)) continue;
+      let target = e.type === 'ORDER' ? this.buildingById.get(e.target_id) : null;
+      if (!target && e.type === 'ORDER' && e.x != null && !this.unitById.has(e.target_id)) {
+        target = this.#enemyBuildingAt(e.player, e.x, e.y, e.t);
+      }
+      const hittable = target && this.#enemies(e.player, target.player) && this.game?.buildings?.[target.typeId]?.hp;
+      if (b.shootAt) b.shootAt.end = e.t;
+      b.shootAt = hittable ? { target, t: e.t, end: Infinity } : null;
+      if (b.shootAt) (b.shootOrders ??= []).push(b.shootAt);
     }
   }
 
@@ -2729,7 +2757,7 @@ export class Replay {
    * centers shoot volleys at the nearest enemies in range, or at what their
    * player told them to; archers and siege at what they were sent to attack,
    * once there. Each: { player, x0, y0, z0, x1, y1, z1, p (0..1 of the way), ball }.
-   * Only how it looks: the replay has no hit points, so nothing falls to these.
+   * Only how it looks: the hit points they take are worked out in #autoFight.
    */
   shotsAt(state) {
     const t = state.t;
@@ -2765,7 +2793,10 @@ export class Replay {
       if (shotT < b.startT + b.buildTime) continue;
       const reach = fire.range + b.size / 2;
       const o = ordered.get(b);
-      if (o && shotT < o.t + ATTACK_HOLD_MS && o.target.removedAt > shotT) {
+      // An order on a building with hit points lasts until it falls (#orderShooters).
+      const holds = o && (shotT < o.t + ATTACK_HOLD_MS
+        || b.shootOrders?.some((x) => x.target === o.target && x.t === o.t && x.end > shotT));
+      if (holds && o.target.removedAt > shotT) {
         const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
         if (Math.hypot(at.x - b.x, at.y - b.y) <= reach + (o.target.size ?? 0) / 2) {
           const arrows = this.#arrows(b, fire, shotT);
