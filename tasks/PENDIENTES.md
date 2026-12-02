@@ -47,7 +47,6 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 - [ ] Revisar el peso de la portada y las capturas en celular ([14](./done/14-calidad-grafica.md)).
 
 ### Web e infraestructura
-- [ ] Renderizar en el servidor lo esencial de `/p/<id>` y `/m/<id>` ([10](./10-seo-y-redes.md)).
 - [ ] Tests de la API contra una base de prueba en el CI: subida, permisos, expiración, cuentas y favoritos ([13](./13-cuentas.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
@@ -57,6 +56,8 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
 
 ## Hecho el 02/12/2026
+- **`/p/<id>` y `/m/<id>` desde el servidor** ([10](./10-seo-y-redes.md)): la página del jugador llega con el perfil, los rankings, lo que más juega y las últimas 20 partidas en el HTML (las fechas se escriben en el navegador, con su zona horaria). La de la partida llega con el mapa, la descripción y los jugadores con enlace a su perfil, que se ven mientras carga el visor. Si aoe2companion falla al armarla, el navegador la pide como antes.
+- **CI**: `npm audit` fallaba por un aviso crítico de `cross-spawn` (≤ 7.0.6, vía Prisma y ESLint); el lockfile sube a 7.1.2, y `typescript-eslint` a 8.74 por un aviso moderado de `minimatch`.
 - **Castillos y torres contra edificios**: el que su jugador manda a tirarle a un edificio enemigo (con vida en los datos del juego) le saca vida con sus flechas, las de la guarnición incluidas, hasta que cae o recibe otra orden (`#orderShooters`, `#autoFight`); las flechas se dibujan hasta entonces, no solo 25 s. Medido en `522846419` y `522363603`: hay 8 y 0 órdenes así, todas de castillos sobre murallas, y no cambia cuántos edificios caen (116 y 59) ni lo que tarda el motor: el jugador cambia de muralla cada uno o dos segundos y esas murallas ya caían por la regla del asalto (castillo sobre muralla). Se nota con órdenes largas sobre casas, torres o centros urbanos.
 
 ## Hecho el 30/11/2026

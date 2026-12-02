@@ -6,7 +6,7 @@ Objetivo: que la gente encuentre el sitio buscando partidas o jugadores, y que c
 Hoy las páginas de jugador (`/p/<id>`) y de partida (`/m/<id>`) se arman en el navegador: los buscadores y las vistas previas de redes ven una página casi vacía. Lo primero es que el servidor entregue el contenido y los metadatos.
 
 - [x] Metadatos por página con `generateMetadata` (título, descripción, URL canónica): portada, jugador (nombre) y partida (si ya está guardada). Desde el 25/11/2026 la descripción de la partida lleva mapa, modo, tamaño, duración, jugadores con ELO y ganadores (`src/lib/matchMeta.ts`).
-- [ ] Renderizar en el servidor lo esencial de `/p/<id>` y `/m/<id>` (datos del jugador, resumen de la partida) para que sea indexable; el visor sigue siendo del lado del cliente
+- [x] Renderizar en el servidor lo esencial de `/p/<id>` y `/m/<id>` (datos del jugador, resumen de la partida) para que sea indexable; el visor sigue siendo del lado del cliente. Hecho el 02/12/2026: `page.tsx` pide los datos (con la caché de aoe2companion) y se los pasa a `ProfileView` o `MatchView`.
 - [x] `robots.txt` y `sitemap.xml` (por ahora el sitemap solo tiene la portada; `/r/` lleva `noindex`):
   - Indexar: portada, jugadores, partidas online.
   - **No indexar** replays subidos (`/r/<id>`, son privados o de enlace) ni páginas de gestión: `noindex` además de excluirlos del sitemap.
