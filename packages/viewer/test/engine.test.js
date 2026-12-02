@@ -1550,6 +1550,38 @@ test('a building told to be attacked falls when its hit points run out, not befo
   assert.ok(named.buildingById.get(202).removedAt > 300_000, 'its owner used it later: still standing then');
 });
 
+test('a castle told to shoot at a building takes its hit points until it falls, and a stop ends it', () => {
+  const objects = [
+    { id: 110, player: 1, type_id: 82, x: 70, y: 70 },
+    { id: 203, player: 2, type_id: 70, x: 76, y: 74 },
+  ];
+  const combat = {
+    buildings: {
+      70: { size: 2, buildTime: 25, class: 3, hp: 550, arm: [[4, 7], [3, 7], [11, 0]] },
+      82: { size: 4, buildTime: 200, class: 3, hp: 4800, arm: [[4, 8], [3, 11]], atk: [[3, 11]], reload: 2 },
+    },
+  };
+  // 4 a hit (11 - 7), 3 arrows every 2 s: 18 a 3 s combat step, so 31 steps from 300 s.
+  const r = battle([
+    { t: 300_000, type: 'ORDER', player: 1, object_ids: [110], target_id: 203, x: 76, y: 74 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
+  ], { objects, combat });
+  const house = r.buildingById.get(203);
+  assert.ok(house.razed, 'razed');
+  assert.equal(house.razedBy, 1);
+  assert.equal(house.removedAt, 393_000);
+  const during = [];
+  for (let t = 360_000; t < 362_000; t += 100) during.push(...r.shotsAt(r.stateAt(t)));
+  assert.ok(during.some((s) => s.x1 === 76 && s.y1 === 74), 'arrows still fly at it after 25 s');
+
+  const stopped = battle([
+    { t: 300_000, type: 'ORDER', player: 1, object_ids: [110], target_id: 203, x: 76, y: 74 },
+    { t: 330_000, type: 'STOP', player: 1, object_ids: [110] },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
+  ], { objects, combat });
+  assert.ok(stopped.buildingById.get(203).removedAt > 800_000, 'told to stop: still standing');
+});
+
 test('APM now counts the actions of the last minute', () => {
   const r = battle([
     { t: 10_000, type: 'MOVE', player: 1, object_ids: [101], x: 20, y: 20 },
