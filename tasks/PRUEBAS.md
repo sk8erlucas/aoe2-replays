@@ -52,6 +52,7 @@ Los enlaces van a producción: https://aoe2replays.sitemaster.com.ar. Las partid
 - [ ] Zoom con dos dedos y que "Automática" elija bien.
 
 ## Web y despliegue
+- [ ] **`/p/` y `/m/` desde el servidor** (nuevo, 02/12/2026): abrir un jugador y una partida y revisar la consola del navegador (sin errores de hidratación), que las fechas salgan en tu hora, que "Cargar más" siga andando y que la partida muestre mapa y jugadores mientras carga el visor.
 - [ ] Next 16 a mano: subida, `/r/`, `/m/` (visor completo: sprites, cámara, análisis, chat, IA) y cambio de idioma ([12](./done/12-next-16.md)).
 - [ ] Imágenes de Docker y un deploy de prueba antes de producción (el build local falla por certificados; lo hace el CI).
 - [ ] Reprocesado de partidas guardadas: contra la base local y en producción con `/m/522164674`.
