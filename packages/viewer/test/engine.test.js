@@ -515,6 +515,41 @@ test('a lured boar walks to where the hunters clicked it, and they eat it there'
   assert.equal(r.unitById.get(406).removedAt, Infinity);
 });
 
+test('hunters done with theirs leave alone a pig its player names later', () => {
+  const r = forest(
+    [
+      { t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 403, x: 20, y: 22 },
+      // The pig next to it is pushed home and eaten only much later.
+      { t: 400_000, type: 'MOVE', player: 1, object_ids: [404], x: 12, y: 12 },
+    ],
+    [
+      { id: 403, player: 1, type_id: 1245, class_id: 58, x: 20, y: 22 },
+      { id: 404, player: 1, type_id: 1245, class_id: 58, x: 23, y: 22 },
+    ],
+    { ...ANIMALS, 1245: { name: 'Pig', category: 'animal' } },
+  );
+  const first = r.unitById.get(403);
+  assert.ok(first.removedAt < 300_000);
+  assert.equal(r.unitById.get(101).activityAt(first.removedAt + 10_000), null);
+  assert.equal(r.unitById.get(404).removedAt, Infinity);
+});
+
+test('a tapir is hunted like a boar, also in replays parsed without its name', () => {
+  const r = forest(
+    [{ t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 405, x: 22, y: 20 }],
+    [
+      { id: 405, player: 0, type_id: 2589, class_id: 10, x: 22, y: 20 },
+      { id: 406, player: 0, type_id: 2589, class_id: 10, x: 25, y: 20 },
+    ],
+    { 2589: { name: null, category: 'animal' } },
+  );
+  assert.equal(r.objectName(2589), 'Tapir');
+  const tapir = r.unitById.get(405);
+  // 340 food at 0.4/s.
+  assert.ok(tapir.removedAt > 800_000 && tapir.removedAt < 900_000, String(tapir.removedAt));
+  assert.equal(r.unitById.get(406).removedAt, Infinity); // never walked to by itself
+});
+
 test('what a player who resigns leaves stays where it was, idle', () => {
   const r = skirmish([
     { t: 40_000, type: 'MOVE', player: 3, object_ids: [301], x: 30, y: 30 },
@@ -1408,6 +1443,24 @@ test('a unit an order names later is still alive then, whatever the fight says',
     { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
   ], { objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }], combat: COMBAT });
   assert.ok(r.unitById.get(201).removedAt > 300_000);
+});
+
+test('health bars: what a fight takes, down to the last hit point while an order names it later', () => {
+  const r = battle([
+    { t: 1000, type: 'MOVE', player: 2, object_ids: [201], x: 52, y: 50 },
+    { t: 300_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }], combat: COMBAT });
+  const villager = r.unitById.get(201);
+  assert.equal(r.healthAt(villager, 0), 1);
+  const health = r.stateAt(250_000).units.find((u) => u.unit === villager).health;
+  assert.ok(health > 0 && health <= 1 / 25 + 1e-9, String(health)); // held at 1 of 25
+  // The damage only grows: earlier on it had more.
+  const times = villager.damage.filter((_, i) => i % 2 === 0);
+  assert.ok(times.length > 1 && r.healthAt(villager, times[0]) > health);
+  assert.equal(r.healthAt(r.unitById.get(150), 250_000), 1);
+  assert.equal(r.healthAt({ player: 0, typeId: 74 }, 0), null);
 });
 
 test('a soldier left out when its group is ordered again died in between', () => {

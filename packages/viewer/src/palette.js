@@ -164,12 +164,16 @@ export const FIRE_PERIOD_MS = 2000;
 export const ARROW_SPEED = 8;
 // Food in a hunted or herded animal, and how fast one villager takes it (per
 // game second, walks included). The animal disappears when its food runs out.
-export const ANIMAL_FOOD = { Sheep: 100, Goose: 100, Turkey: 100, Llama: 100, Pig: 100, Cow: 150, 'Water Buffalo': 150, Goat: 100, Chicken: 75, Deer: 140, Zebra: 140, Ostrich: 140, Boar: 340, Elephant: 340, Rhinoceros: 340 };
+export const ANIMAL_FOOD = { Sheep: 100, Goose: 100, Turkey: 100, Llama: 100, Pig: 100, Cow: 150, 'Water Buffalo': 150, Goat: 100, Chicken: 75, Capybara: 100, Deer: 140, Zebra: 140, Ostrich: 140, Guanaco: 140, Boar: 340, Tapir: 340, Elephant: 340, Rhinoceros: 340 };
 export const DEFAULT_ANIMAL_FOOD = 140;
 export const MEAT_RATE = 0.4;
 // A carcass left with some food rots away in the game; here it vanishes after this long
 // without eaters. Estimated.
 export const CARCASS_ROT_MS = 120_000;
+// An animal its player names again in an order later than this is not one
+// their hunters move on to by themselves: they push it home or send someone to
+// it then (see Replay#laterUse). Estimated.
+export const LATER_USE_MS = 10_000;
 // A unit whose last order was an attack, and that its player never ordered again
 // though they kept playing this long, is taken as fallen in that fight.
 export const FALLEN_AFTER_MS = 60_000;

@@ -195,6 +195,7 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
         camera: renderer.current,
         follow,
         fog: fogHides ? fog : null,
+        healthBars: renderer.current?.healthBars ?? "damaged",
         zoom,
         vertical,
         music: music ? startingAtRandom(TRACKS) : null,

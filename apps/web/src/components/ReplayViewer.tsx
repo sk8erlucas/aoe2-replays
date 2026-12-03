@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReplayData } from "@aoe2-replays/shared";
 import {
   FpsWatch,
+  HEALTH_BAR_MODES,
   PLAYER_COLORS,
   QUALITIES,
   QUALITY_SETTINGS,
@@ -21,6 +22,7 @@ import {
   type FollowMode,
   type LogEntry,
   type GameData,
+  type HealthBarMode,
   type Quality,
   type State,
 } from "@aoe2-replays/viewer";
@@ -99,6 +101,18 @@ function readPanels(): boolean {
 }
 
 const CHAT_KEY = "viewer-chat";
+const HEALTH_KEY = "viewer-health-bars";
+
+/** Health bars: on damaged units and buildings unless chosen otherwise before. */
+function readHealthBars(): HealthBarMode {
+  if (typeof window === "undefined") return "damaged";
+  try {
+    const v = localStorage.getItem(HEALTH_KEY);
+    return HEALTH_BAR_MODES.find((m) => m === v) ?? "damaged";
+  } catch {
+    return "damaged";
+  }
+}
 
 /** Chat over the map: on unless turned off before. */
 function readChatOverlay(): boolean {
@@ -182,6 +196,20 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   const [full, setFull] = useState(false);
   const [panels, setPanels] = useState(readPanels);
   const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
+  const [healthBars, setHealthBarsState] = useState(readHealthBars);
+  const healthBarsRef = useRef(healthBars);
+
+  function setHealthBars(mode: HealthBarMode) {
+    setHealthBarsState(mode);
+    healthBarsRef.current = mode;
+    renderer.current?.setHealthBars(mode);
+    dirty.current = true;
+    try {
+      localStorage.setItem(HEALTH_KEY, mode);
+    } catch {
+      // storage blocked: lasts this visit
+    }
+  }
 
   function toggleChatOverlay() {
     setChatOverlay(!chatOverlay);
@@ -289,6 +317,9 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
     const parts = [typeId != null ? replay.objectName(typeId) : tr.viewer.unit, playerName(obj.player)];
     if (hit.kind === "building" && hit.planned) parts.push(tr.viewer.planned);
     else if (hit.kind === "building" && hit.progress < 1) parts.push(tr.viewer.built(Math.round(hit.progress * 100)));
+    if (hit.health != null && hit.health < 1 && !(hit.kind === "building" && hit.progress < 1)) {
+      parts.push(tr.viewer.health(Math.max(1, Math.round(hit.health * 100))));
+    }
     if (hit.kind === "unit" && hit.unit.approx) parts.push(tr.viewer.approx);
     return { x: at.x, y: at.y, text: parts.join(" · ") };
   }
@@ -306,6 +337,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
     r.setFollow("auto");
     setFollowState("auto");
     r.setFog(fogRef.current);
+    r.setHealthBars(healthBarsRef.current);
     // ?t=<seconds> opens the match at that moment (shareable links).
     const startAt = Number(new URLSearchParams(location.search).get("t"));
     if (startAt > 0) time.current = Math.min(replay.duration, startAt * 1000);
@@ -428,6 +460,10 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
       } else if (e.code === "KeyF" && e.shiftKey) toggleFullscreen();
       else if (e.code === "KeyV") togglePanels();
       else if (e.code === "KeyC") toggleChatOverlay();
+      else if (e.code === "KeyH") {
+        const i = HEALTH_BAR_MODES.indexOf(healthBarsRef.current);
+        setHealthBars(HEALTH_BAR_MODES[(i + 1) % HEALTH_BAR_MODES.length]);
+      }
       else if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -821,6 +857,16 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
             ))}
           </select>
         </label>}
+        <label title={tr.viewer.healthBarsHint}>
+          {tr.viewer.healthBars}{" "}
+          <select value={healthBars} onChange={(e) => setHealthBars(e.target.value as HealthBarMode)}>
+            {HEALTH_BAR_MODES.map((m) => (
+              <option key={m} value={m}>
+                {tr.viewer.healthBarModes[m]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label title={tr.viewer.qualityHint}>
           {tr.viewer.quality}{" "}
           <select value={qualityPref} onChange={(e) => chooseQuality(e.target.value as QualityPref)}>

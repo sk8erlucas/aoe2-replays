@@ -59,6 +59,7 @@ function abortError() {
  * - `follow`: who the camera follows, 'auto' (where the action is) or a player
  *   number. Never free: a camera that doesn't move makes a still video.
  * - `fog`: fog of war as this player (and team) saw it, or null.
+ * - `healthBars`: 'damaged' (default), 'all' or 'off', as in the viewer.
  * - `zoom`: 'viewer' (its framing), 'close', 'medium', 'far' or 'map' (all of it).
  * - `vertical`: 9:16 instead of 16:9.
  * - `music`: URLs of tracks to play under the video (in order, looping), or null.
@@ -79,6 +80,7 @@ export async function recordVideo(replay, options) {
     camera = null,
     follow = 'auto',
     fog = null,
+    healthBars = 'damaged',
     zoom = 'medium',
     vertical = false,
     music = null,
@@ -97,6 +99,7 @@ export async function recordVideo(replay, options) {
   if (terrain) await r.setTerrain(terrain);
   placeCamera(r, camera, from, zoom, typeof follow === 'number' ? follow : 'auto');
   if (fog != null) r.setFog(fog);
+  r.setHealthBars(healthBars);
 
   const container = format.extension === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat();
   const output = new Output({ format: container, target: new BufferTarget() });

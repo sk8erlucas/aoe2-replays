@@ -56,6 +56,10 @@ const MAX_CANVAS_AREA = 16_000_000; // render budget, so zooming never stalls a 
 const FARM_TERRAIN = 7; // the game's farm ground ("Farm1"), drawn under farm buildings
 const CANOPY_RGB = [38, 66, 30]; // forest seen from afar, where trees are not drawn
 const BLEND_RADIUS = 0.4; // soft edge between terrains, in tile heights
+// Health bars over units and buildings, like the game's: which ones show them.
+export const HEALTH_BAR_MODES = ['damaged', 'all', 'off'];
+const HEALTH_FULL = '#3dbb3d';
+const HEALTH_LOST = '#9b1c1c';
 const WATER_DRIFT = 0.12; // tiles per game second the water surface drifts
 const WATER_SHIMMER = 0.32; // opacity of the moving water layer
 const GAIA_TINT = '#d9d4c7'; // unowned herdables (sheep, geese): their player-colour layer
@@ -104,6 +108,7 @@ export class Renderer {
     this.scaledTextures = new Map(); // `${name}:${texels per tile}` -> canvas
     this.chunks = new Map(); // `${k}:${cu}:${cv}` -> canvas, oldest first
     this.pending = false; // chunks still to render: ask for another frame
+    this.healthBars = 'damaged';
   }
 
   /**
@@ -178,6 +183,12 @@ export class Renderer {
    * enemies' units are only drawn where the team sees now; buildings where it
    * has seen before.
    */
+  // 'damaged': units and buildings that lost hit points (or are going up);
+  // 'all': every unit and building of a player (walls and farms only when hit); 'off'.
+  setHealthBars(mode) {
+    this.healthBars = HEALTH_BAR_MODES.includes(mode) ? mode : 'damaged';
+  }
+
   setFog(player) {
     this.fogPlayer = player ?? null;
     this.fog = player == null ? null : new Fog(this.replay, player);
@@ -706,7 +717,14 @@ export class Renderer {
       if (!inView(bd.x, bd.y) || !this.#fogShows(fog, bd.player, bd.x, bd.y, true)) continue;
       // Farms lie flat on the ground: under everything that stands on them.
       const flat = this.replay.objectName(bd.typeId) === 'Farm';
-      items.push({ depth: flat ? -Infinity : bd.x + bd.y + bd.size / 2, draw: () => this.#drawBuilding(bd, it.progress, state, it.planned) });
+      items.push({
+        depth: flat ? -Infinity : bd.x + bd.y + bd.size / 2,
+        draw: () => {
+          this.top = Infinity;
+          this.#drawBuilding(bd, it.progress, state, it.planned);
+          this.#queueBar(it.health, bd.x, bd.y, bd.size, flat || bd.size <= 1);
+        },
+      });
     }
     for (const bd of state.ruins ?? []) {
       if (!inView(bd.x, bd.y)) continue;
@@ -714,9 +732,17 @@ export class Renderer {
     }
     for (const u of state.units) {
       if (!inView(u.x, u.y) || !this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
-      items.push({ depth: u.x + u.y, draw: () => this.#drawUnit(u, state, detail) });
+      items.push({
+        depth: u.x + u.y,
+        draw: () => {
+          this.top = Infinity;
+          this.#drawUnit(u, state, detail);
+          if (!u.fading) this.#queueBar(u.health, u.x, u.y, 0, false);
+        },
+      });
     }
     this.walls = null; // wall shapes depend on this frame's neighbours
+    this.bars = detail && this.healthBars !== 'off' ? [] : null;
     items.sort((a, z) => a.depth - z.depth);
 
     // Orders on the ground, under everything else.
@@ -726,6 +752,7 @@ export class Renderer {
     for (const it of items) it.draw();
     if (detail) this.#drawHidden(state, inView);
     if (detail) this.#drawShots(state, inView, fog);
+    this.#drawBars();
     ctx.globalAlpha = 1;
     if (fog) this.#drawFog(ctx, s, w / 2 - this.cam.u * s, h / 2 - this.cam.v * s);
     this.sprites?.endFrame();
@@ -733,6 +760,35 @@ export class Renderer {
       const hit = this.pick(state, pointer.x, pointer.y);
       if (hit?.kind === 'building') this.#drawRally(hit.building, state);
     }
+  }
+
+  // A health bar over what was just drawn (its sprite's top, from #blit, or the
+  // drawn shape's height), to draw after everything so nothing covers it.
+  // `minor` (walls, farms): only when hit, also in 'all'.
+  #queueBar(health, x, y, size, minor) {
+    if (!this.bars || health == null) return;
+    if (health >= 0.999 && (this.healthBars !== 'all' || minor)) return;
+    const s = this.cam.scale;
+    const [sx, sy] = this.toScreen(x, y);
+    const top = Number.isFinite(this.top) ? this.top : sy - s * (size ? 0.5 + size * 0.6 : 1.15);
+    const w = size > 1 ? Math.min(4, size) * s * 0.45 : Math.max(12, s * 0.7);
+    this.bars.push({ x: sx - w / 2, y: top - Math.max(3, s * 0.12), w, health });
+  }
+
+  #drawBars() {
+    if (!this.bars?.length) return;
+    const { ctx } = this;
+    const h = Math.max(3, Math.min(6, this.cam.scale / 12));
+    ctx.globalAlpha = 1;
+    for (const b of this.bars) {
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillRect(b.x - 1, b.y - h - 1, b.w + 2, h + 2);
+      ctx.fillStyle = HEALTH_LOST;
+      ctx.fillRect(b.x, b.y - h, b.w, h);
+      ctx.fillStyle = HEALTH_FULL;
+      ctx.fillRect(b.x, b.y - h, b.w * b.health, h);
+    }
+    this.bars = null;
   }
 
   // Arrows (and siege stones) in the air, on top of everything: they fly high.
@@ -1180,6 +1236,7 @@ export class Renderer {
     const w = f.w * k;
     const h = f.h * k;
     this.ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, x, y, w, h);
+    this.top = Math.min(this.top ?? Infinity, y); // for its health bar (#queueBar)
     const tint = f.mask && color ? this.sprites.tint(f, key, color) : null;
     if (tint) this.ctx.drawImage(tint, x, y, w, h);
     return true;

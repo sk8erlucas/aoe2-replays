@@ -55,6 +55,11 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 ### Parser
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
 
+## Hecho el 03/12/2026
+- **Barras de vida**, como en el juego: sobre las unidades y edificios que perdieron vida en las peleas que estima el motor (`Replay.healthAt`, `health` en `stateAt`), y sobre los edificios en obra. Selector "Vida" en la barra del visor (heridos, todos o ninguno), tecla `H`, guardado en el navegador y también en el video; el tooltip muestra el % (estimado). Nada se cura todavía: monjes, regeneración y la guarnición quedan en **Peleas**.
+- **Animales que desaparecían antes de tiempo** (reporte de la partida `525175086`): los cazadores que terminan su animal ya no se pasan solos a uno que el jugador nombra en una orden más de 10 s después (lo lleva a casa o manda a alguien a comerlo entonces), y ese animal tampoco se pudre mientras (`#laterUse`, `LATER_USE_MS`). Medido en 6 partidas: de 94 animales que el motor sacaba antes de que una orden los use a 27, y esos por segundos, no minutos (en `525175086`: de 16 a 2; un cerdo se comía a las 2:55 y el jugador lo arreaba a las 6:17 y lo comía a las 10:57).
+- **Tapir, carpincho, guanaco y serpiente** (animales nuevos sin nombre en aocref): el tapir es un jabalí (75 de vida, ataca, 340 de comida) pero el motor no lo reconocía y los cazadores iban solos al siguiente tapir vivo. Nombres en el parser (`reference.py`) y en `LEGEND_FIXES` para las partidas ya guardadas; el carpincho se arrea como las ovejas.
+
 ## Hecho el 02/12/2026
 - **`/p/<id>` y `/m/<id>` desde el servidor** ([10](./10-seo-y-redes.md)): la página del jugador llega con el perfil, los rankings, lo que más juega y las últimas 20 partidas en el HTML (las fechas se escriben en el navegador, con su zona horaria). La de la partida llega con el mapa, la descripción y los jugadores con enlace a su perfil, que se ven mientras carga el visor. Si aoe2companion falla al armarla, el navegador la pide como antes.
 - **CI**: `npm audit` fallaba por un aviso crítico de `cross-spawn` (≤ 7.0.6, vía Prisma y ESLint); el lockfile sube a 7.1.2, y `typescript-eslint` a 8.74 por un aviso moderado de `minimatch`.

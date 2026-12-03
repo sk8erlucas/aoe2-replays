@@ -43,7 +43,7 @@
 // replay (SPECIAL order 4): they never happen and the queue moves up.
 
 import {
-  AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
+  AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
 } from './palette.js';
@@ -154,6 +154,11 @@ const LEGEND_FIXES = {
   2731: { name: 'Tree (Spruce)', category: 'tree' },
   2732: { name: 'Tree (Spruce Snow)', category: 'tree' },
   2737: { name: 'Elk', category: 'animal' },
+  // South American animals (December 2026): a tapir is hunted like a boar.
+  2589: { name: 'Tapir', category: 'animal' },
+  2590: { name: 'Capybara', category: 'animal' },
+  2591: { name: 'Guanaco', category: 'animal' },
+  2592: { name: 'Snake', category: 'animal' },
 };
 const TERRAIN_FIXES = { 131: { name: 'Forest, Spruce', category: 'forest' } };
 function withLegendFixes(legend) {
@@ -1218,6 +1223,7 @@ export class Replay {
     for (const [animal, other] of this.animalFood) {
       if (other === food || other.remaining <= 0 || animal.spawnT > now || animal.removedAt <= now) continue;
       if (animal.player !== 0 && animal.player !== unit.player) continue; // someone else's sheep
+      if (this.#laterUse(animal, now)) continue;
       const at = animal.positionAt(now);
       const d = Math.hypot(at.x - from.x, at.y - from.y);
       if (d < bestD) {
@@ -1237,7 +1243,7 @@ export class Replay {
       if (other.player !== 0 && !(food.kind === 'shepherd' && other.player === unit.player)) continue;
       const name = this.objectName(other.typeId);
       if (food.kind === 'shepherd' ? !HERDABLE.test(name) : (animalKind(name) ?? name) !== food.name) continue;
-      if ((this.animalFood.get(other)?.remaining ?? 1) <= 0) continue;
+      if ((this.animalFood.get(other)?.remaining ?? 1) <= 0 || this.#laterUse(other, now)) continue;
       const at = other.positionAt(now);
       const d = Math.hypot(at.x - from.x, at.y - from.y);
       if (d < bestD) {
@@ -1246,6 +1252,13 @@ export class Replay {
       }
     }
     return best && this.#foodOf(best);
+  }
+
+  // An animal some order names well after `now` (a sheep pushed home, a pig
+  // its player sends villagers to): the orders show it alive then, so hunters
+  // done with theirs don't move on to it now, and it doesn't rot meanwhile.
+  #laterUse(animal, now) {
+    return animal.id != null && (this.evidence?.seen.get(animal.id) ?? -Infinity) > now + LATER_USE_MS;
   }
 
   // Builders work until the building is done (or a new order comes). Then, like
@@ -2061,12 +2074,12 @@ export class Replay {
     const hits = (COMBAT_STEP_MS / 1000 / Math.max(0.5, a.reload)) * volleys;
     // A building still going up has the part of its hit points built so far.
     target.hp ??= building ? t.hp * Math.max(0.1, Math.min(1, (now - target.startT) / Math.max(1, target.buildTime))) : t.hp;
+    const before = target.hp;
     target.hp -= perHit * hits;
+    // Alive in a later order: it gets away this time.
+    if (target.hp <= 0 && this.#seenAt(target) >= now) target.hp = 1;
+    Replay.#logDamage(target, now, before - Math.max(0, target.hp));
     if (target.hp > 0) return;
-    if (this.#seenAt(target) >= now) {
-      target.hp = 1; // alive in a later order: it gets away this time
-      return;
-    }
     if (building) {
       target.removedAt = now;
       target.razed = true;
@@ -2076,6 +2089,44 @@ export class Replay {
     target.removedAt = now;
     target.fell = true;
     target.killed = true; // fell in a fight the engine worked out
+  }
+
+  // Damage taken so far, as [t, total, t, total, ...] (for healthAt).
+  static #logDamage(target, t, amount) {
+    if (!(amount > 0)) return;
+    const log = (target.damage ??= []);
+    const total = (log.length ? log[log.length - 1] : 0) + amount;
+    if (log.length && log[log.length - 2] === t) log[log.length - 1] = total;
+    else log.push(t, total);
+  }
+
+  /**
+   * Share of its hit points a player's unit or building has at `t` (0..1), as
+   * the engine's fights left it (#hit): 1 untouched; a building going up has
+   * the part built so far (`progress`, from stateAt) minus what it lost. Null
+   * for Gaia and for what has no hit points in the game's data. Estimated like
+   * the fights themselves: nothing heals (no monks or regeneration yet).
+   */
+  healthAt(obj, t, progress = 1) {
+    if (!(obj.player > 0)) return null;
+    const building = !(obj instanceof Unit);
+    const typeId = building ? obj.typeId : obj.typeAt(t);
+    const log = obj.damage;
+    if (!log || log[0] > t) return (building ? this.game?.buildings : this.game?.units)?.[typeId]?.hp ? progress : null;
+    const st = this.#stats(obj.player, typeId, t, building);
+    if (!st?.hp) return null;
+    let lost = 0;
+    {
+      let lo = 0;
+      let hi = log.length / 2 - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (log[mid * 2] <= t) lo = mid;
+        else hi = mid - 1;
+      }
+      lost = log[lo * 2 + 1];
+    }
+    return Math.max(0, Math.min(1, progress - lost / st.hp));
   }
 
   /**
@@ -2268,7 +2319,7 @@ export class Replay {
   #rotCarcasses(now) {
     for (const [animal, food] of this.animalFood) {
       if (food.eatenAt == null || food.remaining <= 0 || animal.removedAt <= now) continue;
-      if (now - food.eatenAt < CARCASS_ROT_MS) continue;
+      if (now - food.eatenAt < CARCASS_ROT_MS || this.#laterUse(animal, now)) continue;
       food.remaining = 0;
       food.depletedAt = now;
       animal.removedAt = now;
@@ -2732,7 +2783,7 @@ export class Replay {
       }
       if (u.hidden.length && u.hiddenAt(t)) continue; // inside a building
       const at = u.positionAt(t);
-      units.push({ unit: u, typeId: u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)) });
+      units.push({ unit: u, typeId: u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) });
     }
     const buildings = [];
     const ruins = [];
@@ -2746,7 +2797,7 @@ export class Replay {
       const planned = t < b.startT;
       const until = Math.min(t, b.pausedAt ?? Infinity);
       const progress = planned ? 0 : b.buildTime > 0 ? Math.min(1, (until - b.startT) / b.buildTime) : 1;
-      buildings.push({ building: b, progress, planned });
+      buildings.push({ building: b, progress, planned, health: planned ? null : this.healthAt(b, t, progress) });
     }
     const resigned = new Set([...this.resignedAt].filter(([, rt]) => rt <= t).map(([p]) => p));
     return { t, units, buildings, ruins, resigned };
