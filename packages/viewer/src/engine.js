@@ -818,17 +818,22 @@ export class Replay {
       }
 
       // Shift-queued foundations: the group shares them out, one villager each
-      // (the first gets everyone, each later one takes the next villager). The
-      // same spot clicked again places nothing new.
+      // (the first gets everyone, each later one takes the next villager); with
+      // more foundations than villagers, they take the rest in turn, each after
+      // the one before (#holdQueued). The same spot clicked again places nothing new.
       let builders = ids;
       let samePlace = null;
+      let laterBuilder = null;
       if (e.type === 'BUILD') {
         samePlace = this.#samePlace(e);
         const k = this.#queuedBuild(e, ids, samePlace);
         if (k > 0) builders = k < ids.length ? [ids[k]] : [];
         if (samePlace && k !== 0) builders = [];
+        else if (k >= ids.length && ids.length) laterBuilder = ids[k % ids.length];
       }
       ids = builders;
+      // Shift orders for units still building or tearing a building down: done after it.
+      if (e.queued && (e.type === 'MOVE' || e.type === 'ORDER')) ids = this.#holdQueued(e, ids);
 
       if (e.type === 'SPECIAL' && e.order_id === GARRISON_ORDER) {
         const building = this.buildingById.get(e.target_id);
@@ -870,6 +875,10 @@ export class Replay {
           unit.lastOrderT = e.t;
           unit.sweep = null;
           unit.fight = null;
+          if (!e.queued) {
+            unit.attackQueue = null;
+            unit.shiftQueue = null;
+          }
           if (unit.activities[unit.activities.length - 1]?.auto) unit.stopActivity(e.t);
         }
       }
@@ -885,7 +894,10 @@ export class Replay {
 
       let built = null;
       if (e.type === 'DE_QUEUE') this.#queue(e, ids, index);
-      else if (e.type === 'BUILD') built = this.#build(e, samePlace);
+      else if (e.type === 'BUILD') {
+        built = this.#build(e, samePlace);
+        if (laterBuilder != null && built) this.#holdQueued(e, [laterBuilder], built);
+      }
       else if (e.type === 'WALL') built = this.#wall(e, ids);
       else if (e.type === 'RESIGN') {
         if (!this.resignedAt.has(e.player)) {
@@ -959,27 +971,7 @@ export class Replay {
         const want = this.#orderWants(e);
         ids.map((id) => this.#resolveUnit(id, e.player, e.t, want))
           .filter(Boolean)
-          .forEach((unit, i) => {
-            const target = e.type === 'ORDER' ? this.resourceById.get(e.target_id) : null;
-            if (target) {
-              unit.moveTo(e.t, target.x, target.y);
-              this.#stopGathering(unit, e.t);
-              this.gatherers.set(unit, target);
-              unit.startActivity(e.t, target.category);
-              return;
-            }
-            if (e.type === 'ORDER' && this.#engage(unit, e, i)) return;
-            const [ox, oy] = formationOffset(i);
-            const from = unit.positionAt(e.t);
-            unit.moveTo(e.t, e.x + ox, e.y + oy);
-            // Attack-move and patrol fight what they meet; patrol goes back and forth.
-            if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL') {
-              unit.sweep = { x: e.x + ox, y: e.y + oy, back: e.type === 'PATROL' ? { x: from.x, y: from.y } : null };
-            }
-            // Builders work until the building is done (or a new order comes);
-            // whoever builds a farm then farms it, like in the game.
-            if (built) this.#buildThen(unit, built, e.t);
-          });
+          .forEach((unit, i) => this.#command(unit, e, i, built));
       }
     }
     this.#advanceGathering(this.duration);
@@ -988,6 +980,83 @@ export class Replay {
       if (!isSystemMessage(c)) this.log.push({ t: c.t, player: c.player, kind: 'chat', text: c.message });
     }
     this.log.sort((a, b) => a.t - b.t);
+  }
+
+  // One unit's part of a command with a map position: gather the resource
+  // clicked, engage what was clicked (#engage), or walk there; builders of
+  // `built` then build it.
+  #command(unit, e, i, built = null) {
+    const target = e.type === 'ORDER' ? this.resourceById.get(e.target_id) : null;
+    if (target) {
+      unit.moveTo(e.t, target.x, target.y);
+      this.#stopGathering(unit, e.t);
+      this.gatherers.set(unit, target);
+      unit.startActivity(e.t, target.category);
+      return;
+    }
+    if (e.type === 'ORDER' && this.#engage(unit, e, i)) return;
+    const [ox, oy] = formationOffset(i);
+    const from = unit.positionAt(e.t);
+    // A Shift move is the next leg of the way: it starts where the walk its
+    // player ordered ends.
+    const last = unit.path[unit.path.length - 1];
+    const start = e.queued && e.type === 'MOVE' && !last.auto ? Math.max(e.t, unit.arrivalT()) : e.t;
+    unit.moveTo(start, e.x + ox, e.y + oy);
+    // Attack-move and patrol fight what they meet; patrol goes back and forth.
+    if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL') {
+      unit.sweep = { x: e.x + ox, y: e.y + oy, back: e.type === 'PATROL' ? { x: from.x, y: from.y } : null };
+    }
+    // Builders work until the building is done (or a new order comes);
+    // whoever builds a farm then farms it, like in the game.
+    if (built) this.#buildThen(unit, built, e.t);
+  }
+
+  // A Shift order (MOVE, ORDER or a foundation `built` for it) waits, for each
+  // villager still building what it was told to, until the building stands;
+  // then it is done instead of what builders do by themselves (farm it, gather
+  // next to it), in the order given (unit.shiftQueue, see #nextQueued). For a
+  // unit tearing down an enemy building, until that one falls (then the next,
+  // see #attackBuildings). Returns the IDs it is for right away. Replays parsed
+  // before December 2026 lack the flag: there it replaces what came before, as
+  // it used to (foundations are still told apart by timing, see #queuedBuild).
+  #holdQueued(e, ids, built = null) {
+    return ids.filter((id) => {
+      const unit = this.unitById.get(id);
+      if (!unit || unit.player !== e.player) return true;
+      const busy = unit.shiftQueue?.length
+        || this.afterBuild.some((g) => g.unit === unit && g.t > e.t && g.orderT >= unit.lastOrderT);
+      if (busy) {
+        (unit.shiftQueue ??= []).push({ e, built });
+        // Its builder comes later than usual: the foundation waits for it (#joinCrew).
+        if (built) built.awaited = true;
+        return false;
+      }
+      if (built) {
+        this.#command(unit, e, 0, built);
+        return false;
+      }
+      const target = unit.activityAt(e.t) === 'attack' ? unit.targets?.[unit.targets.length - 1]?.target : null;
+      if (target && !(target instanceof Unit) && target.removedAt > e.t && this.game?.buildings?.[target.typeId]?.hp) {
+        (unit.attackQueue ??= []).push(e);
+        return false;
+      }
+      return true;
+    });
+  }
+
+  // The next Shift order a builder had waiting (#holdQueued), now that its
+  // building stands: false if none is left to do.
+  #nextQueued(unit, now) {
+    while (unit.shiftQueue?.length) {
+      const { e, built } = unit.shiftQueue.shift();
+      if (built && (built.removedAt <= now || (built.begun && built.startT + built.buildTime <= now))) continue; // gone, or built by others
+      unit.lastOrderT = now;
+      this.#command(unit, { ...e, t: now }, 0, built);
+      // Gathering and fighting have no end here: what was queued after them is dropped.
+      if (!built) unit.shiftQueue = null;
+      return true;
+    }
+    return false;
   }
 
   // What kind of unit an order is most likely for, to bind unknown IDs.
@@ -1308,7 +1377,7 @@ export class Replay {
     // (an unbound villager) must have built it.
     const arrival = Math.max(t, unit.arrivalT());
     if (!building.line && building.crew.size === 1 && !building.begun && arrival > building.startT
-      && arrival - building.startT <= FOUNDATION_WAIT_MS) {
+      && (building.awaited || arrival - building.startT <= FOUNDATION_WAIT_MS)) {
       building.startT = arrival;
     }
     building.begun = true;
@@ -1612,7 +1681,11 @@ export class Replay {
   #queuedBuild(e, ids, samePlace) {
     const key = `${e.player}:${[...ids].sort((a, b) => a - b).join(',')}`;
     const last = this.lastBuild;
-    if (last && last.key === key && e.t - last.t <= BUILD_QUEUE_GAP_MS) {
+    // Replays parsed since December 2026 say which ones were Shift-queued;
+    // older ones are guessed by how close together they come.
+    this.shiftFlags ??= this.data.timeline.some((x) => x.queued);
+    const queued = this.shiftFlags ? !!e.queued : e.t - (last?.t ?? -Infinity) <= BUILD_QUEUE_GAP_MS;
+    if (last && last.key === key && queued) {
       last.t = e.t;
       return samePlace ? -1 : ++last.k;
     }
@@ -1783,6 +1856,7 @@ export class Replay {
         this.afterBuild = this.afterBuild.filter((g) => g.t > now);
         for (const g of ready) {
           if (g.unit.lastOrderT > g.orderT || g.unit.removedAt <= now) continue; // ordered elsewhere meanwhile
+          if (g.unit.shiftQueue?.length && this.#nextQueued(g.unit, now)) continue;
           if (g.farm) {
             const farm = this.#freeFarm(g.building, g.unit, now);
             if (farm !== g.building) this.#approach(g.unit, now, farm, MELEE_STOP, 0);
@@ -1999,6 +2073,10 @@ export class Replay {
       if (!b || !this.game?.buildings?.[b.typeId]?.hp) continue;
       if (b.removedAt <= now) {
         u.stopActivity(now);
+        // On to what its player queued with Shift meanwhile (skipping what fell already).
+        let next = u.attackQueue?.shift();
+        while (next && this.buildingById.get(next.target_id)?.removedAt <= now) next = u.attackQueue.shift();
+        if (next) this.#command(u, { ...next, t: now }, 0);
         continue;
       }
       if (u.hidden.length && u.hiddenAt(now)) continue;
@@ -2455,7 +2533,9 @@ export class Replay {
         continue;
       }
       if ((e.type !== 'ORDER' && e.type !== 'ATTACK_GROUND') || !this.#enemies(e.player, target.player)) continue;
-      const a = assaults.get(target) ?? { attackers: new Set(), siege: false, last: 0 };
+      const a = assaults.get(target) ?? { attackers: new Set(), siege: false, last: 0, queued: true };
+      // Shift orders start when what came before ends: their time says little.
+      if (!e.queued) a.queued = false;
       for (const id of ids) {
         const unit = this.unitById.get(id);
         if (!unit || unit.player !== e.player || this.#isVillager(unit)) continue;
@@ -2475,6 +2555,7 @@ export class Replay {
     for (const [b, a] of assaults) {
       if (!a.siege && a.attackers.size < RAZE_MIN_ATTACKERS) continue;
       if ((lastUse.get(b) ?? -1) > a.last) continue;
+      if (a.queued && b.removedAt < Infinity) continue; // its hit points brought it down: when is known
       const fellAt = a.last + ATTACK_HOLD_MS;
       const playedOn = Math.min(lastOrderOf.get(b.player) ?? 0, this.resignedAt.get(b.player) ?? Infinity);
       if (fellAt <= b.t || playedOn - fellAt < FALLEN_AFTER_MS || b.removedAt <= fellAt) continue;

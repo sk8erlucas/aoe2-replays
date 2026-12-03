@@ -149,6 +149,29 @@ def test_special_actions_carry_real_object_ids():
     assert sum(i in used for i in special) > len(special) * 0.8
 
 
+def test_shift_queued_orders():
+    # Villagers told to build and then, with Shift, to gather: the order says it is queued.
+    if not LONG.exists():
+        pytest.skip(f'missing fixture {LONG.name}')
+    timeline = parse_replay(LONG.read_bytes())['timeline']
+    orders = [e for e in timeline if e['type'] in ('MOVE', 'ORDER', 'BUILD')]
+    queued = [e for e in orders if e.get('queued')]
+    assert 0 < len(queued) < len(orders) * 0.3
+    assert all(e['queued'] is True for e in queued)
+    assert not any('queued' in e for e in timeline if e['type'] not in ('MOVE', 'ORDER', 'BUILD'))
+    last_build = {}
+    after_build = 0
+    for e in timeline:
+        ids = frozenset(e.get('object_ids') or [])
+        if e['type'] == 'BUILD':
+            if e.get('queued') and e['t'] - last_build.get(ids, -(10**9)) < 3000:
+                after_build += 1
+            last_build[ids] = e['t']
+        elif e.get('queued') and e['t'] - last_build.get(ids, -(10**9)) < 15_000:
+            after_build += 1
+    assert after_build > 5
+
+
 ONE_V_ONE = FIXTURES / 'AgeIIDE_Replay_519012025.aoe2record'
 
 
