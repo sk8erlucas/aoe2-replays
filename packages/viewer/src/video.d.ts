@@ -1,5 +1,5 @@
 // '@aoe2-replays/viewer/video': the video encoder (browser only, loads Mediabunny).
-import type { FeedEntry, Quality, Renderer, Replay, SpriteSet, TerrainSet, VideoHeight, VideoZoom } from './index';
+import type { FeedEntry, HealthBarMode, Quality, Renderer, Replay, SpriteSet, TerrainSet, VideoHeight, VideoZoom } from './index';
 
 export interface VideoFormat {
   codec: 'avc' | 'vp9' | 'vp8';
@@ -39,6 +39,8 @@ export interface VideoOptions {
   follow?: 'auto' | number;
   /** Fog of war as this player (and team) saw it; null (default) for none. */
   fog?: number | null;
+  /** Health bars, as in the viewer (default 'damaged'). */
+  healthBars?: HealthBarMode;
   /** Framing: the viewer's, close, medium (default), far, or the whole map. */
   zoom?: VideoZoom;
   /** 9:16 instead of 16:9. */

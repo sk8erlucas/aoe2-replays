@@ -153,6 +153,40 @@ function forest(timeline, extraObjects = [], extraLegend = {}) {
   });
 }
 
+test('a villager Shift-sent to a tree after a house builds it first, then chops', () => {
+  const timeline = (queued) => [
+    { t: 1000, type: 'BUILD', player: 1, building_id: 70, object_ids: [101], x: 17, y: 17 },
+    { t: 2000, type: 'ORDER', player: 1, object_ids: [101], target_id: 200, x: 20, y: 21, ...(queued ? { queued: true } : {}) },
+  ];
+  const legend = { 70: { name: 'House', category: 'building' } };
+  const v = (r) => r.unitById.get(101);
+  const queued = forest(timeline(true), [], legend);
+  const house = queued.buildings.find((b) => b.typeId === 70);
+  const done = house.startT + house.buildTime;
+  assert.equal(v(queued).activityAt(10_000), 'build');
+  assert.ok(done > 10_000 && done < 60_000, String(done));
+  assert.equal(v(queued).activityAt(done + 5000), 'tree');
+  // Without Shift (or in replays parsed before the flag) the tree replaces the house.
+  assert.equal(v(forest(timeline(false), [], legend)).activityAt(10_000), 'tree');
+});
+
+test('one villager Shift-queuing two houses builds them one after the other', () => {
+  const r = forest([
+    { t: 1000, type: 'BUILD', player: 1, building_id: 70, object_ids: [101], x: 17, y: 17, queued: true },
+    { t: 2000, type: 'BUILD', player: 1, building_id: 70, object_ids: [101], x: 17, y: 25, queued: true },
+    { t: 3000, type: 'ORDER', player: 1, object_ids: [101], target_id: 200, x: 20, y: 21, queued: true },
+  ], [], { 70: { name: 'House', category: 'building' } });
+  const [first, second] = r.buildings.filter((b) => b.typeId === 70);
+  const firstDone = first.startT + first.buildTime;
+  // The second one waits for its builder: a foundation until the first stands.
+  assert.ok(second.startT > firstDone, `${second.startT} vs ${firstDone}`);
+  const v = r.unitById.get(101);
+  assert.equal(v.activityAt(second.startT + 1000), 'build');
+  assert.ok(Math.hypot(v.positionAt(second.startT + 1000).x - 17, v.positionAt(second.startT + 1000).y - 25) < 2);
+  // Then the tree queued last.
+  assert.equal(v.activityAt(second.startT + second.buildTime + 10_000), 'tree');
+});
+
 test('gathered trees disappear and the villager moves to the nearest one', () => {
   const r = forest([{ t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 200, x: 20, y: 21 }]);
   const tree = (id) => r.resources.find((x) => x.id === id);
@@ -513,6 +547,41 @@ test('a lured boar walks to where the hunters clicked it, and they eat it there'
   assert.ok(boar.removedAt < Infinity);
   assert.equal(hunter.activityAt(boar.removedAt + 5_000), null);
   assert.equal(r.unitById.get(406).removedAt, Infinity);
+});
+
+test('hunters done with theirs leave alone a pig its player names later', () => {
+  const r = forest(
+    [
+      { t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 403, x: 20, y: 22 },
+      // The pig next to it is pushed home and eaten only much later.
+      { t: 400_000, type: 'MOVE', player: 1, object_ids: [404], x: 12, y: 12 },
+    ],
+    [
+      { id: 403, player: 1, type_id: 1245, class_id: 58, x: 20, y: 22 },
+      { id: 404, player: 1, type_id: 1245, class_id: 58, x: 23, y: 22 },
+    ],
+    { ...ANIMALS, 1245: { name: 'Pig', category: 'animal' } },
+  );
+  const first = r.unitById.get(403);
+  assert.ok(first.removedAt < 300_000);
+  assert.equal(r.unitById.get(101).activityAt(first.removedAt + 10_000), null);
+  assert.equal(r.unitById.get(404).removedAt, Infinity);
+});
+
+test('a tapir is hunted like a boar, also in replays parsed without its name', () => {
+  const r = forest(
+    [{ t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 405, x: 22, y: 20 }],
+    [
+      { id: 405, player: 0, type_id: 2589, class_id: 10, x: 22, y: 20 },
+      { id: 406, player: 0, type_id: 2589, class_id: 10, x: 25, y: 20 },
+    ],
+    { 2589: { name: null, category: 'animal' } },
+  );
+  assert.equal(r.objectName(2589), 'Tapir');
+  const tapir = r.unitById.get(405);
+  // 340 food at 0.4/s.
+  assert.ok(tapir.removedAt > 800_000 && tapir.removedAt < 900_000, String(tapir.removedAt));
+  assert.equal(r.unitById.get(406).removedAt, Infinity); // never walked to by itself
 });
 
 test('what a player who resigns leaves stays where it was, idle', () => {
@@ -1410,6 +1479,24 @@ test('a unit an order names later is still alive then, whatever the fight says',
   assert.ok(r.unitById.get(201).removedAt > 300_000);
 });
 
+test('health bars: what a fight takes, down to the last hit point while an order names it later', () => {
+  const r = battle([
+    { t: 1000, type: 'MOVE', player: 2, object_ids: [201], x: 52, y: 50 },
+    { t: 300_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }], combat: COMBAT });
+  const villager = r.unitById.get(201);
+  assert.equal(r.healthAt(villager, 0), 1);
+  const health = r.stateAt(250_000).units.find((u) => u.unit === villager).health;
+  assert.ok(health > 0 && health <= 1 / 25 + 1e-9, String(health)); // held at 1 of 25
+  // The damage only grows: earlier on it had more.
+  const times = villager.damage.filter((_, i) => i % 2 === 0);
+  assert.ok(times.length > 1 && r.healthAt(villager, times[0]) > health);
+  assert.equal(r.healthAt(r.unitById.get(150), 250_000), 1);
+  assert.equal(r.healthAt({ player: 0, typeId: 74 }, 0), null);
+});
+
 test('a soldier left out when its group is ordered again died in between', () => {
   const objects = [151, 152, 153, 154].map((id) => ({ id, player: 1, type_id: 74, x: 40 + id - 150, y: 40 }));
   const r = battle([
@@ -1548,6 +1635,45 @@ test('a building told to be attacked falls when its hit points run out, not befo
     { t: 600_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
   ]);
   assert.ok(named.buildingById.get(202).removedAt > 300_000, 'its owner used it later: still standing then');
+});
+
+test('a ram Shift-sent to a second house goes on to it once the first falls', () => {
+  const objects = [
+    { id: 150, player: 1, type_id: 35, x: 76, y: 80 },
+    { id: 203, player: 2, type_id: 70, x: 70, y: 84 },
+  ];
+  const combat = {
+    units: { 35: { speed: 0.5, class: 13, train: [], hp: 175, atk: [[4, 2], [11, 125]], reload: 5, range: 0 } },
+    buildings: { 70: { size: 2, buildTime: 25, class: 3, hp: 550, arm: [[4, 7], [11, 0]] } },
+  };
+  const run = (queued) => battle([
+    { t: 10_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
+    { t: 11_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 203, x: 70, y: 84, ...(queued ? { queued: true } : {}) },
+    { t: 600_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
+  ], { objects, combat });
+  const r = run(true);
+  const first = r.buildingById.get(202);
+  const second = r.buildingById.get(203);
+  assert.equal(first.removedAt, 33_000); // as with a single order
+  // 550 hit points take the ram 8 combat steps (24 s) once there.
+  assert.ok(second.razed && second.removedAt > first.removedAt + 24_000, String(second.removedAt));
+  // Without Shift the second order replaces the first: that house stands.
+  // Without Shift the second order replaces the first: that house goes first.
+  const plain = run(false);
+  assert.ok(plain.buildingById.get(203).removedAt < plain.buildingById.get(202).removedAt);
+});
+
+test('a Shift move is one more leg after the one ordered before', () => {
+  const r = replay([
+    { t: 1000, type: 'MOVE', player: 1, object_ids: [101], x: 12, y: 18 },
+    { t: 1500, type: 'MOVE', player: 1, object_ids: [101], x: 18, y: 18, queued: true },
+  ]);
+  const v = r.unitById.get(101);
+  const corner = (8 / v.speed) * 1000 + 1000; // 8 tiles to the first point
+  const mid = v.positionAt(corner - 2000);
+  assert.ok(Math.abs(mid.x - 12) < 0.01 && mid.y > 14, `${mid.x},${mid.y}`);
+  const end = v.positionAt(60_000);
+  assert.ok(Math.hypot(end.x - 18, end.y - 18) < 0.01, `${end.x},${end.y}`);
 });
 
 test('a castle told to shoot at a building takes its hit points until it falls, and a stop ends it', () => {

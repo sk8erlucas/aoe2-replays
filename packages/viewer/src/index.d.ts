@@ -73,9 +73,14 @@ export interface State {
     target: { x: number; y: number } | null;
     /** 1 → 0 while a fallen unit fades out. */
     fading?: number;
+    /** Share of its hit points left, 0..1 (estimated, see Replay.healthAt); null for Gaia or without data. */
+    health: number | null;
   }>;
-  /** `planned`: placed but not started yet (a foundation; walls only, see #wall). */
-  buildings: Array<{ building: Building; progress: number; planned: boolean }>;
+  /**
+   * `planned`: placed but not started yet (a foundation; walls only, see #wall).
+   * `health`: share of its hit points, construction included (see Replay.healthAt).
+   */
+  buildings: Array<{ building: Building; progress: number; planned: boolean; health: number | null }>;
   /** Buildings deleted by their owner: drawn as rubble. */
   ruins: Building[];
   resigned: Set<number>;
@@ -208,6 +213,12 @@ export class Replay {
   latestFocus(t: number): { t: number; player: number; x: number; y: number } | null;
   stateAt(t: number): State;
   /**
+   * Share of its hit points (0..1) a player's unit or building has at t, as the
+   * engine's estimated fights left it; a building going up counts its `progress`.
+   * Null for Gaia or without combat data.
+   */
+  healthAt(obj: Unit | Building, t: number, progress?: number): number | null;
+  /**
    * Arrows and siege shots in the air at state.t (estimated, only drawn):
    * from (x0, y0, z0) to (x1, y1, z1), p of the way there.
    */
@@ -217,6 +228,9 @@ export class Replay {
 
 /** Camera mode: null = free, 'auto' = follow the action, number = follow that player. */
 export type FollowMode = null | 'auto' | number;
+
+export type HealthBarMode = 'damaged' | 'all' | 'off';
+export const HEALTH_BAR_MODES: HealthBarMode[];
 
 export class Renderer {
   constructor(canvas: HTMLCanvasElement, replay: Replay, options?: { quality?: Quality });
@@ -237,6 +251,9 @@ export class Renderer {
   setFollow(mode: FollowMode): void;
   /** Fog of war as this player (and their team) saw it; null for none. */
   setFog(player: number | null): void;
+  /** Health bars: on units and buildings that lost hit points, on all of them, or none. */
+  setHealthBars(mode: HealthBarMode): void;
+  healthBars: HealthBarMode;
   /** The player whose fog of war is shown, or null. */
   fogPlayer: number | null;
   zoomAt(sx: number, sy: number, factor: number): void;

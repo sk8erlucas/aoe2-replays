@@ -61,6 +61,8 @@ export interface TimelineEvent {
   object_ids?: number[];
   x?: number;
   y?: number;
+  /** MOVE, ORDER and BUILD given with Shift: done after what the units were told before. Absent when not (and in replays parsed before December 2026). */
+  queued?: boolean;
   [field: string]: unknown;
 }
 
