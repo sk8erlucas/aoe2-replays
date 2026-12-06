@@ -28,6 +28,7 @@ import {
 } from "@aoe2-replays/viewer";
 import { AiContextPanel } from "@/components/AiContextPanel";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
+import { BuildOrderPanel } from "@/components/BuildOrderPanel";
 import { ChatOverlay } from "@/components/ChatOverlay";
 import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels } from "@/components/GamePanels";
@@ -183,7 +184,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   const [fog, setFogState] = useState<number | null>(null);
   const fogRef = useRef<number | null>(null);
   const [tooltip, setTooltip] = useState<Tooltip>(null);
-  const [tab, setTab] = useState<"events" | "chat" | "analysis" | "ai">("events");
+  const [tab, setTab] = useState<"events" | "chat" | "analysis" | "buildOrder" | "ai">("events");
   const [notice, setNotice] = useState<string | null>(null);
   const [logPlayer, setLogPlayer] = useState<number | null>(null); // events of one player, or all
   const [qualityPref, setQualityPref] = useState<QualityPref>(readQualityPref);
@@ -721,7 +722,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
             })}
           </ul>
           <div className="tabs" role="tablist">
-            {(["events", "chat", "analysis", "ai"] as const).map((key) => (
+            {(["events", "chat", "analysis", "buildOrder", "ai"] as const).map((key) => (
               <button
                 key={key}
                 type="button"
@@ -736,6 +737,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
             ))}
           </div>
           {tab === "analysis" && <AnalysisPanel data={data} replay={replay} onSeek={seek} />}
+          {tab === "buildOrder" && <BuildOrderPanel data={data} replay={replay} t={t} onSeek={seek} />}
           {tab === "ai" && <AiContextPanel data={data} />}
           {tab === "chat" && <ChatPanel data={data} t={t} onSeek={seek} />}
           {tab === "events" && (

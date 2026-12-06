@@ -173,6 +173,10 @@ export class Replay {
   players: Player[];
   playerByNumber: Map<number, Player>;
   resignedAt: Map<number, number>;
+  /** Each player's age arrivals (2 Feudal .. 4 Imperial): exact with the game's notices, else estimated. */
+  ageUps: Map<number, Array<{ age: number; t: number }>>;
+  /** A villager (unknown trained units too: they almost always are). */
+  isVillager(unit: Unit): boolean;
   log: LogEntry[];
   /** Each tech once per player (a repeated click is ignored), in click order. */
   researches: Research[];
@@ -380,6 +384,29 @@ export interface Analysis {
   bucketMs: number;
   players: PlayerAnalysis[];
 }
+
+/** A step of a build order guide (see buildOrderSteps). */
+export interface BuildOrderStep {
+  t: number;
+  /** 1 Dark .. 4 Imperial. */
+  age: number;
+  /** Estimated. idle: standing, walking somewhere, fighting or garrisoned. */
+  villagers: { total: number; food: number; wood: number; gold: number; stone: number; build: number; idle: number };
+  /** Against the previous step. */
+  changes: Record<BuildOrderJob, number>;
+  /** What the player ordered since the previous step, repeats added up. */
+  actions: Array<{ t: number; kind: 'build' | 'queue' | 'research' | 'ageClick' | 'age'; name: string; amount: number; age?: number }>;
+}
+export type BuildOrderJob = 'food' | 'wood' | 'gold' | 'stone' | 'build';
+export const JOBS: BuildOrderJob[];
+/** One player's build order, a step every `every` ms or each time their villager count changes. */
+export function buildOrderSteps(
+  replay: Replay,
+  player: number,
+  options?: { every?: number | 'villager'; untilMs?: number; military?: boolean },
+): BuildOrderStep[];
+/** The step showing at time t (the last one at or before it), or -1. */
+export function stepIndexAt(steps: BuildOrderStep[], t: number): number;
 
 export const AGES: Array<{ key: AgeUp['key']; label: string; tech: string; seconds: number }>;
 /** With `replay` (the engine), units trained leave out cancellations and clicks over a full queue. */
