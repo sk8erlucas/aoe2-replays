@@ -3,12 +3,14 @@
 // Each step is a moment in the match: what the villagers were doing then (the
 // engine's estimate, see Replay#villagerJobsAt) and what the player ordered since
 // the previous step, grouped (four villagers queued in a row are one line).
-// Clicks are exact; the villagers' jobs and the age arrivals without the game's
-// notices are estimated.
+// Clicks are exact; the villagers' jobs (and so who moved from what to what) and
+// the age arrivals without the game's notices are estimated.
 
 import { ECONOMY_UNITS } from './analysis.js';
 
 export const JOBS = ['food', 'wood', 'gold', 'stone', 'build'];
+// What a villager gathers, by the engine's activity: finer than JOBS, as guides say it ("sheep to wood").
+const SOURCES = { shepherd: 'herd', hunt: 'hunt', berries: 'berries', farm: 'farm', tree: 'wood', gold: 'gold', stone: 'stone' };
 const AGE_TECHS = { 'Feudal Age': 2, 'Castle Age': 3, 'Imperial Age': 4 };
 // What the guide lists: builds, queues and researches (not chat, deletions or what was taken out of a queue).
 const KINDS = new Set(['build', 'queue', 'research']);
@@ -23,9 +25,14 @@ const KINDS = new Set(['build', 'queue', 'research']);
  * - `military`: false leaves out the military units queued.
  *
  * Each step: { t, age, villagers: { total, food, wood, gold, stone, build, idle },
- * changes: { food, wood, ... } (against the previous step), actions: [{ t, kind,
- * name, amount, age? }] }. kind is 'build', 'queue', 'research', 'ageClick' (an
- * age research clicked) or 'age' (the age reached; age: 2..4).
+ * changes: { food, wood, ... } (against the previous step), moves: [{ from, to,
+ * amount }], actions: [{ t, kind, name, amount, age? }] }. kind is 'build',
+ * 'queue', 'research', 'ageClick' (an age research clicked), 'age' (the age
+ * reached; age: 2..4) or 'lure' (villagers sent to a boar or the like for the
+ * first time). moves: what villagers gathered last by this step against by the
+ * previous one, most first (only the net change: wood and then gold within a
+ * step is one move to gold); from 'new' had gathered nothing by the previous
+ * step. Building or standing in between doesn't count as a move.
  */
 export function buildOrderSteps(replay, player, { every = 30_000, untilMs, military = true } = {}) {
   const end = Math.min(untilMs ?? Infinity, replay.duration, replay.resignedAt.get(player) ?? Infinity);
@@ -38,7 +45,12 @@ export function buildOrderSteps(replay, player, { every = 30_000, untilMs, milit
   for (const a of replay.ageUps.get(player) ?? []) {
     if (a.t <= end) events.push({ t: a.t, kind: 'age', name: '', amount: 1, age: a.age });
   }
+  for (const l of replay.lures) {
+    if (l.player === player && l.t <= end) events.push({ t: l.t, kind: 'lure', name: l.name, amount: 1 });
+  }
   events.sort((a, b) => a.t - b.t);
+  const villagers = replay.units.filter((u) => u.player === player && replay.isVillager(u));
+  const lastSource = new Map();
 
   const steps = [];
   let previous = null;
@@ -47,7 +59,7 @@ export function buildOrderSteps(replay, player, { every = 30_000, untilMs, milit
     const actions = [];
     while (e < events.length && events[e].t <= t) addAction(actions, events[e++]);
     const jobs = replay.villagerJobsAt(t).get(player);
-    const villagers = {
+    const row = {
       total: jobs?.total ?? 0,
       food: jobs?.food ?? 0,
       wood: jobs?.wood ?? 0,
@@ -57,11 +69,28 @@ export function buildOrderSteps(replay, player, { every = 30_000, untilMs, milit
       // Standing, walking somewhere, fighting or garrisoned: not on a job.
       idle: (jobs?.idle ?? 0) + (jobs?.other ?? 0) + (jobs?.garrisoned ?? 0),
     };
-    const changes = Object.fromEntries(JOBS.map((k) => [k, previous ? villagers[k] - previous[k] : 0]));
-    steps.push({ t, age: replay.ageAt(player, t), villagers, changes, actions });
-    previous = villagers;
+    const changes = Object.fromEntries(JOBS.map((k) => [k, previous ? row[k] - previous[k] : 0]));
+    steps.push({ t, age: replay.ageAt(player, t), villagers: row, changes, moves: movesAt(villagers, lastSource, t), actions });
+    previous = row;
   }
   return steps;
+}
+
+// Updates `lastSource` (villager -> what it gathered last) to time t and says what changed.
+function movesAt(villagers, lastSource, t) {
+  const moves = new Map();
+  for (const u of villagers) {
+    if (u.spawnT > t || u.removedAt <= t || u.hiddenAt(t)) continue;
+    const to = SOURCES[u.activities.findLast((a) => a.t0 <= t && a.t1 > a.t0 && SOURCES[a.kind])?.kind];
+    const from = lastSource.get(u) ?? 'new';
+    if (!to || to === from) continue;
+    lastSource.set(u, to);
+    const key = `${from}>${to}`;
+    const same = moves.get(key);
+    if (same) same.amount++;
+    else moves.set(key, { from, to, amount: 1 });
+  }
+  return [...moves.values()].sort((a, b) => b.amount - a.amount);
 }
 
 /** The step showing at time t (the last one at or before it), or -1. */

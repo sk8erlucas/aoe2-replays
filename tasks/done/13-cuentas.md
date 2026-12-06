@@ -1,5 +1,7 @@
 # Fase 13: Cuentas, perfil de jugador y favoritos
 
+> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+
 Objetivo: que quien quiera pueda tener una cuenta para guardar lo suyo (replays, favoritos, su perfil de AoE2), sin que la cuenta sea obligatoria para nada de lo que hoy funciona sin ella: subir, mirar y buscar siguen siendo anónimos.
 
 ## Decisiones a tomar (tuyas)
@@ -14,16 +16,16 @@ Objetivo: que quien quiera pueda tener una cuenta para guardar lo suyo (replays,
 - [x] Variables nuevas en `.env.example`, `docker-compose.yml` y `docs/DEPLOY.md`.
 - [x] "Entrar" en la barra superior y menú de cuenta, en los dos idiomas.
 - [x] Cambiar la contraseña (cierra las demás sesiones).
-- [ ] Recuperar la contraseña por correo con Resend: enlace de un solo uso con token guardado como hash y vencimiento corto, misma respuesta exista o no el email, límites por IP y por email, y cerrar las demás sesiones al cambiarla.
-- [ ] Verificar el email al registrarse con Resend, y responder igual si el email ya tiene cuenta (hoy el registro lo revela).
-- [ ] Actualizar `/privacy` al usar Resend: hoy dice que no enviamos correos. Registrar el servicio en `docs/LEGAL.md`, `.env.example`, `docker-compose.yml` y `docs/DEPLOY.md`.
-- [ ] Revisar la CSP (`next.config.ts`) cuando se agregue un proveedor externo. Con email y contraseña no hizo falta.
+- [→] Recuperar la contraseña por correo con Resend: enlace de un solo uso con token guardado como hash y vencimiento corto, misma respuesta exista o no el email, límites por IP y por email, y cerrar las demás sesiones al cambiarla.
+- [→] Verificar el email al registrarse con Resend, y responder igual si el email ya tiene cuenta (hoy el registro lo revela).
+- [→] Actualizar `/privacy` al usar Resend: hoy dice que no enviamos correos. Registrar el servicio en `docs/LEGAL.md`, `.env.example`, `docker-compose.yml` y `docs/DEPLOY.md`.
+- [→] Revisar la CSP (`next.config.ts`) cuando se agregue un proveedor externo. Con email y contraseña no hizo falta.
 - [x] Borrar la cuenta: elimina sus datos. Cuando existan replays asociados a la cuenta, decidir qué pasa con ellos.
 
 ## Vincular mi perfil de AoE2
-- [ ] **Con Steam**: el inicio de sesión da el SteamID; aoe2companion permite buscar el `profileId` por SteamID, así que el vínculo es verificado (no hace falta confiar en lo que escriba el usuario).
+- [→] **Con Steam**: el inicio de sesión da el SteamID; aoe2companion permite buscar el `profileId` por SteamID, así que el vínculo es verificado (no hace falta confiar en lo que escriba el usuario).
 - [x] Vínculo **sin verificar** eligiendo el perfil en el buscador o con "Este soy yo" en `/p/<id>`. Solo lo ve su dueño y solo sirve para sus avisos: por eso varias cuentas pueden elegir el mismo jugador. Más adelante, verificación con algo que solo el dueño puede hacer (por ejemplo, poner un código en el nombre de una partida privada).
-- [ ] Un perfil de AoE2 se puede vincular verificado a una sola cuenta.
+- [→] Un perfil de AoE2 se puede vincular verificado a una sola cuenta.
 - [x] Con el perfil vinculado:
   - "Mis partidas" en el menú, que lleva a `/p/<profileId>`.
   - Campanita con las partidas terminadas. Se consulta aoe2companion solo mientras el usuario está en la web, como mucho cada 2 minutos por cuenta (hasta dos pedidos, con caché). Trae también las últimas 24 h de un jugador recién vinculado o seguido, y conserva 30 días.
@@ -47,7 +49,7 @@ Objetivo: que quien quiera pueda tener una cuenta para guardar lo suyo (replays,
 - [x] Protección CSRF en las rutas que cambian datos: cookie `sameSite=lax` y verificación de `Origin` (`rejectCrossSite`).
 - [x] Límites por cuenta además de por IP: registro, login, cambios de cuenta, seguidos y subidas (`UPLOADS_PER_HOUR` también por cuenta, y `MAX_ACCOUNT_REPLAYS`).
 - [x] No exponer el email en páginas públicas.
-- [ ] Repetir la revisión de seguridad de la fase 11 para todo lo nuevo.
+- [→] Repetir la revisión de seguridad de la fase 11 para todo lo nuevo.
 - [x] Tests: contraseñas, validación, CSRF, redirección tras el login y reglas de avisos en `apps/web/test`. Permisos entre usuarios y borrado de cuenta probados a mano contra una base real el 09/11/2026 y, desde el 06/12/2026, en el CI contra un Postgres de prueba (`npm run test:api`). Quedan afuera vincular y seguir jugadores y los avisos, que dependen de aoe2companion (de esos solo se prueba que rechacen pedidos de otro sitio).
 
 ## Más adelante

@@ -1,13 +1,32 @@
 # Production stack (Dokploy). Variables come from the Dokploy "Environment" tab.
 # The domain is attached to the `web` service, port 3000, from the Dokploy UI.
+
+# Nothing here needs to write to its image, gain privileges or use any capability.
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   parser:
+    <<: *locked
     build: ./services/parser
     environment:
       PARSER_MAX_BYTES: "31457280"
       PARSER_TIMEOUT_S: "30"
       PARSER_WORKERS: "2"
+      # A large replay takes about 165 MB; two workers at the limit still fit in mem_limit.
+      PARSER_WORKER_MEMORY_MB: "448"
     mem_limit: 1g
+    # Uploads over 1 MB wait here while they arrive: on disk, so that several at
+    # once neither fill it nor count as memory.
+    volumes: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   migrate:
@@ -21,6 +40,7 @@ services:
     restart: "no"
 
   web:
+    <<: *locked
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -45,6 +65,14 @@ services:
       SITE_URL: ${SITE_URL:-https://aoe2replays.sitemaster.com.ar}
     expose:
       - "3000"
+    tmpfs: ["/tmp", "/app/apps/web/.next/cache:uid=1000,gid=1000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/robots.txt').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      # Traefik sends no traffic before the first one passes.
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     depends_on:
       parser:
         condition: service_started

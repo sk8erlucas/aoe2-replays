@@ -20,7 +20,7 @@ import type { VideoFeed, VideoFormat, VideoTable } from "@aoe2-replays/viewer/vi
 import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
 import { useI18n } from "@/i18n/I18nProvider";
-import { panelCell, panelTable, readPanelTab } from "@/lib/panelTable";
+import { panelCell, panelTable, readLayout, readPanelTab, shownTab, type PanelTab } from "@/lib/panelTable";
 
 // The encoder (Mediabunny) only loads once someone opens the dialog.
 let encoder: Promise<typeof import("@aoe2-replays/viewer/video")> | null = null;
@@ -42,6 +42,8 @@ type Props = {
   color: (n: number) => string | undefined;
   /** The players panel is shown in the viewer: the video draws it too unless unticked. */
   panels: boolean;
+  /** The tab the panel is showing, or null if it is closed. */
+  panelTab: PanelTab | null;
   /** Chat and age-up notices shown over the map in the viewer (null: off): the video draws them too. */
   feed: FeedEntry[] | null;
   quality: Quality;
@@ -72,7 +74,7 @@ function slug(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "match";
 }
 
-export function VideoExport({ replay, renderer, now, pause, players, color, panels, feed, quality, mapName, loadGraphics }: Props) {
+export function VideoExport({ replay, renderer, now, pause, players, color, panels, panelTab, feed, quality, mapName, loadGraphics }: Props) {
   const { t } = useI18n();
   const v = t.viewer.video;
   const { open, setOpen, box } = usePopup();
@@ -155,7 +157,7 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
   // The players panel with the tab picked in the viewer, cells as the panel shows them.
   function videoTable(): VideoTable {
     const p = t.viewer.panels;
-    const tab = readPanelTab();
+    const tab = panelTab ?? shownTab(readLayout(), readPanelTab());
     const { columns } = panelTable(replay, tab, 0, p, players);
     return {
       caption: p.captions[tab],

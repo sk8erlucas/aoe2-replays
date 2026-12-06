@@ -5,6 +5,7 @@ import os
 import random
 import struct
 import zlib
+from concurrent.futures import Future
 
 import pytest
 from fastapi.testclient import TestClient
@@ -167,3 +168,23 @@ def test_sync_carries_each_players_stockpile(monkeypatch):
     plain = (fast.Operation.SYNC, (300, None, {}))
     totals = body_with(monkeypatch, [plain, sync])[3]
     assert totals == [{'t': 800, 'players': {'1': 700, '2': 650}}]
+
+
+def test_memory_limit_is_not_a_damaged_replay(monkeypatch):
+    def no_memory(_):
+        raise MemoryError
+
+    monkeypatch.setattr(mgz_header, 'decompress', no_memory)
+    with pytest.raises(MemoryError):
+        parse_replay_json(with_header(b'\0' * 64))
+
+    class FullPool:
+        def submit(self, *_):
+            future = Future()
+            future.set_exception(MemoryError())
+            return future
+
+    monkeypatch.setattr(api, 'pool', FullPool())
+    res = client.post('/parse', files={'file': ('r.aoe2record', b'\xff' * 64)})
+    assert res.status_code == 422
+    assert res.json()['error']['code'] == 'memory_limit'

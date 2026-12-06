@@ -42,10 +42,12 @@ function strategyWords(b: Messages["buildOrder"]): StrategyWords {
       if (a.kind === "age") return b.action.age(b.ages[(a.age ?? 2) - 1] ?? "");
       if (a.kind === "build") return b.action.build(a.name, a.amount);
       if (a.kind === "queue") return b.action.queue(a.name, a.amount);
+      if (a.kind === "lure") return b.action.lure(a.name, a.amount);
       if (a.kind === "ageClick") return b.action.ageClick(a.name);
       return b.action.research(a.name);
     },
-    moved: (changes) => {
+    moved: (moves) => (moves.length ? b.moved(moves.map((m) => b.move(m.amount, m.from === "new" ? null : b.sources[m.from], b.sources[m.to]))) : null),
+    changed: (changes) => {
       const parts = JOBS.filter((k) => changes[k]).map((k) => `${changes[k] > 0 ? "+" : ""}${changes[k]} ${b.jobs[k].toLowerCase()}`);
       return parts.length ? b.moved(parts) : null;
     },
@@ -144,7 +146,7 @@ export function BuildOrderPanel({
     URL.revokeObjectURL(url);
   }
 
-  const actionText = strategyWords(b).action;
+  const { action: actionText, moved: movedText } = strategyWords(b);
   return (
     <div className="bo-panel">
       <p className="muted small">{b.intro}</p>
@@ -186,6 +188,7 @@ export function BuildOrderPanel({
             onSeek={onSeek}
             words={b}
             actionText={actionText}
+            movedText={movedText}
             color={p ? PLAYER_COLORS[p.color_id] : undefined}
           />
         ))}
@@ -241,6 +244,7 @@ function Step({
   onSeek,
   words,
   actionText,
+  movedText,
   color,
 }: {
   step: BuildOrderStep;
@@ -251,9 +255,11 @@ function Step({
   onSeek: (ms: number) => void;
   words: Messages["buildOrder"];
   actionText: StrategyWords["action"];
+  movedText: StrategyWords["moved"];
   color?: string;
 }) {
   const v = step.villagers;
+  const moved = movedText(step.moves);
   return (
     <li ref={ref} className={`${active ? "active" : ""}${future ? " future" : ""}`} aria-current={active ? "step" : undefined}>
       <button type="button" className="time link" onClick={() => onSeek(step.t)} title={words.seek}>
@@ -276,8 +282,9 @@ function Step({
             );
           })}
         </p>
-        {step.actions.length > 0 && (
+        {(moved || step.actions.length > 0) && (
           <ul className="bo-actions">
+            {moved && <li className="moved">{moved}</li>}
             {step.actions.map((a, i) => (
               <li key={i} className={a.kind}>
                 {actionText(a)}

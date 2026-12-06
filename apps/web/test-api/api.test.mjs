@@ -1,10 +1,10 @@
 // The API as a browser uses it: uploads, who can see and change what, expiry,
-// accounts and favorites. See server.mjs for what it runs against.
+// accounts, favorites, followed players, the bell and match downloads. See server.mjs for what it runs against.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { LIMITS, parsedReplay, startSite } from "./server.mjs";
+import { HIDDEN, LIMITS, parsedReplay, startSite } from "./server.mjs";
 
 const MATCH = "516586396";
 const STALE_MATCH = "400000001";
@@ -169,6 +169,13 @@ test("uploads are limited per address", async () => {
   for (let i = 0; i < LIMITS.uploads; i++) expect(await b.upload(), 201);
   expect(await b.upload(), 429, "rate_limited");
   expect(await browser().upload(), 201);
+});
+
+test("visitors behind Cloudflare don't share a limit, and nobody else can pretend to be one", async () => {
+  const from = (proxy, visitor) => browser().upload({ headers: { "x-real-ip": proxy, "cf-connecting-ip": visitor } });
+  for (let i = 0; i <= LIMITS.uploads; i++) expect(await from("172.68.10.20", `203.0.113.${i + 1}`), 201);
+  for (let i = 0; i < LIMITS.uploads; i++) expect(await from("198.51.100.9", `203.0.113.${i + 101}`), 201);
+  expect(await from("198.51.100.9", "203.0.113.200"), 429, "rate_limited");
 });
 
 test("anonymous uploads expire in 30 days; expired ones are gone at once", async () => {
@@ -385,20 +392,194 @@ test("only the embedded viewer can be framed, and it comes without the site's he
     const res = await b.call("GET", path);
     assert.match(res.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, path);
     assert.equal(res.headers.get("x-frame-options"), "DENY", path);
+    assert.match(res.headers.get("strict-transport-security"), /^max-age=\d+$/, path);
+    assert.equal(res.headers.get("x-powered-by"), null, path);
   }
 });
 
 test("the embedded viewer gets the stored match; only the match page tries to download it again", async () => {
   const b = browser();
-  // The network is blocked, so trying leaves this in the log.
-  const tried = () => site.log().includes(`could not refresh match ${OLD_PARSER_MATCH}`);
+  const tried = () => site.upstream.requests.some((r) => r.includes(`gameId=${OLD_PARSER_MATCH}`));
+  site.upstream.replays.set(`${OLD_PARSER_MATCH}:1001`, "replay");
   const data = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data?stored=1`), 200);
   assert.deepEqual(JSON.parse(gunzipSync(data.bytes).toString()), parsedReplay());
   assert.equal(data.headers.get("cache-control"), "no-store");
   assert.equal(tried(), false);
-  expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
-  for (let i = 0; i < 20 && !tried(); i++) await new Promise((r) => setTimeout(r, 50));
+  const fresh = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
   assert.equal(tried(), true);
+  assert.match(fresh.headers.get("cache-control"), /max-age/);
+  const asked = site.upstream.requests.length;
+  expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
+  assert.equal(site.upstream.requests.length, asked, "refreshed once");
+});
+
+const HOUR = 3600_000;
+let nextId = 700_000_000;
+/** A player aoe2companion knows. A new one per test: the site caches what it answers. */
+function player(name) {
+  const id = String(nextId++);
+  site.upstream.profiles.set(id, name);
+  return id;
+}
+/** A match between two players, the first one winning, that ended `ago` ms ago (null: still going). */
+function played([winner, loser], ago = HOUR) {
+  const matchId = nextId++;
+  const side = (id, won) => ({ teamId: won ? 1 : 2, players: [{ profileId: Number(id), name: site.upstream.profiles.get(id) ?? "?", won }] });
+  site.upstream.matches.push({
+    matchId,
+    started: new Date(Date.now() - (ago ?? 0) - HOUR).toISOString(),
+    finished: ago == null ? null : new Date(Date.now() - ago).toISOString(),
+    leaderboardName: "1v1 Random Map",
+    mapName: "Arabia",
+    teams: [side(winner, true), side(loser, false)],
+  });
+  return String(matchId);
+}
+const bell = async (b) => expect(await b.call("GET", "/api/notifications"), 200).json;
+
+test("following players: their name comes from the source, up to a maximum, each account its own list", async () => {
+  const [ana, bruno] = [await account(), await account()];
+  const [hera, viper, third] = ["Hera", "TheViper", "Third"].map(player);
+  const follow = (b, profileId) => b.call("POST", "/api/follows", { json: { profileId } });
+
+  expect(await follow(browser(), hera), 401);
+  for (const bad of ["", "abc", "1 OR 1=1", "../1", null]) expect(await follow(ana, bad), 400, "bad_request");
+  expect(await follow(ana, HIDDEN), 404, "not_found");
+  expect(await follow(ana, "699999999"), 502, "source_unavailable");
+
+  assert.deepEqual(expect(await follow(ana, hera), 201).json, { follows: [{ profileId: hera, name: "Hera" }], max: LIMITS.follows });
+  assert.equal(expect(await follow(ana, hera), 200).json.follows.length, 1, "twice is once");
+  expect(await follow(ana, viper), 201);
+  expect(await follow(ana, third), 409, "follow_limit");
+
+  assert.deepEqual(expect(await bruno.call("GET", "/api/follows"), 200).json.follows, []);
+  expect(await bruno.call("DELETE", `/api/follows/${hera}`), 200);
+  assert.equal(expect(await ana.call("GET", "/api/follows"), 200).json.follows.length, 2, "only one's own are removed");
+  expect(await ana.call("DELETE", `/api/follows/${hera}`), 200);
+  assert.deepEqual(expect(await ana.call("GET", "/api/follows"), 200).json.follows.map((f) => f.name), ["TheViper"]);
+});
+
+test("linking a player: checked with the source, private to the account, and undone", async () => {
+  const [ana, bruno] = [await account(), await account()];
+  const me = player("Ana plays");
+  const link = (b, profileId) => b.call("PATCH", "/api/account", { json: { profileId } });
+  expect(await link(browser(), me), 401);
+  expect(await link(ana, "nope"), 400, "bad_request");
+  expect(await link(ana, "699999998"), 502, "source_unavailable");
+  expect(await link(ana, me), 200);
+  // Not verified, so two accounts can say they are the same player.
+  expect(await link(bruno, me), 200);
+  const mine = JSON.stringify(expect(await ana.call("GET", "/api/account"), 200).json);
+  assert.ok(mine.includes(me) && mine.includes("Ana plays"));
+  const page = expect(await browser().call("GET", `/p/${me}`), 200).bytes.toString();
+  assert.ok(page.includes("Ana plays") && !page.includes(ana.email));
+  expect(await link(ana, null), 200);
+  assert.ok(!JSON.stringify(expect(await ana.call("GET", "/api/account"), 200).json).includes(me));
+});
+
+test("the bell: finished matches of the linked and followed players, once, until unfollowed", async () => {
+  const b = await account();
+  const [me, friend, rival] = ["Me", "Friend", "Rival"].map(player);
+  const lost = played([rival, me]);
+  const together = played([me, friend], 2 * HOUR);
+  const theirs = played([friend, rival], 3 * HOUR);
+  played([friend, rival], null); // still going
+  played([friend, rival], 48 * HOUR); // before the day that following brings
+
+  assert.deepEqual(await bell(b), { unread: 0, items: [], watching: false });
+  expect(await b.call("PATCH", "/api/account", { json: { profileId: me } }), 200);
+  expect(await b.call("POST", "/api/follows", { json: { profileId: friend } }), 201);
+  const first = await bell(b);
+  assert.equal(first.watching, true);
+  assert.deepEqual(
+    first.items.map((n) => [n.matchId, n.playerName, n.mine, n.won, n.read]),
+    [[lost, "Me", true, false, false], [together, "Me", true, true, false], [theirs, "Friend", false, true, false]],
+  );
+
+  const asked = site.upstream.requests.length;
+  assert.equal((await bell(b)).unread, 3);
+  assert.equal(site.upstream.requests.length, asked, "the source isn't asked again right away");
+
+  // Another account can't mark them; its owner can, one or all.
+  const other = await account();
+  expect(await other.call("POST", "/api/notifications/read", { json: { all: true } }), 200);
+  assert.equal((await bell(b)).unread, 3);
+  expect(await b.call("POST", "/api/notifications/read", { json: {} }), 400, "bad_request");
+  expect(await b.call("POST", "/api/notifications/read", { json: { matchId: lost } }), 200);
+  assert.equal((await bell(b)).unread, 2);
+  expect(await b.call("POST", "/api/notifications/read", { json: { all: true } }), 200);
+  assert.equal((await bell(b)).unread, 0);
+
+  expect(await b.call("DELETE", `/api/follows/${friend}`), 200);
+  assert.deepEqual((await bell(b)).items.map((n) => n.matchId), [lost, together]);
+  expect(await b.call("PATCH", "/api/account", { json: { profileId: null } }), 200);
+  assert.deepEqual(await bell(b), { unread: 0, items: [], watching: false });
+});
+
+test("the bell still answers with the source down", async () => {
+  const b = await account();
+  const me = player("Offline");
+  expect(await b.call("PATCH", "/api/account", { json: { profileId: me } }), 200);
+  site.upstream.down = true;
+  try {
+    assert.deepEqual(await bell(b), { unread: 0, items: [], watching: true });
+    expect(await b.call("GET", "/api/players/search?q=offline"), 502, "source_unavailable");
+  } finally {
+    site.upstream.down = false;
+  }
+});
+
+test("player search leaves out hidden profiles", async () => {
+  site.upstream.profiles.set(HIDDEN, "Search me not");
+  const id = player("Search me");
+  const { profiles } = expect(await browser().call("GET", "/api/players/search?q=search%20me"), 200).json;
+  assert.deepEqual(profiles.map((p) => String(p.profileId)), [id]);
+});
+
+test("downloading a match: from any player's copy, stored once, and watched by anyone", async () => {
+  const [a, b] = ["Copy missing", "Copy there"].map(player);
+  const id = played([a, b]);
+  const visitor = browser();
+  const download = (who, matchId, profileId) => who.call("POST", `/api/matches/${matchId}`, { json: { profileId } });
+  const asked = () => site.upstream.requests.filter((r) => r.includes(`gameId=${id}`)).length;
+
+  expect(await visitor.call("GET", `/api/matches/${id}`), 404, "not_found");
+  for (const [m, p] of [["abc", a], [id, "x"], [id, `${a}&gameId=1`]]) expect(await download(visitor, m, p), 400, "bad_request");
+  assert.equal(asked(), 0);
+
+  site.upstream.replays.set(`${id}:${b}`, "replay");
+  const both = await Promise.all([download(visitor, id, a), download(browser(), id, a)]);
+  for (const res of both) assert.ok(res.status === 201 || res.status === 200, String(res.status));
+  assert.equal(asked(), 2, "one download for both: the missing copy, then the other player's");
+  expect(await download(browser(), id, a), 200);
+  assert.equal(asked(), 2);
+  const data = expect(await browser().call("GET", `/api/matches/${id}/data`), 200);
+  assert.deepEqual(JSON.parse(gunzipSync(data.bytes).toString()), parsedReplay());
+  const { rows } = await site.sql.query("SELECT source_profile_id FROM matches WHERE id = $1", [id]);
+  assert.deepEqual(rows, [{ source_profile_id: b }]);
+});
+
+test("a match that can't be downloaded says why, stores nothing and counts for the limit", async () => {
+  const a = player("Unlucky");
+  const visitor = browser();
+  const download = (who, matchId) => who.call("POST", `/api/matches/${matchId}`, { json: { profileId: a } });
+  const ids = [];
+  const attempt = async (replay, status, code) => {
+    const id = played([a, a]);
+    ids.push(id);
+    if (replay != null) site.upstream.replays.set(`${id}:${a}`, replay);
+    expect(await download(visitor, id), status, code);
+  };
+  await attempt(null, 404, "replay_unavailable");
+  await attempt(Buffer.from("<html>not a zip</html>"), 404, "replay_unavailable");
+  await attempt(Buffer.from("PK damaged"), 422, "corrupt_replay");
+  await attempt("BROKEN", 422, "corrupt_replay");
+  assert.equal(ids.length, LIMITS.imports);
+  await attempt("replay", 429, "rate_limited");
+  assert.equal((await site.sql.query("SELECT 1 FROM matches WHERE id = ANY($1)", [ids])).rowCount, 0);
+  expect(await download(browser(), ids.at(-1)), 201);
+  // A stored match costs nothing, even past the limit.
+  expect(await download(visitor, ids.at(-1)), 200);
 });
 
 test("guides answer in the visitor's language", async () => {

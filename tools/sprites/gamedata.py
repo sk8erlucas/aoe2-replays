@@ -18,6 +18,9 @@
   each civilization's bonuses (civs). The engine uses them to estimate when
   units die. The same effects carry line of sight, speed and carry capacity
   upgrades (Town Watch, Wheelbarrow...), for the fog and the villagers' trips;
+- healing: what a unit gets back on its own (regen, hit points a minute), what a
+  building gives those inside (heal, a second) and what a monk gives (heals, a
+  second), with the effects that change the first two (Herbal Medicine...);
 - carry: what each villager task unit carries at once (hunters 35, the rest 10),
   and buildings' class, which some of those effects target (towers).
 
@@ -32,11 +35,15 @@ from pathlib import Path
 UNIT, BUILDING = 70, 80
 # Effect commands the engine applies: 0 set, 4 add, 5 multiply; on hit points
 # (0), line of sight (1), speed (5), armour (8), attack (9), reload (10), range
-# (12) and carry capacity (14).
+# (12), carry capacity (14), healing inside (108) and regeneration (109).
 FX_TYPES = {0, 4, 5}
-FX_ATTRIBUTES = {0, 1, 5, 8, 9, 10, 12, 14}
+FX_ATTRIBUTES = {0, 1, 5, 8, 9, 10, 12, 14, 108, 109}
 VILLAGER_CLASS = 4
 UPGRADE_UNIT = 3
+# Villagers build the foundation (621), which turns into this one when done: it
+# has no builder of its own, but it is the one that fights and heals.
+TOWN_CENTER, TC_FOUNDATION = 109, 621
+HEAL_TASK = 105
 # Resource 4 is population headroom: a building gives it, a unit takes it (negative).
 POP = 4
 # The game's resource ids -> index in our costs: [food, wood, gold, stone].
@@ -67,9 +74,23 @@ def _strings(game: Path):
     return out
 
 
+def _healing(unit):
+    out = {}
+    # genieutils calls it rear_attack_modifier, but it holds the regeneration (the
+    # Berserk's 40 a minute). Negative ones (scenario heroes) are left out.
+    if unit.creatable and unit.creatable.rear_attack_modifier > 0:
+        out['regen'] = round(unit.creatable.rear_attack_modifier, 2)
+    if unit.type == BUILDING and unit.building and unit.garrison_capacity > 0 and unit.building.garrison_heal_rate > 0:
+        out['heal'] = round(unit.building.garrison_heal_rate, 3)
+    task = next((t for t in unit.bird.tasks if t.action_type == HEAL_TASK), None) if unit.bird else None
+    if task:
+        out['heals'] = round(task.work_value_1 * unit.bird.work_rate, 3)
+    return out
+
+
 def _combat(unit):
-    """Hit points, and attacks, armours, reload, range and accuracy if it fights."""
-    out = {'hp': unit.hit_points} if unit.hit_points > 0 else {}
+    """Hit points and healing, and attacks, armours, reload, range and accuracy if it fights."""
+    out = {'hp': unit.hit_points, **_healing(unit)} if unit.hit_points > 0 else {}
     t50 = getattr(unit, 'type_50', None)
     if not t50:
         return out
@@ -122,6 +143,10 @@ def game_data(dat, game: Path):
                     buildings[unit.id]['cost'] = cost
                 if _pop(unit) > 0:
                     buildings[unit.id]['pop'] = _pop(unit)
+
+    tc = dat.civs[1].units[TOWN_CENTER]
+    buildings[TOWN_CENTER] = {'size': buildings[TC_FOUNDATION]['size'], 'buildTime': buildings[TC_FOUNDATION]['buildTime'],
+                              'class': tc.class_, 'los': round(tc.line_of_sight, 1), **_combat(tc), 'pop': _pop(tc)}
 
     techs = {}
     for tech_id, tech in enumerate(dat.techs):

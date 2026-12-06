@@ -1,8 +1,10 @@
-// The built site (`npm run build`) against a real Postgres, with a fake parser.
+// The built site (`npm run build`) against a real Postgres, with a fake parser
+// and fake Microsoft and aoe2companion.
 // The database is emptied first, so its name must end in _test.
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+import { strToU8, zipSync } from "fflate";
 import pg from "pg";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
@@ -10,7 +12,9 @@ const SERVER = fileURLToPath(new URL("../.next/standalone/apps/web/server.js", i
 const NO_NETWORK = new URL("./no-network.mjs", import.meta.url).href;
 
 /** Limits low enough to reach in a test. */
-export const LIMITS = { uploads: 3, accountReplays: 2, favorites: 3, logins: 4 };
+export const LIMITS = { uploads: 3, accountReplays: 2, favorites: 3, logins: 4, follows: 2, imports: 4 };
+/** A profile hidden at the player's request (HIDDEN_PROFILES). */
+export const HIDDEN = "666";
 
 export function parsedReplay({ map = "Black Forest" } = {}) {
   const player = (number, team_id) => ({ number, name: `Player ${number}`, profile_id: 1000 + number, civilization: "Franks", civilization_id: 2, color_id: number - 1, team_id });
@@ -42,6 +46,48 @@ function fakeParser() {
   });
 }
 
+/**
+ * Microsoft's replay service and aoe2companion, as a test sets them up:
+ * `replays` ("match:profile" -> the file inside the ZIP, or raw bytes to send as
+ * they are), `profiles` (id -> name) and `matches` (as aoe2companion lists
+ * them). `down` makes both fail. `requests` has every path asked for.
+ */
+function fakeUpstream() {
+  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, requests: [] };
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://fake");
+    state.requests.push(req.url);
+    const json = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (state.down) return json(500, {});
+    if (url.pathname.startsWith("/api.ageofempires.com/")) {
+      const replay = state.replays.get(`${url.searchParams.get("gameId")}:${url.searchParams.get("profileId")}`);
+      if (replay == null) return json(404, {});
+      res.writeHead(200, { "content-type": "application/zip" });
+      return res.end(typeof replay === "string" ? zipSync({ "AgeIIDE_Replay.aoe2record": strToU8(replay) }) : replay);
+    }
+    const [, kind, id] = url.pathname.match(/^\/data\.aoe2companion\.com\/api\/(profiles|matches)(?:\/(\d+))?$/) ?? [];
+    if (kind === "profiles" && id) return state.profiles.has(id) ? json(200, { profileId: Number(id), name: state.profiles.get(id) }) : json(404, {});
+    if (kind === "profiles") {
+      const q = url.searchParams.get("search").toLowerCase();
+      const found = [...state.profiles].filter(([, name]) => name.toLowerCase().includes(q));
+      return json(200, { profiles: found.map(([profileId, name]) => ({ profileId: Number(profileId), name })) });
+    }
+    if (kind === "matches" && id) {
+      const match = state.matches.find((m) => m.matchId === Number(id));
+      return match ? json(200, match) : json(404, {});
+    }
+    if (kind === "matches") {
+      const ids = url.searchParams.get("profile_ids").split(",").map(Number);
+      return json(200, { matches: state.matches.filter((m) => m.teams.some((t) => t.players.some((p) => ids.includes(p.profileId)))) });
+    }
+    json(404, {});
+  });
+  return { state, server };
+}
+
 /** `seed(sql)` runs after the migrations and before the site starts. */
 export async function startSite(seed) {
   const url = process.env.TEST_DATABASE_URL;
@@ -60,6 +106,8 @@ export async function startSite(seed) {
 
   const parser = fakeParser();
   const parserPort = await listen(parser);
+  const upstream = fakeUpstream();
+  const upstreamPort = await listen(upstream.server);
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   let log = "";
@@ -69,16 +117,22 @@ export async function startSite(seed) {
       NODE_ENV: "production",
       DATABASE_URL: url,
       PARSER_URL: `http://127.0.0.1:${parserPort}`,
+      FAKE_UPSTREAM: `http://127.0.0.1:${upstreamPort}`,
       SITE_URL: origin,
       HOSTNAME: "127.0.0.1",
       PORT: String(port),
       IP_HASH_SECRET: "test",
-      HIDDEN_PROFILES: "",
+      HIDDEN_PROFILES: HIDDEN,
       REPLAY_TTL_DAYS: "30",
       MATCH_TTL_DAYS: "90",
       UPLOADS_PER_HOUR: String(LIMITS.uploads),
       MAX_ACCOUNT_REPLAYS: String(LIMITS.accountReplays),
       MAX_FAVORITES: String(LIMITS.favorites),
+      MAX_FOLLOWS: String(LIMITS.follows),
+      MATCH_IMPORTS_PER_HOUR: String(LIMITS.imports),
+      MATCH_IMPORTS_PER_HOUR_GLOBAL: "0",
+      SEARCHES_PER_MINUTE: "0",
+      NOTIFICATION_CHECKS_PER_MINUTE: "0",
       LOGINS_PER_15_MINUTES: String(LIMITS.logins),
       REGISTRATIONS_PER_HOUR: "0",
     },
@@ -97,6 +151,8 @@ export async function startSite(seed) {
     }
     parser.closeAllConnections();
     parser.close();
+    upstream.server.closeAllConnections();
+    upstream.server.close();
     await sql.end();
   }
 
@@ -111,5 +167,5 @@ export async function startSite(seed) {
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return { origin, sql, stop, log: () => log };
+  return { origin, sql, stop, log: () => log, upstream: upstream.state };
 }

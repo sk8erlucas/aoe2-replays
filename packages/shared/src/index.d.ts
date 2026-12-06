@@ -104,5 +104,5 @@ export interface ReplayData {
 }
 
 export interface ParserError {
-  error: { code: 'invalid_replay' | 'unsupported_version' | 'corrupt_replay' | 'too_large' | 'timeout' | string; message: string };
+  error: { code: 'invalid_replay' | 'unsupported_version' | 'corrupt_replay' | 'too_large' | 'memory_limit' | 'timeout' | string; message: string };
 }

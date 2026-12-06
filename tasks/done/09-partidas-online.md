@@ -47,6 +47,6 @@ Ninguna de estas APIs está documentada como pública ni tiene acuerdo de uso co
 - [x] Atribución visible a las fuentes de datos
 
 ### Más adelante
-- [x] Seguir jugadores y ver sus partidas nuevas (cuentas, [13](../13-cuentas.md))
+- [x] Seguir jugadores y ver sus partidas nuevas (cuentas, [13](./13-cuentas.md))
 - [ ] Estadísticas agregadas por jugador (civilizaciones más usadas, build orders, APM promedio)
 - [ ] Partidas destacadas (jugadores de ELO alto) en la portada
