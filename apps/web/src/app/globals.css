@@ -850,6 +850,30 @@ button.link {
 button.link:hover { color: var(--bronze); }
 .build-order .age { color: var(--bronze-dark); font-weight: 700; }
 
+/* Build order tab */
+.bo-panel > p:first-child { margin: 4px 0 10px; line-height: 1.5; }
+.bo-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.bo-controls select { width: 100%; min-width: 0; }
+.bo-controls .bo-check { grid-column: 1 / -1; font-size: 13px; }
+.bo-steps > li { border-left: 3px solid transparent; padding-left: 4px; margin-left: -7px; }
+.bo-steps > li.active { border-left-color: var(--bronze); background: var(--paper-sunken); }
+.bo-steps > li.future { opacity: 0.55; }
+.bo-steps p { margin: 0; }
+.bo-villagers .swatch { width: 8px; height: 8px; margin-right: 5px; vertical-align: 1px; }
+.bo-villagers .age { color: var(--bronze-dark); font-weight: 700; }
+.bo-jobs { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px !important; }
+.bo-job { font-size: 11px; padding: 0 5px; border: 1px solid var(--rule); border-radius: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bo-job.idle { color: var(--ink-faint); }
+.bo-job .up { color: var(--bronze-dark); font-weight: 700; }
+.bo-job .down { color: var(--ink-faint); }
+.bo-actions { list-style: none; margin: 3px 0 0; padding: 0; font-size: 12px; color: var(--ink-soft); }
+.bo-actions .age, .bo-actions .ageClick { color: var(--bronze-dark); font-weight: 700; }
+.bo-export { margin-top: 18px; border-top: 1px solid var(--rule); }
+.bo-export label { display: block; font-size: 13px; margin: 6px 0 10px; }
+.bo-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bo-export-actions .button-primary { display: inline-block; padding: 8px 30px; font-size: 13px; text-decoration: none; }
+.bo-export-actions .button-primary.disabled { opacity: 0.6; pointer-events: none; }
+
 /* Chat tab */
 .chat-log li.future { opacity: 0.45; }
 .chat-log .chat-text { display: block; overflow-wrap: anywhere; }

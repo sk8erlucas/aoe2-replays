@@ -2,7 +2,7 @@
 
 Lista general de lo que falta, separado entre lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Las pruebas a mano (navegador, celular, Safari, Docker) están en [`PRUEBAS.md`](./PRUEBAS.md).
 
-Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 apertura pública](./11-apertura-publica.md) y [13 cuentas](./13-cuentas.md). Los terminados, o con poco pendiente, están en [`done/`](./done/): lo que les quedaba abierto pasó a esta lista (el 25/11/2026, y el 30/11/2026 los planes 08, 18 y 26).
+Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 apertura pública](./11-apertura-publica.md), [13 cuentas](./13-cuentas.md) y [27 build order y AoE2 Overlay](./27-build-order-y-overlay.md). Los terminados, o con poco pendiente, están en [`done/`](./done/): lo que les quedaba abierto pasó a esta lista (el 25/11/2026, y el 30/11/2026 los planes 08, 18 y 26).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -51,10 +51,14 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 - [ ] Tests de la API contra una base de prueba en el CI: subida, permisos, expiración, cuentas y favoritos ([13](./13-cuentas.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
-- [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 02/12/2026: Prisma 7.10.1, y también la 8.0.0-rc.36, siguen con `effect` 3.20.0) ([11](./11-apertura-publica.md)).
+- [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 05/12/2026: Prisma 7.10.1, y también la 8.0.0-rc.40, siguen con `effect` 3.20.0) ([11](./11-apertura-publica.md)).
 
 ### Parser
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
+
+## Hecho el 05/12/2026
+- **Build order paso a paso** ([27](./27-build-order-y-overlay.md)): pestaña "Build order" en el panel del visor con la apertura de cada jugador, un paso cada 15, 30 o 60 s o por aldeano: aldeanos por tarea (estimado), lo que cambió y las órdenes agrupadas (exactas); la hora salta a ese momento y el paso actual se resalta. Cálculo en `buildOrder.js` (`buildOrderSteps`), con tests.
+- **Exportar a AoE2 Overlay**: "Abrir en AoE2 Overlay" manda la apertura (hasta Feudal, Castillos o un minuto) a la página de importación del overlay, comprimida en el fragmento del link; también copiar o descargar el JSON en el formato de la comunidad. Del lado del overlay, la rama `feat/importar-desde-replays` agrega `/estrategias/importar`.
 
 ## Hecho el 03/12/2026
 - **Órdenes con Shift**: el parser lee si `MOVE`, `ORDER` y `BUILD` se dieron con Shift (`queued: true`, un byte que `mgz` salteaba; ver el [README del parser](../services/parser/README.md)). En el motor (`#holdQueued`, `unit.shiftQueue`): un aldeano que construye y tiene una orden encolada la hace cuando termina (casa y después árboles), un aldeano que encola varias casas las construye una tras otra (las siguientes quedan como cimientos hasta que llega), un tramo de camino encolado sale cuando termina el anterior, y el asedio que encola varios edificios pasa al siguiente cuando cae el primero (la regla del asalto ya no adelanta esos). Medido: de los aldeanos con "construir y después Shift", seguían construyendo 5 s después 19 de 72 antes y 69 ahora (en `522595678`, 16 → 142 de 144); los edificios a los que no iba nadie bajaron de 145 a 48, de 98 a 24 y de 91 a 6 en tres partidas, sin cambiar lo que tarda el motor. Las partidas online guardadas se vuelven a parsear al abrirlas (`MATCH_PARSER_REVISION` 4); los replays subidos antes no traen el dato y siguen como antes (la regla de los 3 s entre construcciones).

@@ -17,7 +17,7 @@ import { noticeTimes, settleAgeUps } from './notices.js';
 export const NOT_ACTIONS = new Set(['GAME', 'RESIGN', 'DE_TRANSFORM']);
 
 // Units that work rather than fight; everything else trained counts as army.
-const ECONOMY_UNITS = /^(Villager|Fishing Ship|Trade Cart|Trade Cog|Transport Ship)\b/;
+export const ECONOMY_UNITS = /^(Villager|Fishing Ship|Trade Cart|Trade Cog|Transport Ship)\b/;
 
 // Research time in game seconds, keyed by the tech name in the legend.
 export const AGES = [

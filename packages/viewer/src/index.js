@@ -2,6 +2,7 @@ export { Replay, Unit, formatTime, formationOffset } from './engine.js';
 export { HEALTH_BAR_MODES, Renderer } from './render.js';
 export * from './palette.js';
 export { AGES, analyze, bucketSize } from './analysis.js';
+export { JOBS, buildOrderSteps, stepIndexAt } from './buildOrder.js';
 export { buildAiContext } from './aiContext.js';
 export { feedWindow, isSystemMessage, messageFeed, playerChat, visibleFeed } from './notices.js';
 export { toGameOrientation } from './orientation.js';

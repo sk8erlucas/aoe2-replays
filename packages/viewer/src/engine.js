@@ -2991,6 +2991,11 @@ export class Replay {
       .map((r) => ({ techId: r.techId, name: r.name, t0: r.t0, t1: r.t1, progress: (t - r.t0) / (r.t1 - r.t0) }));
   }
 
+  /** A villager (unknown trained units too: they almost always are). */
+  isVillager(unit) {
+    return this.#isVillager(unit);
+  }
+
   /**
    * Each player's villagers at t by what they are doing (estimated): food (berries,
    * hunting, herding, farming, fishing from shore), wood, gold, stone, build,

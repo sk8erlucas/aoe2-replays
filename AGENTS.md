@@ -51,6 +51,8 @@ Antes de dar algo por terminado: tests y `ruff` del parser, `npm test`, lint, ty
 1. Actualizar `services/parser/README.md` (fuente de verdad), `packages/shared/src/index.d.ts` y los tests.
 2. Un cambio incompatible sube `SCHEMA_VERSION` en `services/parser/src/aoe2_parser/parse.py`. Los replays guardados tienen su `schema_version` en la DB: la web tiene que seguir pudiendo mostrarlos o migrarlos.
 
+**Link a AoE2 Overlay.** La exportación del build order (`apps/web/src/lib/overlayStrategy.ts`) arma `<overlay>/estrategias/importar#bo=1.<payload>`, que lee el repo hermano (`aoe2-overlay`, `apps/web/src/lib/transfer.ts`). Es un contrato entre los dos: un cambio incompatible sube el `1` y se hace en ambos (ver `tasks/27-build-order-y-overlay.md`).
+
 **Parser.** `services/parser/src/aoe2_parser/vendor/mgz_header.py` es una copia parcheada de `mgz` (MIT): marcar cada cambio con `aoe2-replays patch`, y no tocar `LICENSE.mgz`. Las versiones nuevas del juego se soportan agregando parches con condición `if save >= X`, sin romper las anteriores.
 
 **Legal y assets.**
