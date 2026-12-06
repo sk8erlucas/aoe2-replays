@@ -1,0 +1,113 @@
+// The built site (`npm run build`) against a real Postgres, with a fake parser.
+// The database is emptied first, so its name must end in _test.
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import pg from "pg";
+
+const WEB = fileURLToPath(new URL("..", import.meta.url));
+const SERVER = fileURLToPath(new URL("../.next/standalone/apps/web/server.js", import.meta.url));
+const NO_NETWORK = new URL("./no-network.mjs", import.meta.url).href;
+
+/** Limits low enough to reach in a test. */
+export const LIMITS = { uploads: 3, accountReplays: 2, favorites: 3, logins: 4 };
+
+export function parsedReplay({ map = "Black Forest" } = {}) {
+  const player = (number, team_id) => ({ number, name: `Player ${number}`, profile_id: 1000 + number, civilization: "Franks", civilization_id: 2, color_id: number - 1, team_id });
+  return {
+    schema_version: 1,
+    game: { game_version: "VER 9.4", save_version: 68.9, duration_ms: 1_800_000, players: [player(1, 1), player(2, 2)] },
+    map: { id: 1, name: map, size: 120 },
+    timeline: [],
+  };
+}
+
+const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
+
+async function freePort() {
+  const probe = createServer();
+  const port = await listen(probe);
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+/** Any upload parses to the same match, unless the file says BROKEN. */
+function fakeParser() {
+  return createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const broken = Buffer.concat(chunks).includes("BROKEN");
+    res.writeHead(broken ? 422 : 200, { "content-type": "application/json" });
+    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : parsedReplay()));
+  });
+}
+
+/** `seed(sql)` runs after the migrations and before the site starts. */
+export async function startSite(seed) {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) throw new Error("Set TEST_DATABASE_URL (locally: postgresql://aoe2:aoe2@localhost:5433/aoe2replays_test)");
+  if (!new URL(url).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL is emptied by these tests: its name must end in _test");
+
+  // Creates the database if it doesn't exist.
+  execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("prisma/build/index.js")), "migrate", "deploy"], {
+    cwd: WEB,
+    env: { ...process.env, DATABASE_URL: url },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  const sql = new pg.Pool({ connectionString: url });
+  await sql.query("TRUNCATE users, sessions, followed_players, notifications, favorites, replays, matches CASCADE");
+  await seed(sql);
+
+  const parser = fakeParser();
+  const parserPort = await listen(parser);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  let log = "";
+  const site = spawn(process.execPath, ["--import", NO_NETWORK, SERVER], {
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      DATABASE_URL: url,
+      PARSER_URL: `http://127.0.0.1:${parserPort}`,
+      SITE_URL: origin,
+      HOSTNAME: "127.0.0.1",
+      PORT: String(port),
+      IP_HASH_SECRET: "test",
+      HIDDEN_PROFILES: "",
+      REPLAY_TTL_DAYS: "30",
+      MATCH_TTL_DAYS: "90",
+      UPLOADS_PER_HOUR: String(LIMITS.uploads),
+      MAX_ACCOUNT_REPLAYS: String(LIMITS.accountReplays),
+      MAX_FAVORITES: String(LIMITS.favorites),
+      LOGINS_PER_15_MINUTES: String(LIMITS.logins),
+      REGISTRATIONS_PER_HOUR: "0",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  site.stdout.on("data", (d) => (log += d));
+  site.stderr.on("data", (d) => (log += d));
+
+  async function stop() {
+    if (site.exitCode === null) {
+      const closed = new Promise((resolve) => site.once("exit", resolve));
+      site.kill();
+      await closed;
+    }
+    parser.closeAllConnections();
+    parser.close();
+    await sql.end();
+  }
+
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    // 401 from /api/account: the server is up and reads sessions.
+    const up = await fetch(`${origin}/api/account`).then((r) => r.status === 401, () => false);
+    if (up) break;
+    if (site.exitCode !== null || Date.now() > deadline) {
+      await stop();
+      throw new Error(`The site did not start (run \`npm run build\` first?)\n${log}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return { origin, sql, stop };
+}

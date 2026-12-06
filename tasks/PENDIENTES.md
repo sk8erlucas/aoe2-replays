@@ -48,13 +48,20 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 - [ ] Revisar el peso de la portada y las capturas en celular ([14](./done/14-calidad-grafica.md)).
 
 ### Web e infraestructura
-- [ ] Tests de la API contra una base de prueba en el CI: subida, permisos, expiración, cuentas y favoritos ([13](./13-cuentas.md)).
+- [ ] Tests de la API que faltan: vincular y seguir jugadores, avisos y descarga de partidas, con respuestas falsas de aoe2companion y Microsoft (`apps/web/test-api`) ([13](./13-cuentas.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
 - [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 05/12/2026: Prisma 7.10.1, y también la 8.0.0-rc.40, siguen con `effect` 3.20.0) ([11](./11-apertura-publica.md)).
 
 ### Parser
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
+
+## Hecho el 06/12/2026
+- **Tests de la API en el CI** ([13](./13-cuentas.md)): `npm run test:api` levanta el build contra un Postgres de prueba, con un parser falso y sin salida a internet. 19 tests: subida y sus límites, replay privado igual a uno inexistente, vencimiento y limpieza, cuentas, sesiones, pedidos desde otro sitio, reclamo de replays, favoritos y borrado de cuenta; también las direcciones de partidas, el visor insertado y las guías.
+- **Direcciones legibles** ([10](./10-seo-y-redes.md)): `/m/522595678-black-forest-4v4`. Los enlaces viejos redirigen y conservan el momento.
+- **Visor para insertar en otros sitios** ([10](./10-seo-y-redes.md)): `/embed/m/<id>`, con el código en el menú Compartir. Es lo único que se puede poner en un `<iframe>`.
+- **Guías** ([10](./10-seo-y-redes.md)): `/guides`, tres guías cortas en español e inglés.
+- El menú Compartir ya no se corta contra el borde derecho.
 
 ## Hecho el 05/12/2026
 - **Build order paso a paso** ([27](./27-build-order-y-overlay.md)): pestaña "Build order" en el panel del visor con la apertura de cada jugador, un paso cada 15, 30 o 60 s o por aldeano: aldeanos por tarea (estimado), lo que cambió y las órdenes agrupadas (exactas); la hora salta a ese momento y el paso actual se resalta. Cálculo en `buildOrder.js` (`buildOrderSteps`), con tests.

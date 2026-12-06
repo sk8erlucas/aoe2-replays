@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types --disable-warning=ExperimentalWarning \"test/**/*.test.mjs\"",
+    "test:api": "node --test \"test-api/**/*.test.mjs\"",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy"
@@ -30,6 +31,7 @@
     "dotenv": "18.0.10",
     "eslint": "^10.16.0",
     "eslint-config-next": "16.4.6",
+    "pg": "8.23.1",
     "prisma": "7.10.1",
     "typescript": "^5"
   },

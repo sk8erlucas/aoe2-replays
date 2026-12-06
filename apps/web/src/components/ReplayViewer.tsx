@@ -142,6 +142,8 @@ type ViewerProps = {
   extras?: Map<number, PlayerExtra>;
   /** Where saved moments point to; without it there is no "Save moment". */
   moment?: MomentTarget;
+  /** Embedded in another site: only the map and basic controls, with a link to this page of ours. */
+  embedPath?: string;
 };
 
 export function ReplayViewer(props: ViewerProps) {
@@ -161,7 +163,7 @@ export function ReplayViewer(props: ViewerProps) {
   return <ReplayStage {...props} gameData={gameData} />;
 }
 
-function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & { gameData: GameData | null }) {
+function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: ViewerProps & { gameData: GameData | null }) {
   const { t: tr } = useI18n();
   // The engine and renderer get the map turned to the game's orientation; panels keep the original.
   const replay = useMemo(() => new Replay(toGameOrientation(data), { gameData }), [data, gameData]);
@@ -177,7 +179,8 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   const dirty = useRef(true);
 
   const [t, setT] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  // An embed only loads after pressing play on its cover.
+  const [playing, setPlaying] = useState(embedPath != null);
   const [speed, setSpeed] = useState(2);
   const [follow, setFollowState] = useState<FollowMode>("auto");
   // Fog of war as one player saw it (null: none). Kept across renderer rebuilds.
@@ -195,7 +198,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   const [loadingGraphics, setLoadingGraphics] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
-  const [panels, setPanels] = useState(readPanels);
+  const [panels, setPanels] = useState(() => embedPath == null && readPanels());
   const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
   const [healthBars, setHealthBarsState] = useState(readHealthBars);
   const healthBarsRef = useRef(healthBars);
@@ -368,6 +371,8 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
       dirty.current = true;
     };
     const onWheel = (e: WheelEvent) => {
+      // Embedded, the wheel belongs to the page around it (Ctrl+wheel zooms, as in embedded maps).
+      if (embedPath != null && !e.ctrlKey && !document.fullscreenElement) return;
       e.preventDefault();
       r.zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
       dirty.current = true;
@@ -436,7 +441,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
     };
     // tooltipFor only reads refs and the replay, so it is safe to leave out.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replay]);
+  }, [replay, embedPath]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -605,15 +610,15 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
   const teams = new Set(g.players.map((p) => p.team_id)).size;
 
   return (
-    <div className={full ? "viewer full" : "viewer"} ref={root}>
-      <div className="viewer-info">
+    <div className={`viewer${full ? " full" : ""}${embedPath != null ? " embedded" : ""}`} ref={root}>
+      {embedPath == null && <div className="viewer-info">
         <p className="muted">
           {tr.viewer.summary(data.map.name ?? tr.common.mapNumber(data.map.id), g.players.length, teams)} ·{" "}
           {formatTime(replay.duration)} · {g.game_version} (save {g.save_version})
           {g.untested_version && tr.viewer.untested}
         </p>
         {actions}
-      </div>
+      </div>}
 
       <div className="viewer-body">
         <section className="stage">
@@ -696,7 +701,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
           )}
         </section>
 
-        <aside className="sidebar">
+        {embedPath == null && <aside className="sidebar">
           <h2>{tr.viewer.players}</h2>
           <ul className="players">
             {players.map((p) => {
@@ -772,16 +777,16 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
               </li>
             ))}
           </ol>
-        </aside>
+        </aside>}
       </div>
 
       <footer className="controls">
         <button type="button" className="play" onClick={togglePlay} aria-label={playing ? tr.viewer.pause : tr.viewer.play}>
           {playing ? "❚❚" : "▶"}
         </button>
-        <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>
+        {embedPath == null && <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>
           {tr.viewer.shareMoment}
-        </button>
+        </button>}
         {moment && <SaveMoment {...moment} now={() => time.current} onNotice={showNotice} />}
         {notice && (
           <span className="share-notice" role="status">
@@ -848,6 +853,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
             ))}
           </select>
         </label>
+        {embedPath == null && <>
         {data.game.reveal_map !== "all_visible" && <label title={tr.viewer.fogHint}>
           {tr.viewer.fog}{" "}
           <select value={fog === null ? "none" : String(fog)} onChange={(e) => setFog(e.target.value === "none" ? null : Number(e.target.value))}>
@@ -900,6 +906,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
           mapName={data.map.name ?? null}
           loadGraphics={() => Promise.all([loadSprites(), loadTerrain()])}
         />
+        </>}
         <div className="zoom-buttons">
           <button type="button" onClick={() => zoom(1.25)} aria-label={tr.viewer.zoomIn} title={`${tr.viewer.zoomIn} (+)`}>
             +
@@ -920,7 +927,12 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
             <span aria-hidden="true">{full ? "⤡" : "⤢"}</span>
           </button>
         </div>
-        <div className="topbar-popup keys-help" ref={helpBox}>
+        {embedPath != null && (
+          <a className="embed-link" href={`${embedPath}?t=${Math.floor(t / 1000)}`} target="_blank" rel="noopener" onClick={() => setPlaying(false)}>
+            {tr.embed.open}
+          </a>
+        )}
+        {embedPath == null && <div className="topbar-popup keys-help" ref={helpBox}>
           <button
             type="button"
             aria-expanded={helpOpen}
@@ -946,7 +958,7 @@ function ReplayStage({ data, actions, extras, moment, gameData }: ViewerProps & 
               </dl>
             </div>
           )}
-        </div>
+        </div>}
       </footer>
     </div>
   );

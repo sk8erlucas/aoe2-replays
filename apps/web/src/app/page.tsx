@@ -195,6 +195,9 @@ export default function Home() {
             </details>
           ))}
         </div>
+        <p className="tools-more">
+          <Link href="/guides">{t.guides.seeAll}</Link>
+        </p>
         <p className="repo-cta">
           <a className="button-primary" href={REPO_URL}>
             GitHub

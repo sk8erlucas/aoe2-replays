@@ -41,14 +41,14 @@ Objetivo: que quien quiera pueda tener una cuenta para guardar lo suyo (replays,
 - [x] Los replays subidos con sesión iniciada quedan asociados a la cuenta (columna `user_id`, migración `account_replays`, se borran con la cuenta) y no vencen, hasta `MAX_ACCOUNT_REPLAYS` (200). "Mis replays" en `/account`. Solo cuenta la sesión si la subida viene del propio sitio (`sameSiteUserId`); desde otro sitio la subida queda anónima.
 - [x] Reclamar replays subidos antes sin cuenta: "Guardar en mi cuenta" en `/r/<id>` con el enlace de gestión (`PATCH { saveToAccount: true }`, pide token y sesión).
 - [x] Gestión desde la cuenta: el dueño hace público/privado, renombra (`PATCH { title }`, hasta 80 caracteres, solo lo ve quien gestiona) y borra sin token (desde `/r/<id>` y "Mis replays").
-- Probado contra la base local el 10/11/2026: permisos entre dos cuentas, pedido desde otro sitio, reclamo y borrado de cuenta. El 11/11/2026, lo mismo para favoritos y renombrar (favorito de un replay privado ajeno → 404, borrar el de otro → 404, cascada al borrar la cuenta). Falta dejarlo en el CI.
+- Probado contra la base local el 10/11/2026: permisos entre dos cuentas, pedido desde otro sitio, reclamo y borrado de cuenta. El 11/11/2026, lo mismo para favoritos y renombrar (favorito de un replay privado ajeno → 404, borrar el de otro → 404, cascada al borrar la cuenta). Desde el 06/12/2026 está en el CI (`apps/web/test-api`).
 
 ## Seguridad y privacidad
 - [x] Protección CSRF en las rutas que cambian datos: cookie `sameSite=lax` y verificación de `Origin` (`rejectCrossSite`).
 - [x] Límites por cuenta además de por IP: registro, login, cambios de cuenta, seguidos y subidas (`UPLOADS_PER_HOUR` también por cuenta, y `MAX_ACCOUNT_REPLAYS`).
 - [x] No exponer el email en páginas públicas.
 - [ ] Repetir la revisión de seguridad de la fase 11 para todo lo nuevo.
-- [~] Tests: contraseñas, validación, CSRF, redirección tras el login y reglas de avisos en `apps/web/test`. Permisos entre usuarios y borrado de cuenta probados a mano contra una base real el 09/11/2026; falta dejarlos en el CI con una base de prueba.
+- [x] Tests: contraseñas, validación, CSRF, redirección tras el login y reglas de avisos en `apps/web/test`. Permisos entre usuarios y borrado de cuenta probados a mano contra una base real el 09/11/2026 y, desde el 06/12/2026, en el CI contra un Postgres de prueba (`npm run test:api`). Quedan afuera vincular y seguir jugadores y los avisos, que dependen de aoe2companion (de esos solo se prueba que rechacen pedidos de otro sitio).
 
 ## Más adelante
 - Comentarios en momentos de una partida, listas compartidas ("mejores partidas de X"), seguir a otros usuarios. Necesitan moderación: decidir antes de hacerlo.

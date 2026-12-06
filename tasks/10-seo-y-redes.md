@@ -12,7 +12,7 @@ Hoy las páginas de jugador (`/p/<id>`) y de partida (`/m/<id>`) se arman en el 
   - **No indexar** replays subidos (`/r/<id>`, son privados o de enlace) ni páginas de gestión: `noindex` además de excluirlos del sitemap.
 - [x] Sitemap dinámico: incluye las últimas 1000 partidas guardadas y, desde el 25/11/2026, sus jugadores (hasta 2000): el de la copia bajada y, en las partidas guardadas desde entonces, todos (se guarda el `profile_id` de cada jugador).
 - [-] Datos estructurados (JSON-LD): descartado por ahora. Google retiró en noviembre de 2024 el cuadro de búsqueda de sitelinks (lo único que daba `SearchAction`), y `BreadcrumbList` o `Event` no suman con dos niveles de páginas. Revisar si aparecen páginas por mapa o civilización
-- [ ] URLs legibles: además del número, slug descriptivo (`/m/516586396-black-forest-4v4`), redirigiendo al canónico
+- [x] URLs legibles: `/m/516586396-black-forest-4v4` (`src/lib/matchSlug.ts`). Hecho el 06/12/2026: solo el número identifica la partida; con la partida guardada, cualquier otra forma redirige (308) a la canónica y conserva `?t=` y `?p=`. Sin nombres de jugadores en la dirección
 - [ ] Rendimiento (Core Web Vitals): imágenes con tamaño fijo, fuentes autoalojadas (ya), cargar el visor y los sprites solo cuando se usan, medir con Lighthouse en CI
 - [x] Página 404 útil, con buscador
 
@@ -27,13 +27,13 @@ Hoy las páginas de jugador (`/p/<id>`) y de partida (`/m/<id>`) se arman en el 
 - [x] Abrir en un momento: `?t=<segundos>` en `/m/` y `/r/`
 - [x] Compartir **un momento** desde el visor: botón "Compartir momento" que copia el enlace con `?t=` (sin el `#k=` de gestión)
 - [ ] Vista previa de Discord bien armada (Discord usa Open Graph; probar color de tema y tamaño de imagen)
-- [ ] Insertar el visor en otros sitios (`<iframe>` con versión compacta), con enlace de vuelta
+- [x] Insertar el visor en otros sitios: `/embed/m/<id>` y "Copiar código para insertar" en el menú Compartir. Hecho el 06/12/2026: portada liviana hasta que alguien le da play, controles básicos, enlace de vuelta en el momento que se está viendo y aviso legal. La rueda del mouse desplaza la página de afuera (Ctrl + rueda hace zoom). Solo partidas online ya guardadas: los replays subidos no se insertan
 - [ ] Clips: exportar un fragmento a video o GIF para redes (se apoya en la fase 5)
 
 ## Contenido que trae búsquedas
 - [ ] Páginas por mapa y por civilización con estadísticas agregadas de las partidas vistas (win rate, duración media, build orders comunes)
 - [ ] Partidas destacadas de jugadores de ELO alto en la portada (se actualiza solo)
-- [ ] Guías cortas: dónde están los replays, cómo leer el análisis, qué es APM
+- [x] Guías cortas en `/guides`: dónde están los replays, cómo leer el análisis, qué es APM. Hecho el 06/12/2026, en los dos idiomas, en el sitemap y enlazadas desde la portada y el pie
 - [x] Interfaz en español e inglés según el navegador, con selector
 - [ ] `hreflang` y URLs por idioma si hace falta para buscadores
 
