@@ -87,8 +87,10 @@ export async function startSite(seed) {
   site.stdout.on("data", (d) => (log += d));
   site.stderr.on("data", (d) => (log += d));
 
+  // A process ended by a signal has no exit code.
+  const ended = () => site.exitCode !== null || site.signalCode !== null;
   async function stop() {
-    if (site.exitCode === null) {
+    if (!ended()) {
       const closed = new Promise((resolve) => site.once("exit", resolve));
       site.kill();
       await closed;
@@ -103,11 +105,11 @@ export async function startSite(seed) {
     // 401 from /api/account: the server is up and reads sessions.
     const up = await fetch(`${origin}/api/account`).then((r) => r.status === 401, () => false);
     if (up) break;
-    if (site.exitCode !== null || Date.now() > deadline) {
+    if (ended() || Date.now() > deadline) {
       await stop();
       throw new Error(`The site did not start (run \`npm run build\` first?)\n${log}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return { origin, sql, stop };
+  return { origin, sql, stop, log: () => log };
 }

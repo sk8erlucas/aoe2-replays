@@ -1,5 +1,6 @@
 // The viewer for other sites' <iframe>. Online matches only (they are public),
-// and only stored ones: an embed never makes the site download a match.
+// and only what is stored: loading someone else's page must not make the site
+// ask Microsoft or aoe2companion for anything.
 // The headers that let other sites frame it are in next.config.ts.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -22,7 +23,7 @@ export default async function Page({ params }: Props) {
       matchId={matchId}
       stored={match != null}
       path={match ? matchPath(matchId, match.mapName, match.players) : `/m/${matchId}`}
-      intro={await matchIntro(matchId, match)}
+      intro={await matchIntro(match, null)}
     />
   );
 }

@@ -32,6 +32,7 @@ import { BuildOrderPanel } from "@/components/BuildOrderPanel";
 import { ChatOverlay } from "@/components/ChatOverlay";
 import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels } from "@/components/GamePanels";
+import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
 import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
 import { usePopup } from "@/components/usePopup";
@@ -159,7 +160,14 @@ export function ReplayViewer(props: ViewerProps) {
       alive = false;
     };
   }, []);
-  if (gameData === undefined) return <main className="page message-page muted">{t.viewer.preparing}</main>;
+  if (gameData === undefined) {
+    return (
+      <>
+        <main className="page message-page muted">{t.viewer.preparing}</main>
+        {props.embedPath != null && <EmbedLegal />}
+      </>
+    );
+  }
   return <ReplayStage {...props} gameData={gameData} />;
 }
 
@@ -960,6 +968,8 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
           )}
         </div>}
       </footer>
+      {/* Inside the element that goes full screen, so it stays visible there. */}
+      {embedPath != null && <EmbedLegal />}
     </div>
   );
 }

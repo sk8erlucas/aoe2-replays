@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AccountControls } from "@/components/AccountControls";
 import { AccountProvider } from "@/components/AccountProvider";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { LegalNotice } from "@/components/LegalNotice";
 import { PlayerSearch } from "@/components/PlayerSearch";
 import { SiteChrome } from "@/components/SiteChrome";
 import { I18nProvider } from "@/i18n/I18nProvider";
@@ -58,8 +59,6 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = await currentLocale();
   const t = MESSAGES[locale];
-  const rules = "Game Content Usage Rules";
-  const [before, after] = t.footer.notice(rules).split(rules);
   // With the database down the site still works, just logged out.
   const session = await currentSession().catch(() => null);
   return (
@@ -88,11 +87,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             {children}
             <SiteChrome>
             <footer className="legal">
-              <p>
-                {before}
-                <a href="https://www.xbox.com/en-US/developers/rules">{rules}</a>
-                {after}
-              </p>
+              <LegalNotice />
               <p>
                 {t.footer.project} <a href={REPO_URL}>{t.footer.source}</a> · <Link href="/guides">{t.guides.title}</Link> ·{" "}
                 <Link href="/privacy">{t.footer.privacy}</Link>

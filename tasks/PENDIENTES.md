@@ -57,7 +57,7 @@ Planes abiertos, con más detalle: [10 SEO y redes](./10-seo-y-redes.md), [11 ap
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).
 
 ## Hecho el 06/12/2026
-- **Tests de la API en el CI** ([13](./13-cuentas.md)): `npm run test:api` levanta el build contra un Postgres de prueba, con un parser falso y sin salida a internet. 19 tests: subida y sus límites, replay privado igual a uno inexistente, vencimiento y limpieza, cuentas, sesiones, pedidos desde otro sitio, reclamo de replays, favoritos y borrado de cuenta; también las direcciones de partidas, el visor insertado y las guías.
+- **Tests de la API en el CI** ([13](./13-cuentas.md)): `npm run test:api` levanta el build contra un Postgres de prueba, con un parser falso y sin salida a internet. 20 tests: subida y sus límites, replay privado igual a uno inexistente, vencimiento y limpieza, cuentas, sesiones, pedidos desde otro sitio, reclamo de replays, favoritos y borrado de cuenta; también las direcciones de partidas, el visor insertado y las guías.
 - **Direcciones legibles** ([10](./10-seo-y-redes.md)): `/m/522595678-black-forest-4v4`. Los enlaces viejos redirigen y conservan el momento.
 - **Visor para insertar en otros sitios** ([10](./10-seo-y-redes.md)): `/embed/m/<id>`, con el código en el menú Compartir. Es lo único que se puede poner en un `<iframe>`.
 - **Guías** ([10](./10-seo-y-redes.md)): `/guides`, tres guías cortas en español e inglés.

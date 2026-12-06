@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ReplayData } from "@aoe2-replays/shared";
+import { EmbedLegal } from "@/components/LegalNotice";
 import { ReplayViewer } from "@/components/ReplayViewer";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MatchIntro } from "@/lib/matchIntro";
@@ -18,7 +19,7 @@ export function EmbedView({ matchId, stored, path, intro }: Props) {
   async function start() {
     setLoad({ kind: "loading" });
     try {
-      const res = await fetch(`/api/matches/${matchId}/data`);
+      const res = await fetch(`/api/matches/${matchId}/data?stored=1`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setLoad({ kind: "ready", data: await readReplayJson(res) });
     } catch {
@@ -31,6 +32,7 @@ export function EmbedView({ matchId, stored, path, intro }: Props) {
       {load.kind === "ready" ? (
         <ReplayViewer data={load.data} embedPath={path} />
       ) : (
+        <>
         <main className="page message-page">
           <h1>{intro?.map ?? t.match.online}</h1>
           {intro && <p className="muted">{intro.description}</p>}
@@ -47,10 +49,9 @@ export function EmbedView({ matchId, stored, path, intro }: Props) {
             {t.embed.open}
           </a>
         </main>
+        <EmbedLegal />
+        </>
       )}
-      <footer className="legal">
-        <p>{t.footer.notice("Game Content Usage Rules")}</p>
-      </footer>
     </div>
   );
 }

@@ -8,26 +8,28 @@ import { LIMITS, parsedReplay, startSite } from "./server.mjs";
 
 const MATCH = "516586396";
 const STALE_MATCH = "400000001";
+const OLD_PARSER_MATCH = "516586397";
 const EXPIRED = "expired-replay-id-0000";
 const PASSWORD = "correct horse battery";
 const ANOTHER_SITE = "https://evil.example";
 
 let site;
 
-async function insertMatch(sql, id, viewed) {
+async function insertMatch(sql, id, viewed, revision = 9999) {
   const data = parsedReplay();
   const gz = gzipSync(JSON.stringify(data));
   await sql.query(
     `INSERT INTO matches (id, source_profile_id, last_viewed_at, schema_version, game_version, save_version,
        map_name, map_size, duration_ms, players, data, data_bytes, parser_revision)
-     VALUES ($1, '1001', $2, 1, 'VER 9.4', 68.9, $3, 120, 1800000, $4, $5, $6, 9999)`,
-    [id, viewed, data.map.name, JSON.stringify(data.game.players), gz, gz.length],
+     VALUES ($1, '1001', $2, 1, 'VER 9.4', 68.9, $3, 120, 1800000, $4, $5, $6, $7)`,
+    [id, viewed, data.map.name, JSON.stringify(data.game.players), gz, gz.length, revision],
   );
 }
 
 before(async () => {
   site = await startSite(async (sql) => {
     await insertMatch(sql, MATCH, new Date());
+    await insertMatch(sql, OLD_PARSER_MATCH, new Date(), 0);
     await insertMatch(sql, STALE_MATCH, new Date(Date.now() - 91 * 86400_000));
     await sql.query(
       `INSERT INTO replays (id, manage_token_hash, is_public, expires_at, schema_version, game_version, save_version,
@@ -371,7 +373,12 @@ test("only the embedded viewer can be framed, and it comes without the site's he
   assert.equal(embed.headers.get("x-frame-options"), null);
   const html = embed.bytes.toString();
   assert.ok(!html.includes('class="topbar"'));
-  assert.ok(html.includes("Game Content Usage Rules"));
+  const rulesLink = 'href="https://www.xbox.com/en-US/developers/rules"';
+  assert.ok(html.includes(rulesLink));
+  // An address without a route: for a bad match id Next renders the same page, but in the browser.
+  const missing = expect(await b.call("GET", "/embed/nothing"), 404).bytes.toString();
+  assert.ok(missing.includes(rulesLink));
+  assert.ok(!missing.includes('class="topbar"'));
   assert.match(html, /<meta name="robots" content="noindex/);
 
   for (const path of ["/", "/account", "/login", `/m/${MATCH}-black-forest-1v1`, "/embed", "/embedded", "/api/account"]) {
@@ -379,6 +386,19 @@ test("only the embedded viewer can be framed, and it comes without the site's he
     assert.match(res.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, path);
     assert.equal(res.headers.get("x-frame-options"), "DENY", path);
   }
+});
+
+test("the embedded viewer gets the stored match; only the match page tries to download it again", async () => {
+  const b = browser();
+  // The network is blocked, so trying leaves this in the log.
+  const tried = () => site.log().includes(`could not refresh match ${OLD_PARSER_MATCH}`);
+  const data = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data?stored=1`), 200);
+  assert.deepEqual(JSON.parse(gunzipSync(data.bytes).toString()), parsedReplay());
+  assert.equal(data.headers.get("cache-control"), "no-store");
+  assert.equal(tried(), false);
+  expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
+  for (let i = 0; i < 20 && !tried(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(tried(), true);
 });
 
 test("guides answer in the visitor's language", async () => {

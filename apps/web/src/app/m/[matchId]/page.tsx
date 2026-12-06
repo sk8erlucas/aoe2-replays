@@ -2,6 +2,7 @@
 // links to the players) so search engines and link previews get the content;
 // the viewer itself loads in the browser (MatchView).
 import { notFound, permanentRedirect } from "next/navigation";
+import { getMatch } from "@/lib/aoe2companion";
 import { findMatch } from "@/lib/matches";
 import { matchIntro } from "@/lib/matchIntro";
 import { matchIdOf, matchPath, withQuery } from "@/lib/matchSlug";
@@ -22,5 +23,7 @@ export default async function Page({ params, searchParams }: Props) {
     const path = matchPath(matchId, match.mapName, match.players);
     if (path !== `/m/${param}`) permanentRedirect(withQuery(path, await searchParams));
   }
-  return <MatchPage matchId={matchId} intro={await matchIntro(matchId, match)} />;
+  // Cached: the metadata asks for the same match.
+  const info = await getMatch(Number(matchId)).catch(() => null);
+  return <MatchPage matchId={matchId} intro={await matchIntro(match, info)} />;
 }

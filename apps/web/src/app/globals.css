@@ -1269,10 +1269,12 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 .embed .message-page { width: 100%; padding: 24px 16px; }
 .embed .message-page h1 { margin-top: 0; }
 .embed .legal { font-size: 10px; padding: 4px 12px; }
-.viewer.embedded { display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
+.viewer.embedded { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; overflow: hidden; }
 .viewer.embedded .viewer-body { display: grid; grid-template-columns: minmax(0, 1fr); }
 .viewer.embedded .stage { height: auto; border-width: 0; }
 .viewer.embedded .controls { padding: 6px 12px; gap: 6px 10px; }
+/* Phones give the controls order 2: without this the notice would go above them. */
+.viewer.embedded .legal { order: 3; }
 .viewer.embedded .embed-link { color: var(--bronze-light); margin-left: auto; }
 
 /* Guides */

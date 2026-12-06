@@ -1,6 +1,6 @@
 // What the server knows of a match before the viewer loads: for search engines
 // and to show meanwhile (/m/), and as the cover of the embedded viewer (/embed/m/).
-import { getMatch } from "@/lib/aoe2companion";
+import type { MatchSummary } from "@/lib/aoe2companion";
 import type { findMatch } from "@/lib/matches";
 import { matchDescription } from "@/lib/matchMeta";
 import { serverMessages } from "@/lib/pageMeta";
@@ -12,9 +12,8 @@ export type MatchIntro = {
   players: Array<{ name: string; profileId: number | null }>;
 };
 
-export async function matchIntro(matchId: string, match: Awaited<ReturnType<typeof findMatch>>): Promise<MatchIntro | null> {
-  // aoe2companion is cached: the metadata asks for the same match.
-  const info = await getMatch(Number(matchId)).catch(() => null);
+/** From the stored match and what aoe2companion says of it; either can be missing. */
+export async function matchIntro(match: Awaited<ReturnType<typeof findMatch>>, info: MatchSummary | null): Promise<MatchIntro | null> {
   if (!match && !info) return null;
   const t = await serverMessages();
   const map = match?.mapName ?? info?.mapName ?? t.common.unknownMap;
