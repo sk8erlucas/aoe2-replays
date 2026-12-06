@@ -62,7 +62,18 @@ test('military off leaves out army units, not buildings or researches', () => {
 
 test('untilMs cuts the guide', () => {
   const steps = buildOrderSteps(replay(timeline), 1, { every: 30_000, untilMs: 45_000 });
-  assert.deepEqual(steps.map((s) => s.t), [0, 30_000]);
+  assert.deepEqual(steps.map((s) => s.t), [0, 30_000, 45_000]);
+  // The cut is exact: the Feudal click at 50 s is not in.
+  assert.deepEqual(steps[2].actions.map((a) => a.kind), ['research']);
+});
+
+test('the last step is the end, so late orders are not lost', () => {
+  const steps = buildOrderSteps(replay(timeline, 100_000), 1, { every: 30_000 });
+  assert.deepEqual(steps.map((s) => s.t), [0, 30_000, 60_000, 90_000, 100_000]);
+  const byVillager = buildOrderSteps(replay(timeline), 1, { every: 'villager' });
+  assert.equal(byVillager.at(-1).t, 120_000);
+  const all = byVillager.flatMap((s) => s.actions).filter((a) => a.kind !== 'age');
+  assert.ok(all.some((a) => a.kind === 'ageClick'));
 });
 
 test('villagers add up to the total, and changes follow them', () => {
@@ -82,7 +93,8 @@ test("'villager' makes a step each time the count changes", () => {
   const totals = steps.map((s) => s.villagers.total);
   assert.equal(totals[0], 2);
   assert.equal(steps[0].t, 0);
-  for (let i = 1; i < totals.length; i++) assert.notEqual(totals[i], totals[i - 1]);
+  // The last step is the end of the match, whatever the count then.
+  for (let i = 1; i < totals.length - 1; i++) assert.notEqual(totals[i], totals[i - 1]);
 });
 
 test('stepIndexAt finds the step showing at a time', () => {

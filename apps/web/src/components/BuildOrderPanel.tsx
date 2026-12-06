@@ -104,14 +104,15 @@ export function BuildOrderPanel({
 
   const p = players.find((x) => x.number === player);
   const strategy: OverlayStrategy = useMemo(() => {
+    // Built up to the exact cutoff: its last step is the arrival itself, with nothing after it.
     const cut = untilMs(replay, player, until);
-    const exported = cut == null ? steps : steps.filter((s) => s.t <= cut);
+    const exported = cut == null ? steps : buildOrderSteps(replay, player, { every: everyMs(every), military, untilMs: cut });
     return toOverlayStrategy(
       exported,
       { player: p?.name ?? "", civilization: p?.civilization ?? null, map: data.map.name, source },
       strategyWords(b),
     );
-  }, [replay, player, until, steps, p, data.map.name, source, b]);
+  }, [replay, player, until, every, military, steps, p, data.map.name, source, b]);
 
   // Prepared ahead so the link opens on the click itself (no popup blocker).
   useEffect(() => {

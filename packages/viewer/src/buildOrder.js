@@ -19,7 +19,7 @@ const KINDS = new Set(['build', 'queue', 'research']);
  * - `every`: milliseconds between steps, or 'villager' for a step each time
  *   the player's villager count changes.
  * - `untilMs`: last moment covered (default: the end of the match or the
- *   player's resignation).
+ *   player's resignation). The last step is always at that moment.
  * - `military`: false leaves out the military units queued.
  *
  * Each step: { t, age, villagers: { total, food, wood, gold, stone, build, idle },
@@ -76,7 +76,15 @@ export function stepIndexAt(steps, t) {
   return lo - 1;
 }
 
+// The last step is always `end` itself, so the orders after the last
+// interval (or the last villager change) and an exact cutoff are not lost.
 function stepTimes(replay, player, every, end) {
+  const times = everyTimes(replay, player, every, end);
+  if (times.at(-1) !== end) times.push(end);
+  return times;
+}
+
+function everyTimes(replay, player, every, end) {
   if (every === 'villager') {
     // Births and losses of villagers: each moment the count changes, once.
     const moments = new Set([0]);

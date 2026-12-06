@@ -856,8 +856,10 @@ button.link:hover { color: var(--bronze); }
 .bo-controls select { width: 100%; min-width: 0; }
 .bo-controls .bo-check { grid-column: 1 / -1; font-size: 13px; }
 .bo-steps > li { border-left: 3px solid transparent; padding-left: 4px; margin-left: -7px; }
-.bo-steps > li.active { border-left-color: var(--bronze); background: var(--paper-sunken); }
-.bo-steps > li.future { opacity: 0.55; }
+/* Text stays on --paper-raised (--ink-faint needs it): the border marks the active step, a dotted rule the ones still ahead. */
+.bo-steps > li.active { border-left-color: var(--bronze); }
+.bo-steps > li.active > .time { color: var(--ink); font-weight: 700; }
+.bo-steps > li.future { border-left: 1px dotted var(--rule); padding-left: 6px; }
 .bo-steps p { margin: 0; }
 .bo-villagers .swatch { width: 8px; height: 8px; margin-right: 5px; vertical-align: 1px; }
 .bo-villagers .age { color: var(--bronze-dark); font-weight: 700; }
@@ -867,6 +869,7 @@ button.link:hover { color: var(--bronze); }
 .bo-job .up { color: var(--bronze-dark); font-weight: 700; }
 .bo-job .down { color: var(--ink-faint); }
 .bo-actions { list-style: none; margin: 3px 0 0; padding: 0; font-size: 12px; color: var(--ink-soft); }
+.bo-actions > li { display: block; padding: 0; font-size: inherit; }
 .bo-actions .age, .bo-actions .ageClick { color: var(--bronze-dark); font-weight: 700; }
 .bo-export { margin-top: 18px; border-top: 1px solid var(--rule); }
 .bo-export label { display: block; font-size: 13px; margin: 6px 0 10px; }
