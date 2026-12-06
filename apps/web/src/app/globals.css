@@ -1200,8 +1200,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .viewer.full .stage { flex: 1 1 auto; height: auto; min-height: 0; }
 }
 
-/* Share menu next to the match actions: opens below its button, on the left. */
-.share-menu .share-panel { left: 0; right: auto; min-width: 170px; }
+/* Share menu next to the match actions: opens below its button. The actions sit
+   at the right edge, so it grows to the left; on phones, from the left edge. */
+.share-menu .share-panel { left: auto; right: 0; min-width: 230px; }
+@media (max-width: 760px) { .share-menu .share-panel { left: 0; right: auto; } }
 
 /* Favorites */
 .favorites { max-width: 820px; padding-top: 40px; padding-bottom: 40px; }
@@ -1261,3 +1263,23 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 .controls .video-panel button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--ink-soft); font-size: 13px; }
 .controls .video-panel button.link:hover { color: var(--bronze); }
 .controls .video-panel input:not([type="checkbox"]) { width: 7em; }
+
+/* Viewer embedded in other sites (/embed/): no header, sidebar or page around it. */
+.embed { grid-row: 1 / -1; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; min-height: 0; }
+.embed .message-page { width: 100%; padding: 24px 16px; }
+.embed .message-page h1 { margin-top: 0; }
+.embed .legal { font-size: 10px; padding: 4px 12px; }
+.viewer.embedded { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; overflow: hidden; }
+.viewer.embedded .viewer-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+.viewer.embedded .stage { height: auto; border-width: 0; }
+.viewer.embedded .controls { padding: 6px 12px; gap: 6px 10px; }
+/* Phones give the controls order 2: without this the notice would go above them. */
+.viewer.embedded .legal { order: 3; }
+.viewer.embedded .embed-link { color: var(--bronze-light); margin-left: auto; }
+
+/* Guides */
+.guide-list { list-style: none; padding: 0; margin: 24px 0 0; }
+.guide-list li { padding: 16px 0; border-top: 1px solid var(--rule); }
+.guide-list h2 { margin: 0 0 4px; }
+.prose-page .guide-lead { margin: 8px 0 0; }
+.prose-page .guide-back { margin-top: 32px; }

@@ -1,30 +1,29 @@
 // The match page. The server sends what it knows of the match (map, mode, teams,
 // links to the players) so search engines and link previews get the content;
 // the viewer itself loads in the browser (MatchView).
+import { notFound, permanentRedirect } from "next/navigation";
 import { getMatch } from "@/lib/aoe2companion";
 import { findMatch } from "@/lib/matches";
-import { matchDescription } from "@/lib/matchMeta";
-import { serverMessages } from "@/lib/pageMeta";
-import { isHiddenProfile, isMatchId } from "@/lib/validate";
-import { MatchPage, type MatchIntro } from "./MatchView";
+import { matchIntro } from "@/lib/matchIntro";
+import { matchIdOf, matchPath, withQuery } from "@/lib/matchSlug";
+import { MatchPage } from "./MatchView";
 
-type Props = { params: Promise<{ matchId: string }> };
+type Props = {
+  params: Promise<{ matchId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
-export default async function Page({ params }: Props) {
-  const { matchId } = await params;
-  return <MatchPage intro={isMatchId(matchId) ? await intro(matchId) : null} />;
-}
-
-async function intro(matchId: string): Promise<MatchIntro | null> {
-  // The same (cached) lookups as the metadata.
-  const [match, info] = await Promise.all([findMatch(matchId).catch(() => null), getMatch(Number(matchId)).catch(() => null)]);
-  if (!match && !info) return null;
-  const t = await serverMessages();
-  const map = match?.mapName ?? info?.mapName ?? t.common.unknownMap;
-  const stored = (match?.players ?? []) as Array<{ name?: string; team_id?: number }>;
-  const durationMs = match?.durationMs ?? null;
-  const players = info?.teams.some((team) => team.players.length)
-    ? info.teams.flatMap((team) => team.players.map((p) => ({ name: p.name, profileId: p.profileId != null && !isHiddenProfile(String(p.profileId)) ? p.profileId : null })))
-    : stored.flatMap((p) => (p.name ? [{ name: p.name, profileId: null }] : []));
-  return { map, description: matchDescription(t.meta, { map, durationMs, info, stored }), players };
+export default async function Page({ params, searchParams }: Props) {
+  const { matchId: param } = await params;
+  const matchId = matchIdOf(param);
+  if (!matchId) notFound();
+  const match = await findMatch(matchId).catch(() => null);
+  // Until the match is stored its map isn't known for sure: any address with its number is fine.
+  if (match) {
+    const path = matchPath(matchId, match.mapName, match.players);
+    if (path !== `/m/${param}`) permanentRedirect(withQuery(path, await searchParams));
+  }
+  // Cached: the metadata asks for the same match.
+  const info = await getMatch(Number(matchId)).catch(() => null);
+  return <MatchPage matchId={matchId} intro={await matchIntro(match, info)} />;
 }

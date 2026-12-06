@@ -6,7 +6,9 @@ import Link from "next/link";
 import { AccountControls } from "@/components/AccountControls";
 import { AccountProvider } from "@/components/AccountProvider";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { LegalNotice } from "@/components/LegalNotice";
 import { PlayerSearch } from "@/components/PlayerSearch";
+import { SiteChrome } from "@/components/SiteChrome";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { MESSAGES, REPO_URL, pickLocale } from "@/i18n/messages";
 import { currentSession, publicAccount } from "@/lib/auth";
@@ -57,8 +59,6 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = await currentLocale();
   const t = MESSAGES[locale];
-  const rules = "Game Content Usage Rules";
-  const [before, after] = t.footer.notice(rules).split(rules);
   // With the database down the site still works, just logged out.
   const session = await currentSession().catch(() => null);
   return (
@@ -67,6 +67,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <I18nProvider initial={locale}>
           <AccountProvider account={session ? publicAccount(session.user) : null}>
           <div className="app">
+            <SiteChrome>
             <header className="topbar">
               <Link href="/" className="brand">
                 <Image src="/images/logo.svg" alt="" width={30} height={30} priority />
@@ -82,17 +83,17 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <AccountControls />
               <LanguageSwitcher />
             </header>
+            </SiteChrome>
             {children}
+            <SiteChrome>
             <footer className="legal">
+              <LegalNotice />
               <p>
-                {before}
-                <a href="https://www.xbox.com/en-US/developers/rules">{rules}</a>
-                {after}
-              </p>
-              <p>
-                {t.footer.project} <a href={REPO_URL}>{t.footer.source}</a> · <Link href="/privacy">{t.footer.privacy}</Link>
+                {t.footer.project} <a href={REPO_URL}>{t.footer.source}</a> · <Link href="/guides">{t.guides.title}</Link> ·{" "}
+                <Link href="/privacy">{t.footer.privacy}</Link>
               </p>
             </footer>
+            </SiteChrome>
           </div>
           </AccountProvider>
         </I18nProvider>

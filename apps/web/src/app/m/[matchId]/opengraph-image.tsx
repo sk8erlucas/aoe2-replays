@@ -1,9 +1,9 @@
 import { formatTime } from "@aoe2-replays/viewer";
 import { getMatch } from "@/lib/aoe2companion";
 import { findMatch } from "@/lib/matches";
+import { matchIdOf } from "@/lib/matchSlug";
 import { OG_SIZE, ogImage, type OgPlayer } from "@/lib/ogImage";
 import { serverMessages } from "@/lib/pageMeta";
-import { isMatchId } from "@/lib/validate";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
@@ -15,9 +15,9 @@ type Stored = { name?: string; team_id?: number; civilization?: string | null };
 
 /** Teams, ratings and results from aoe2companion; map and duration from the stored match. */
 export default async function Image({ params }: Props) {
-  const { matchId } = await params;
+  const matchId = matchIdOf((await params).matchId);
   const t = await serverMessages();
-  const [stored, info] = isMatchId(matchId)
+  const [stored, info] = matchId
     ? await Promise.all([findMatch(matchId).catch(() => null), getMatch(Number(matchId)).catch(() => null)])
     : [null, null];
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { ReplayViewer, type PlayerExtra } from "@/components/ReplayViewer";
@@ -9,7 +9,10 @@ import { FavoriteButton } from "@/components/FavoriteButton";
 import { ShareMenu } from "@/components/ShareMenu";
 import { errorText, useI18n } from "@/i18n/I18nProvider";
 import type { MatchSummary } from "@/lib/aoe2companion";
+import type { MatchIntro } from "@/lib/matchIntro";
+import { matchPath } from "@/lib/matchSlug";
 import { readReplayJson } from "@/lib/replayJson";
+import { embedCode } from "@/lib/share";
 
 type Load =
   | { kind: "loading"; message: string }
@@ -26,13 +29,6 @@ function playerExtras(data: ReplayData, info: MatchSummary): Map<number, PlayerE
   }
   return out;
 }
-
-/** What the server knows of the match before the viewer loads (for search engines, and to show meanwhile). */
-export type MatchIntro = {
-  map: string;
-  description: string;
-  players: Array<{ name: string; profileId: number | null }>;
-};
 
 function Intro({ intro, children }: { intro: MatchIntro | null; children: React.ReactNode }) {
   if (!intro) return <main className="page message-page muted">{children}</main>;
@@ -52,8 +48,9 @@ function Intro({ intro, children }: { intro: MatchIntro | null; children: React.
   );
 }
 
-function MatchView({ intro }: { intro: MatchIntro | null }) {
-  const { matchId } = useParams<{ matchId: string }>();
+type PageProps = { matchId: string; intro: MatchIntro | null };
+
+function MatchView({ matchId, intro }: PageProps) {
   const profileId = useSearchParams().get("p");
   const { t } = useI18n();
   const [load, setLoad] = useState<Load>({ kind: "loading", message: t.match.loading });
@@ -144,7 +141,12 @@ function MatchView({ intro }: { intro: MatchIntro | null }) {
       <span className="badge public">{t.match.online}</span>
       {info?.leaderboardName && <span className="muted">{info.leaderboardName}</span>}
       <FavoriteButton kind="match" targetId={matchId} title={title} onNotice={setNotice} />
-      <ShareMenu url={`${location.origin}/m/${matchId}`} title={title} onCopied={() => setNotice(t.common.linkCopied)} />
+      <ShareMenu
+        url={`${location.origin}${matchPath(matchId, load.data.map.name, load.data.game.players)}`}
+        title={title}
+        embed={embedCode(location.origin, matchId, title)}
+        onCopied={(what) => setNotice(what === "embed" ? t.share.embedCopied : t.common.linkCopied)}
+      />
       {profileId && <Link href={`/p/${profileId}`}>{t.common.backToProfile}</Link>}
       {notice && <p className="notice">{notice}</p>}
     </div>
@@ -154,11 +156,11 @@ function MatchView({ intro }: { intro: MatchIntro | null }) {
   );
 }
 
-export function MatchPage({ intro }: { intro: MatchIntro | null }) {
+export function MatchPage({ matchId, intro }: PageProps) {
   // useSearchParams needs a Suspense boundary in the App Router.
   return (
     <Suspense fallback={<Intro intro={intro}>…</Intro>}>
-      <MatchView intro={intro} />
+      <MatchView matchId={matchId} intro={intro} />
     </Suspense>
   );
 }

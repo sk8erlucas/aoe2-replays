@@ -13,3 +13,14 @@ export function shareLinks(url: string, title: string): Array<{ site: ShareSite;
     { site: "telegram", href: `https://t.me/share/url?url=${u}&text=${t}` },
   ];
 }
+
+const escapeAttribute = (v: string) =>
+  v.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/**
+ * HTML for putting a match's viewer in another site. The title has player names,
+ * which come from the replay: escaped, since it ends up in someone else's page.
+ */
+export function embedCode(origin: string, matchId: string, title: string): string {
+  return `<iframe src="${origin}/embed/m/${matchId}" title="${escapeAttribute(title)}" width="800" height="500" style="border:0;max-width:100%" loading="lazy" allowfullscreen></iframe>`;
+}

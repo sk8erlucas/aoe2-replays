@@ -40,13 +40,16 @@ export async function findMatch(id: string) {
   return db().match.findUnique({ where: { id }, omit: { data: true } });
 }
 
-/** The stored parser JSON (gzip) and whether it is from the current parser revision. */
-export async function matchData(id: string): Promise<{ data: Uint8Array; current: boolean } | null> {
+/**
+ * The stored parser JSON (gzip) and whether it is from the current parser
+ * revision. Without `refresh` an outdated copy is served as it is.
+ */
+export async function matchData(id: string, { refresh = true } = {}): Promise<{ data: Uint8Array; current: boolean } | null> {
   const row = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true, sourceProfileId: true } });
   if (!row) return null;
   void markViewed(id);
   if (row.parserRevision >= MATCH_PARSER_REVISION) return { data: row.data, current: true };
-  const fresh = await refreshMatch(id, row.sourceProfileId);
+  const fresh = refresh ? await refreshMatch(id, row.sourceProfileId) : null;
   return fresh ? { data: fresh, current: true } : { data: row.data, current: false };
 }
 

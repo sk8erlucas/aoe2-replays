@@ -9,23 +9,25 @@ type Props = {
   url: string;
   /** Text that goes with the link (match title). */
   title: string;
-  onCopied: () => void;
+  /** HTML to put the viewer in another site, where that is possible. */
+  embed?: string;
+  onCopied: (what: "link" | "embed") => void;
 };
 
 /** "Share" button: the phone's own share sheet when there is one, plus copy and a few sites. */
-export function ShareMenu({ url, title, onCopied }: Props) {
+export function ShareMenu({ url, title, embed, onCopied }: Props) {
   const { t } = useI18n();
   const { open, setOpen, box } = usePopup();
   const [native, setNative] = useState(false);
   useEffect(() => setNative(typeof navigator.share === "function"), []);
 
-  async function copy() {
+  async function copy(what: "link" | "embed", text: string) {
     setOpen(false);
     try {
-      await navigator.clipboard.writeText(url);
-      onCopied();
+      await navigator.clipboard.writeText(text);
+      onCopied(what);
     } catch {
-      window.prompt(t.common.copyPrompt, url);
+      window.prompt(what === "embed" ? t.share.embedPrompt : t.common.copyPrompt, text);
     }
   }
 
@@ -50,9 +52,14 @@ export function ShareMenu({ url, title, onCopied }: Props) {
               {t.share.native}
             </button>
           )}
-          <button type="button" role="menuitem" onClick={copy}>
+          <button type="button" role="menuitem" onClick={() => copy("link", url)}>
             {t.common.copyLink}
           </button>
+          {embed && (
+            <button type="button" role="menuitem" onClick={() => copy("embed", embed)}>
+              {t.share.embed}
+            </button>
+          )}
           {shareLinks(url, title).map((l) => (
             <a key={l.site} href={l.href} role="menuitem" target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
               {t.share.sites[l.site]}

@@ -5,6 +5,9 @@ export const LOCALES = ["es", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
 
+/** Guides at /guides/<slug>, in the order they are listed. */
+export const GUIDES = ["find-your-replays", "read-the-analysis", "what-is-apm"] as const;
+
 const es = {
   meta: {
     description: "Visor y análisis de replays de Age of Empires II: Definitive Edition.",
@@ -231,6 +234,93 @@ const es = {
     native: "Compartir…",
     sites: { whatsapp: "WhatsApp", x: "X", reddit: "Reddit", telegram: "Telegram" },
     matchTitle: (map: string, players: string) => `${map}: ${players}`,
+    embed: "Copiar código para insertar",
+    embedCopied: "Código copiado: pegalo en el HTML de tu sitio.",
+    embedPrompt: "Copiá el código:",
+  },
+  embed: {
+    play: "Ver la partida",
+    open: "Abrir en AoE2 Replays",
+    failed: "No se pudo cargar la partida. Probá de nuevo.",
+    notStored: "Esta partida no está cargada todavía. Abrila en AoE2 Replays para verla.",
+  },
+  guides: {
+    title: "Guías",
+    lead: "Cómo encontrar tus replays de Age of Empires II: DE y sacarles provecho.",
+    seeAll: "Más en las guías",
+    all: "Todas las guías",
+    list: {
+      "find-your-replays": {
+        title: "Dónde están los replays de AoE2: DE",
+        description: "La carpeta de Windows donde el juego guarda las partidas, y cómo verlas sin buscar ningún archivo.",
+        sections: [
+          {
+            title: "Partidas online: sin archivos",
+            text: "Escribí tu nombre de jugador en el buscador de arriba y entrá a tu perfil: ahí están tus últimas partidas. Al abrir una bajamos el replay de los servidores de Microsoft. Los guardan unos 4 meses, y a veces falta la copia de todos los jugadores; en ese caso hace falta el archivo.",
+          },
+          {
+            title: "La carpeta en Windows",
+            text: "Está en Usuarios\\<vos>\\Games\\Age of Empires 2 DE\\<id de tu cuenta>\\savegame. El id es una carpeta con un número largo; si hay más de una, es porque se usó más de una cuenta en esa computadora. Los replays son los archivos .aoe2record: ordenalos por fecha para encontrar el último.",
+          },
+          {
+            title: "Subir el archivo",
+            text: "Arrastralo a la portada. No hace falta cuenta. Queda privado hasta que lo hagas público, y guardamos los datos de la partida, no el archivo. Sin cuenta se borra solo a los 30 días.",
+          },
+          {
+            title: "Si no abre",
+            text: "Funcionan las versiones recientes de la Definitive Edition. Los replays de otras ediciones del juego tienen otro formato, y una actualización del juego puede cambiarlo hasta que adaptemos el lector.",
+          },
+        ],
+      },
+      "read-the-analysis": {
+        title: "Cómo leer el análisis de una partida",
+        description: "Qué significa cada dato de la pestaña Análisis, cuáles son exactos y cuáles son estimaciones.",
+        sections: [
+          {
+            title: "Qué es exacto y qué no",
+            text: "El replay guarda las órdenes de cada jugador, no lo que pasó con cada unidad. Cuándo se dio cada orden es exacto. Los recorridos, los recursos, las peleas y lo que hace cada aldeano los estima el visor a partir de esas órdenes.",
+          },
+          {
+            title: "Llegada a cada edad",
+            text: "La tabla muestra cuándo llegó cada jugador a Feudal, Castillos e Imperial. Con ~ adelante es una estimación: el clic más el tiempo de investigación. Sin ~ es la hora exacta, que sale de los avisos del juego. Dejá el mouse encima para ver cuándo hizo clic.",
+          },
+          {
+            title: "Actividad",
+            text: "Cada barra son las acciones de un jugador en un tramo de la partida, con la misma escala para todos. Los picos suelen ser peleas o momentos de mucha construcción; los huecos largos, momentos en los que dejó de dar órdenes.",
+          },
+          {
+            title: "Build order",
+            text: "Es la lista de lo que construyó, entrenó e investigó, en orden. Podés compararla con la de otro jugador, y cada hora es un enlace a ese momento en el mapa. La pestaña Build order muestra la misma apertura paso a paso, con los aldeanos por recurso (estimados).",
+          },
+          {
+            title: "Por dónde empezar",
+            text: "Compará tu llegada a Feudal y a Castillos con la de tu rival, y después buscá en el build order qué hizo distinto antes de ese momento. Es más útil que mirar el final, cuando la diferencia ya está hecha.",
+          },
+        ],
+      },
+      "what-is-apm": {
+        title: "Qué es el APM en Age of Empires II",
+        description: "Qué mide el APM (acciones por minuto), cómo lo calculamos y por qué no dice quién juega mejor.",
+        sections: [
+          {
+            title: "Qué mide",
+            text: "APM son las acciones por minuto: cuántas órdenes da un jugador, en promedio, por cada minuto de partida. Mover unidades, construir, entrenar e investigar son acciones. Mover la cámara no cuenta.",
+          },
+          {
+            title: "Cómo lo calculamos",
+            text: "Sumamos las órdenes que guardó el replay y las dividimos por el tiempo que jugó cada uno, hasta que abandona o termina la partida. Dejamos afuera los comandos automáticos del juego. Otras herramientas pueden contar distinto, así que compará números de un mismo sitio.",
+          },
+          {
+            title: "El APM del momento",
+            text: "En el panel sobre el mapa, la pestaña Resumen muestra las acciones del último minuto. Sirve para ver cómo cambia el ritmo entre la apertura y las peleas.",
+          },
+          {
+            title: "Más APM no es jugar mejor",
+            text: "Hacer diez clics para mover el mismo grupo suma diez acciones y no cambia nada. El APM también depende del mapa y de la duración. Mirá antes los tiempos de cada edad y si hubo huecos sin crear aldeanos.",
+          },
+        ],
+      },
+    },
   },
   viewer: {
     preparing: "Preparando el visor…",
@@ -914,6 +1004,93 @@ const en: Messages = {
     native: "Share…",
     sites: { whatsapp: "WhatsApp", x: "X", reddit: "Reddit", telegram: "Telegram" },
     matchTitle: (map: string, players: string) => `${map}: ${players}`,
+    embed: "Copy embed code",
+    embedCopied: "Code copied: paste it into your site's HTML.",
+    embedPrompt: "Copy the code:",
+  },
+  embed: {
+    play: "Watch the match",
+    open: "Open in AoE2 Replays",
+    failed: "Couldn't load the match. Try again.",
+    notStored: "This match isn't loaded yet. Open it in AoE2 Replays to watch it.",
+  },
+  guides: {
+    title: "Guides",
+    lead: "How to find your Age of Empires II: DE replays and get the most out of them.",
+    seeAll: "More in the guides",
+    all: "All guides",
+    list: {
+      "find-your-replays": {
+        title: "Where AoE2: DE replays are saved",
+        description: "The Windows folder where the game saves your matches, and how to watch them without looking for any file.",
+        sections: [
+          {
+            title: "Online matches: no files needed",
+            text: "Type your player name in the search box above and open your profile: your latest matches are there. When you open one, we download the replay from Microsoft's servers. They keep them for about 4 months, and sometimes every player's copy is missing; then you need the file.",
+          },
+          {
+            title: "The folder on Windows",
+            text: "It's Users\\<you>\\Games\\Age of Empires 2 DE\\<your account id>\\savegame. The id is a folder named with a long number; if there are several, more than one account was used on that computer. Replays are the .aoe2record files: sort them by date to find the latest.",
+          },
+          {
+            title: "Uploading the file",
+            text: "Drag it onto the home page. You don't need an account. It stays private until you make it public, and we store the match data, not the file. Without an account it is deleted after 30 days.",
+          },
+          {
+            title: "If it doesn't open",
+            text: "Recent versions of the Definitive Edition work. Replays from other editions of the game use a different format, and a game update can change it until we adapt the reader.",
+          },
+        ],
+      },
+      "read-the-analysis": {
+        title: "How to read a match's analysis",
+        description: "What each figure in the Analysis tab means, which ones are exact and which are estimates.",
+        sections: [
+          {
+            title: "What is exact and what isn't",
+            text: "A replay stores each player's commands, not what happened to each unit. When each command was given is exact. Paths, resources, fights and what each villager is doing are estimated by the viewer from those commands.",
+          },
+          {
+            title: "Reaching each age",
+            text: "The table shows when each player reached the Feudal, Castle and Imperial Ages. With a ~ in front it is an estimate: the click plus the research time. Without it, it is the exact time, taken from the game's own notices. Hover over it to see when they clicked.",
+          },
+          {
+            title: "Activity",
+            text: "Each bar is a player's actions in one stretch of the match, on the same scale for everyone. Peaks are usually fights or a lot of building; long gaps are times when they stopped giving commands.",
+          },
+          {
+            title: "Build order",
+            text: "This is the list of what they built, trained and researched, in order. You can compare it with another player's, and each time is a link to that moment on the map. The Build order tab shows the same opening step by step, with villagers per resource (estimated).",
+          },
+          {
+            title: "Where to start",
+            text: "Compare when you and your opponent reached the Feudal and Castle Ages, then look in the build order for what they did differently before that. It tells you more than the end of the match, when the gap is already there.",
+          },
+        ],
+      },
+      "what-is-apm": {
+        title: "What APM means in Age of Empires II",
+        description: "What APM (actions per minute) measures, how we calculate it, and why it doesn't tell you who plays better.",
+        sections: [
+          {
+            title: "What it measures",
+            text: "APM is actions per minute: how many commands a player gives, on average, for each minute of the match. Moving units, building, training and researching are actions. Moving the camera doesn't count.",
+          },
+          {
+            title: "How we calculate it",
+            text: "We add up the commands stored in the replay and divide them by the time each player was in the match, until they resign or it ends. The game's automatic commands are left out. Other tools may count differently, so compare figures from the same site.",
+          },
+          {
+            title: "APM right now",
+            text: "In the panel over the map, the Summary tab shows the actions in the last minute. It lets you see how the pace changes between the opening and the fights.",
+          },
+          {
+            title: "More APM isn't better play",
+            text: "Clicking ten times to move the same group adds ten actions and changes nothing. APM also depends on the map and the length of the match. Look first at the age times and at any gaps in villager production.",
+          },
+        ],
+      },
+    },
   },
   viewer: {
     preparing: "Getting the viewer ready…",

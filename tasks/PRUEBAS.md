@@ -60,4 +60,7 @@ Los enlaces van a producción: https://aoe2replays.sitemaster.com.ar. Las partid
 - [ ] Perfil de un jugador (nuevo, 26/11/2026): la sección "Lo que más juega" (civilizaciones y mapas) y que se actualice con "Ver más partidas"; APM en la pestaña Resumen del visor.
 - [ ] Perfil oculto: con `HIDDEN_PROFILES=<id>` en un entorno de prueba, `/p/<id>` da error, no sale en la búsqueda ni en el sitemap y no se puede seguir.
 - [ ] Sitemap (`/sitemap.xml`): aparecen los jugadores `/p/<id>` de las partidas guardadas.
+- [ ] **Visor insertado** (nuevo, 06/12/2026, probado en Chrome): pegar el código de "Compartir" en una página de otro dominio y probar en Safari, Firefox y un celular real: play, pantalla completa y "Abrir en AoE2 Replays".
+- [ ] **Direcciones de partidas** (nuevo, 06/12/2026): en producción, abrir un enlace viejo `/m/<id>?t=60` y pegar uno nuevo en WhatsApp o Discord (la imagen de vista previa tiene que salir).
+- [ ] **Guías** (nuevo, 06/12/2026): leer las tres en los dos idiomas y corregir lo que no cierre.
 - [ ] Vista previa de Discord: color de tema y tamaño de imagen ([10](./10-seo-y-redes.md)).
