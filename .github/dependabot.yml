@@ -12,7 +12,7 @@ updates:
       # Types follow the Node version we run (22); bump together with the Docker images.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # TypeScript 7 (native port) goes in by hand once Next.js supports it: tasks/12-next-16.md
+      # TypeScript 7 (native port) goes in by hand once Next.js supports it: tasks/done/12-next-16.md
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
       # Next.js majors are manual migrations (read its upgrade guide first).

@@ -4,7 +4,21 @@ import { useEffect, useMemo, useState } from "react";
 import type { Player } from "@aoe2-replays/shared";
 import type { FollowMode, Replay } from "@aoe2-replays/viewer";
 import { useI18n } from "@/i18n/I18nProvider";
-import { PANEL_TABS, panelCell, panelTable, readPanelTab, savePanelTab, type PanelTab } from "@/lib/panelTable";
+import {
+  DEFAULT_LAYOUT,
+  moveTab,
+  panelCell,
+  panelTable,
+  readLayout,
+  readPanelTab,
+  saveLayout,
+  savePanelTab,
+  shownTab,
+  toggleTab,
+  visibleTabs,
+  type PanelLayout,
+  type PanelTab,
+} from "@/lib/panelTable";
 
 const ICON_PX = 30; // shown size of a research icon
 
@@ -37,8 +51,9 @@ function TechIcon({ icons, techId, name }: { icons: TechIcons | null; techId: nu
 /**
  * Panels over the map, like the game's spectator view: per player (by team),
  * villagers by job, army by kind, resources in stock (the game's, from the
- * replay) and a summary, one tab each; and, when following a player, what they
- * are researching. All but the resources are estimated by the engine (see tasks/18).
+ * replay), a summary and the score, one tab each (which ones and in what order
+ * is the viewer's choice, kept in the browser); and, when following a player, what they
+ * are researching. All but the resources are estimated by the engine (see tasks/done/18-visores-de-partida.md).
  */
 export function GamePanels({
   replay,
@@ -56,11 +71,29 @@ export function GamePanels({
   const { t: tr } = useI18n();
   const p = tr.viewer.panels;
   const second = Math.floor(t / 1000);
-  const [tab, setTab] = useState<PanelTab>("villagers");
-  useEffect(() => setTab(readPanelTab()), []);
+  const [picked, setPicked] = useState<PanelTab>("villagers");
+  const [layout, setLayout] = useState<PanelLayout>(DEFAULT_LAYOUT);
+  const [configuring, setConfiguring] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    setPicked(readPanelTab());
+    setLayout(readLayout());
+    const query = window.matchMedia("(max-width: 600px)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const tabs = visibleTabs(layout);
+  const tab = shownTab(layout, picked);
+  const compact = layout.compact ?? narrow;
   const pickTab = (k: PanelTab) => {
-    setTab(k);
+    setPicked(k);
     savePanelTab(k);
+  };
+  const changeLayout = (next: PanelLayout) => {
+    setLayout(next);
+    saveLayout(next);
   };
   const { rows, columns } = useMemo(() => panelTable(replay, tab, second * 1000, p, players), [replay, tab, second, p, players]);
   const noStock = tab === "resources" && replay.resourcesAt(0) === null;
@@ -91,22 +124,70 @@ export function GamePanels({
           </ul>
         </div>
       )}
-      <div className="stage-panel villagers-panel">
-        <div className="panel-tabs" role="tablist" aria-label={p.tabsLabel}>
-          {PANEL_TABS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              className={tab === k ? "active" : ""}
-              title={p.tabTitles[k]}
-              onClick={() => pickTab(k)}
-            >
-              {p.tabs[k]}
-            </button>
-          ))}
+      <div className={`stage-panel villagers-panel${compact ? " compact" : ""}`}>
+        <div className="panel-head">
+          <div className="panel-tabs" role="tablist" aria-label={p.tabsLabel}>
+            {tabs.map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                className={tab === k ? "active" : ""}
+                title={p.tabTitles[k]}
+                onClick={() => pickTab(k)}
+              >
+                {p.tabs[k]}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="panel-configure"
+            aria-expanded={configuring}
+            aria-label={p.configure}
+            title={p.configure}
+            onClick={() => setConfiguring(!configuring)}
+          >
+            ⚙
+          </button>
         </div>
+        {configuring && (
+          <div className="panel-layout" role="group" aria-label={p.configure}>
+            <ul>
+              {layout.order.map((k, i) => (
+                <li key={k}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={tabs.includes(k)}
+                      disabled={tabs.length === 1 && tabs[0] === k}
+                      onChange={() => changeLayout(toggleTab(layout, k))}
+                    />{" "}
+                    {p.tabs[k]}
+                  </label>
+                  <button type="button" disabled={i === 0} aria-label={p.moveUp(p.tabs[k])} onClick={() => changeLayout(moveTab(layout, k, -1))}>
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    disabled={i === layout.order.length - 1}
+                    aria-label={p.moveDown(p.tabs[k])}
+                    onClick={() => changeLayout(moveTab(layout, k, 1))}
+                  >
+                    ↓
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <label>
+              <input type="checkbox" checked={compact} onChange={() => changeLayout({ ...layout, compact: !compact })} /> {p.compact}
+            </label>
+            <button type="button" onClick={() => setConfiguring(false)}>
+              {p.configureDone}
+            </button>
+          </div>
+        )}
         <table role="tabpanel">
           <caption>{p.captions[tab]}</caption>
           <thead>
@@ -128,9 +209,9 @@ export function GamePanels({
               const newTeam = i > 0 && pl.team_id > 1 && pl.team_id !== players[i - 1].team_id;
               return (
                 <tr key={pl.number} className={newTeam ? "team-start" : ""}>
-                  <th scope="row">
+                  <th scope="row" title={compact ? pl.name : undefined}>
                     <span className="swatch" style={{ background: color(pl.number) ?? "#fff" }} aria-hidden="true" />
-                    <span className="name">{pl.name}</span>
+                    <span className={compact ? "sr-only" : "name"}>{pl.name}</span>
                   </th>
                   {columns.map((c) => {
                     const v = row[c.key];

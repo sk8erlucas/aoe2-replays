@@ -97,6 +97,42 @@ test("'villager' makes a step each time the count changes", () => {
   for (let i = 1; i < totals.length - 1; i++) assert.notEqual(totals[i], totals[i - 1]);
 });
 
+test('moves say what the villagers left and took up, and a boar is lured once', () => {
+  const data = {
+    game: { duration_ms: 120_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 10, y: 10 } }] },
+    map: { size: 40, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 100, player: 1, type_id: 109, x: 10, y: 10 },
+      { id: 101, player: 1, type_id: 83, x: 12, y: 10 },
+      { id: 102, player: 1, type_id: 83, x: 12, y: 11 },
+      { id: 300, player: 1, type_id: 594, x: 13, y: 10 },
+      { id: 301, player: 0, type_id: 48, x: 18, y: 18 },
+      { id: 302, player: 0, type_id: 349, x: 16, y: 10 },
+    ],
+    timeline: [
+      { t: 1000, type: 'ORDER', player: 1, object_ids: [101, 102], target_id: 300, x: 13, y: 10 },
+      { t: 35_000, type: 'BUILD', player: 1, object_ids: [101], building_id: 70, x: 14, y: 14 },
+      { t: 35_000, type: 'ORDER', player: 1, object_ids: [102], target_id: 302, x: 16, y: 10 },
+      { t: 70_000, type: 'ORDER', player: 1, object_ids: [101], target_id: 301, x: 18, y: 18 },
+      { t: 75_000, type: 'ORDER', player: 1, object_ids: [102], target_id: 301, x: 18, y: 18 },
+    ],
+    chat: [],
+    legend: {
+      objects: {
+        109: { name: 'Town Center', category: 'building' }, 83: { name: 'Villager', category: 'unit' }, 70: { name: 'House', category: 'building' },
+        594: { name: 'Sheep', category: 'animal' }, 48: { name: 'Wild Boar', category: 'animal' }, 349: { name: 'Tree', category: 'tree' },
+      },
+      technologies: {},
+    },
+  };
+  const steps = buildOrderSteps(new Replay(data), 1, { every: 30_000 });
+  assert.deepEqual(steps[1].moves, [{ from: 'new', to: 'herd', amount: 2 }]);
+  assert.deepEqual(steps[2].moves, [{ from: 'herd', to: 'wood', amount: 1 }]);
+  // The one that built in between comes from the sheep, not from building.
+  assert.deepEqual(steps[3].moves, [{ from: 'herd', to: 'hunt', amount: 1 }, { from: 'wood', to: 'hunt', amount: 1 }]);
+  assert.deepEqual(steps[3].actions, [{ t: 70_000, kind: 'lure', name: 'Wild Boar', amount: 1 }]);
+});
+
 test('stepIndexAt finds the step showing at a time', () => {
   const steps = [{ t: 0 }, { t: 30 }, { t: 60 }];
   assert.equal(stepIndexAt(steps, -1), -1);

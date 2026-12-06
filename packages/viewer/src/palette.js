@@ -157,6 +157,13 @@ export const BUILDING_FIRE = {
 // COMBAT_STEP_MS of game time. Approximate: nobody falls in these fights.
 export const STANCES = ['aggressive', 'defensive', 'stand', 'none'];
 export const COMBAT_STEP_MS = 3000;
+// Healing (see Replay#heal). A villager gives a building back 750 hit points a
+// minute, and siege and ships a quarter of that (the game's data); how much each
+// extra villager adds and how near a monk heals on its own are estimated.
+export const REPAIR_RATE = 12.5; // a second
+export const REPAIR_UNIT_SHARE = 0.25;
+export const REPAIR_HELPER_SHARE = 0.5;
+export const MONK_HEAL_RANGE = 4; // tiles
 export const DEFENSIVE_CHASE = 5; // tiles from where it stood before going back
 export const MIN_SIGHT = 4; // tiles: units with a shorter line of sight still react this far
 // Seconds between volleys (buildings and ranged units), and how fast an arrow flies (tiles/s).
@@ -184,9 +191,9 @@ export const ENEMY_BASE_RADIUS = 18;
 export const FADE_MS = 2_000;
 
 // Animals a villager herds (shepherd) rather than hunts.
-export const HERDABLE = /^(Sheep|Goose|Turkey|Llama|Cow|Pig|Water Buffalo|Goat|Chicken)\b/;
+export const HERDABLE = /^(Sheep|Goose|Turkey|Llama|Cow|Pig|Water Buffalo|Goat|Chicken|Capybara)\b/;
 // Hunted only after luring them one at a time: hunters never move on to the next by themselves.
-export const DANGEROUS_ANIMALS = /\b(Boar|Javelina|Elephant|Rhinoceros|Bear)\b/;
+export const DANGEROUS_ANIMALS = /\b(Boar|Tapir|Javelina|Elephant|Rhinoceros|Bear)\b/;
 
 // Builders of a drop site start gathering the closest of these within reach (tiles).
 // A town center takes any of them; a mill with no berries around leaves them idle.

@@ -43,7 +43,7 @@
 // replay (SPECIAL order 4): they never happen and the queue moves up.
 
 import {
-  AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
+  AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
 } from './palette.js';
@@ -438,6 +438,9 @@ export class Replay {
     this.afterBuild = []; // builders of a drop site, to start gathering when it is done
     this.wallLines = []; // one per wall command: its pieces, builders and log entry
     this.wallBuilder = new Map(); // villager id -> the wall line it is building
+    this.wounded = new Set(); // units and buildings short of hit points (see #heal)
+    this.repairers = new Map(); // villager -> { target, t } it was sent to repair
+    this.lures = []; // first time villagers are sent to each boar or the like: { t, player, name }
     this.farmers = new Map(); // farm -> the villager last sent to farm it
     this.simT = 0;
     this.ageUps = new Map(); // player -> [{ age, t }] (arrival: exact with the game's notices, else estimated)
@@ -967,6 +970,13 @@ export class Replay {
         }
       }
 
+      // The repair button: the same as a click on it, but it can be nothing else.
+      if (e.type === 'REPAIR' && e.target_id != null) {
+        ids.map((id) => this.#resolveUnit(id, e.player, e.t, 'villager'))
+          .filter((u) => u?.player === e.player)
+          .forEach((unit, i) => this.#engage(unit, e, i));
+      }
+
       if (MOVING_COMMANDS.has(e.type) && e.x != null && e.type !== 'GATHER_POINT') {
         const want = this.#orderWants(e);
         ids.map((id) => this.#resolveUnit(id, e.player, e.t, want))
@@ -1117,7 +1127,8 @@ export class Replay {
 
   /**
    * An ORDER on a unit or building: hunt or herd an animal, attack an enemy,
-   * or help build an unfinished building of one's own side. False if it is
+   * or help build an unfinished building of one's own side or repair a damaged
+   * one (or siege and ships). False if it is
    * none of these (the unit then just walks to the clicked point).
    */
   #engage(unit, e, i) {
@@ -1132,7 +1143,7 @@ export class Replay {
       const herdable = HERDABLE.test(this.objectName(other.typeId));
       // Wild animals, and the player's own sheep (herdables belong to whoever found them).
       const animal = other.player === 0 || (herdable && villager && other.player === unit.player);
-      if (!animal && !this.#enemies(unit.player, other.player)) return false;
+      if (!animal && !this.#enemies(unit.player, other.player)) return villager && this.#repair(unit, other, t, i);
       if (animal) this.#placeAnimal(other, t, e.x, e.y);
       if (animal && villager) {
         let food = this.#foodOf(other);
@@ -1140,6 +1151,10 @@ export class Replay {
         if (food.remaining <= 0) food = this.#nextAnimal(food, unit, t);
         if (!food) return false;
         other = food.animal;
+        if (!food.retarget && !food.lured) {
+          food.lured = true;
+          this.lures.push({ t, player: unit.player, name: this.objectName(other.typeId) });
+        }
         this.#approach(unit, t, other.positionAt(t), MELEE_STOP, i);
         unit.startActivity(t, food.kind);
         this.gatherers.set(unit, food);
@@ -1159,6 +1174,7 @@ export class Replay {
       (unit.targets ??= []).push({ t, target: place });
       return true;
     }
+    if (villager && this.#repair(unit, place, t, i, e.type === 'REPAIR')) return true;
     if (!villager || place.player !== unit.player) return false;
     if (t >= place.startT + place.buildTime) {
       if (this.objectName(place.typeId) !== 'Farm') return false;
@@ -1177,6 +1193,33 @@ export class Replay {
     }
     this.#buildThen(unit, place, t);
     return true;
+  }
+
+  // A villager sent to something of its side that the engine's fights left short
+  // of hit points repairs it until it is whole (#heal) or it gets another order.
+  // Clicking a drop site while gathering is bringing the load in, not a repair.
+  // False if there is nothing to repair. What it costs isn't modelled.
+  #repair(unit, target, t, i, ordered = false) {
+    if (!this.wounded.has(target) || target.removedAt <= t) return false;
+    const building = !(target instanceof Unit);
+    if (building) {
+      if (t < target.startT + target.buildTime) return false;
+      const name = this.objectName(target.typeId);
+      if (name === 'Farm') return false;
+      const before = unit.activities[unit.activities.length - 1];
+      const gathering = before?.t1 === t && before.kind !== 'build' && before.kind !== 'attack';
+      if (!ordered && gathering && (DROP_SITES[name] || name === 'Town Center')) return false;
+    } else if (!this.#mechanical(target.typeAt(t))) return false;
+    this.#approach(unit, t, building ? target : target.positionAt(t), (building ? target.size / 2 : 0) + MELEE_STOP, i);
+    unit.startActivity(t, 'build');
+    this.repairers.set(unit, { target, t });
+    return true;
+  }
+
+  // Siege and ships: villagers repair them, monks and buildings don't heal them.
+  #mechanical(typeId) {
+    const cls = this.game?.units?.[typeId]?.class;
+    return SIEGE_CLASSES.has(cls) || SHIP_CLASSES.has(cls);
   }
 
   // Units walk into a building and stay inside (out of sight) until let out,
@@ -1935,6 +1978,7 @@ export class Replay {
       const cls = this.game?.units?.[typeId]?.class;
       const military = typeId != null && this.#kindOf({ typeId }) === 'military';
       c = {
+        heals: this.game?.units?.[typeId]?.heals ?? 0,
         ship: SHIP_CLASSES.has(cls),
         fighter: military && cls != null && cls !== MONK_CLASS && !SHIP_CLASSES.has(cls) && !SIEGE_CLASSES.has(cls)
           && !SIEGE_NAME.test(this.objectName(typeId)),
@@ -1988,6 +2032,7 @@ export class Replay {
     const cellOf = (v) => Math.min(n - 1, Math.max(0, Math.floor(v / 8)));
     const fighters = [];
     const besiegers = [];
+    const healers = [];
     for (const u of this.#aliveAt(now)) {
       if (u.targets && u.activityAt(now) === 'attack' && !(u.targets[u.targets.length - 1].target instanceof Unit)) besiegers.push(u);
       if (u.hidden.length && u.hiddenAt(now)) continue;
@@ -1996,6 +2041,7 @@ export class Replay {
       if (c.ship) continue;
       const at = u.positionAt(now);
       const side = sides.get(u.player) ?? 0;
+      if (c.heals && !at.moving && u.activityAt(now) !== 'attack') healers.push({ u, at, side, rate: c.heals });
       const cell = cellOf(at.x) * n + cellOf(at.y);
       const i = side * n * n + cell;
       const entry = (u.gridEntry ??= { u, at, side, cell });
@@ -2062,6 +2108,80 @@ export class Replay {
       if (u.stanceAt(now) === 'none') continue;
       this.#fight(f, nearest, now);
     }
+    this.#heal(healers, sides, now);
+  }
+
+  // One COMBAT_STEP_MS of healing for everything short of hit points: units on
+  // their own (Berserks, civilization bonuses) and inside a building, by a monk
+  // standing near (one each, the nearest, without walking up to it), and what
+  // villagers repair. The rates are the game's, with the player's upgrades.
+  #heal(healers, sides, now) {
+    const rates = new Map(); // what others give it: target -> hit points a second
+    for (const [unit, job] of this.repairers) {
+      const { target, t } = job;
+      // Another order, or dead.
+      if (unit.lastOrderT > t || unit.removedAt <= now) {
+        this.repairers.delete(unit);
+        continue;
+      }
+      if (target.removedAt <= now || !this.wounded.has(target)) {
+        this.repairers.delete(unit);
+        unit.stopActivity(now);
+        continue;
+      }
+      const building = !(target instanceof Unit);
+      const to = building ? target : target.positionAt(now);
+      const at = unit.positionAt(now);
+      const edge = building ? target.size / 2 : 0;
+      // Corners are farther from the center than the sides.
+      if (Math.hypot(at.x - to.x, at.y - to.y) <= edge * Math.SQRT2 + GATHER_REACH) {
+        const full = REPAIR_RATE * (building ? 1 : REPAIR_UNIT_SHARE);
+        rates.set(target, rates.has(target) ? rates.get(target) + full * REPAIR_HELPER_SHARE : full);
+      } else if (!at.moving) this.#approach(unit, now, to, edge + MELEE_STOP, 0);
+    }
+    if (!this.wounded.size) return;
+
+    const patients = [];
+    for (const o of this.wounded) {
+      if (o.removedAt <= now) this.wounded.delete(o);
+      else if (healers.length && o instanceof Unit && !this.#mechanical(o.typeAt(now)) && !o.hiddenAt(now)) {
+        patients.push({ o, at: o.positionAt(now), side: sides.get(o.player) ?? 0 });
+      }
+    }
+    for (const h of healers) {
+      let best = null;
+      let bestD = MONK_HEAL_RANGE;
+      for (const p of patients) {
+        if (p.side !== h.side || p.o === h.u) continue; // a monk doesn't heal itself
+        const d = Math.hypot(p.at.x - h.at.x, p.at.y - h.at.y);
+        if (d <= bestD) {
+          best = p;
+          bestD = d;
+        }
+      }
+      if (best) rates.set(best.o, (rates.get(best.o) ?? 0) + h.rate);
+    }
+    for (const o of this.wounded) {
+      const building = !(o instanceof Unit);
+      let rate = rates.get(o) ?? 0;
+      if (!building || now >= o.startT + o.buildTime) {
+        rate += (this.#stats(o.player, building ? o.typeId : o.typeAt(now), now, building)?.regen ?? 0) / 60;
+      }
+      const home = building ? null : o.garrison?.building;
+      if (home && home.removedAt > now && o.hiddenAt(now) && !this.#mechanical(o.typeAt(now))) {
+        rate += this.#stats(home.player, home.typeId, now, true)?.heal ?? 0;
+      }
+      if (rate > 0) this.#restore(o, now, (rate * COMBAT_STEP_MS) / 1000);
+    }
+  }
+
+  // Gives hit points back, at most what it lost.
+  #restore(target, t, amount) {
+    const lost = target.damage[target.damage.length - 1];
+    const back = Math.min(amount, lost);
+    target.hp += back;
+    Replay.#logDamage(target, t, -back);
+    if (back === lost) this.wounded.delete(target);
   }
 
   // Units told to attack a building (siege, soldiers or villagers) hit it once
@@ -2155,8 +2275,10 @@ export class Replay {
     const before = target.hp;
     target.hp -= perHit * hits;
     // Alive in a later order: it gets away this time.
-    if (target.hp <= 0 && this.#seenAt(target) >= now) target.hp = 1;
-    Replay.#logDamage(target, now, before - Math.max(0, target.hp));
+    if (target.hp <= 0 && this.#seenAt(target) >= now) target.hp = Math.min(1, before);
+    // Others may still be hitting it in the step it falls: nothing more to lose.
+    Replay.#logDamage(target, now, Math.max(0, before) - Math.max(0, target.hp));
+    if (target.damage) this.wounded.add(target);
     if (target.hp > 0) return;
     if (building) {
       target.removedAt = now;
@@ -2169,9 +2291,10 @@ export class Replay {
     target.killed = true; // fell in a fight the engine worked out
   }
 
-  // Damage taken so far, as [t, total, t, total, ...] (for healthAt).
+  // Hit points short of full over time, as [t, total, t, total, ...] (for
+  // healthAt). A negative amount is healing.
   static #logDamage(target, t, amount) {
-    if (!(amount > 0)) return;
+    if (!amount) return;
     const log = (target.damage ??= []);
     const total = (log.length ? log[log.length - 1] : 0) + amount;
     if (log.length && log[log.length - 2] === t) log[log.length - 1] = total;
@@ -2181,9 +2304,9 @@ export class Replay {
   /**
    * Share of its hit points a player's unit or building has at `t` (0..1), as
    * the engine's fights left it (#hit): 1 untouched; a building going up has
-   * the part built so far (`progress`, from stateAt) minus what it lost. Null
-   * for Gaia and for what has no hit points in the game's data. Estimated like
-   * the fights themselves: nothing heals (no monks or regeneration yet).
+   * the part built so far (`progress`, from stateAt) minus what it lost and
+   * didn't get back (#heal). Null for Gaia and for what has no hit points in the
+   * game's data. Estimated, like the fights themselves.
    */
   healthAt(obj, t, progress = 1) {
     if (!(obj.player > 0)) return null;
@@ -2214,6 +2337,8 @@ export class Replay {
    * until the player's next research or age.
    */
   #stats(player, typeId, now, building = false) {
+    // A town center built in the match keeps its foundation's type here; the finished one fights.
+    if (building && typeId === TC_FOUNDATION && this.game?.buildings?.[TOWN_CENTER]) typeId = TOWN_CENTER;
     const base = building ? this.game?.buildings?.[typeId] : this.game?.units?.[typeId];
     if (!base?.hp) return null;
     const done = this.#effectsDone(player, now);
@@ -2227,6 +2352,8 @@ export class Replay {
       arm: new Map(base.arm ?? []),
       reload: base.reload ?? 2,
       acc: base.acc,
+      regen: base.regen ?? 0, // a minute
+      heal: base.heal ?? 0, // those inside, a second
     };
     const cls = base.class;
     for (const fx of done) {
@@ -2236,6 +2363,8 @@ export class Replay {
         if (klass !== -1 && klass !== cls) continue;
         if (attr === 0) st.hp = type === 0 ? amount : type === 4 ? st.hp + amount : st.hp * amount;
         else if (attr === 10) st.reload = type === 0 ? amount : type === 4 ? st.reload + amount : st.reload * amount;
+        else if (attr === 109) st.regen = type === 0 ? amount : type === 4 ? st.regen + amount : st.regen * amount;
+        else if (attr === 108) st.heal = type === 0 ? amount : type === 4 ? st.heal + amount : st.heal * amount;
         else if (attr === 8 || attr === 9) {
           if (type === 5) continue;
           // Attack and armour amounts carry their class: class * 256 + amount.

@@ -10,7 +10,7 @@
 - Replays subidos con cuenta (cuando exista "Mis replays"): no expiran mientras exista la cuenta, con un tope de 200 por cuenta. Se borran con la cuenta. Decidido el 09/11/2026.
 - Partidas online: se borran a los 90 días de la última vez que alguien las miró. Si se vuelve a abrir una y Microsoft todavía la tiene, se descarga de nuevo. Decidido el 09/11/2026.
 - Correo transaccional (recuperar la contraseña, verificar el email): **Resend**.
-- Cuentas con email y contraseña propias (scrypt y sesiones en Postgres), sin Auth.js: decidido el 09/11/2026 para que funcionen sin claves de terceros. Ver [`tasks/13-cuentas.md`](../tasks/13-cuentas.md).
+- Cuentas con email y contraseña propias (scrypt y sesiones en Postgres), sin Auth.js: decidido el 09/11/2026 para que funcionen sin claves de terceros. Ver [`tasks/done/13-cuentas.md`](../tasks/done/13-cuentas.md).
 - Replays privados; se comparten solo si el enlace se hace público.
 - Se guarda solo el JSON del parser comprimido con gzip (~230 KB para el replay de ejemplo, frente a 2,7 MB sin comprimir), nunca el `.aoe2record`. Metadatos (mapa, jugadores, duración) en columnas para listar.
 - Replays anónimos: vencen a los 30 días (`REPLAY_TTL_DAYS`) y pesan hasta 30 MB. Confirmado el 19/11/2026.

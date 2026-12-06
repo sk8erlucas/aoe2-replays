@@ -36,7 +36,7 @@ export type StrategyWords = {
   name: (player: string, civ: string, map: string | null) => string;
   description: (player: string, until: string) => string;
   action: (action: BuildOrderStep["actions"][number]) => string;
-  moved: (changes: BuildOrderStep["changes"]) => string | null;
+  moved: (moves: BuildOrderStep["moves"]) => string | null;
   /** A step where nothing changed but the villager count. */
   keepGoing: string;
   tag: string;
@@ -73,7 +73,7 @@ function clock(ms: number): string {
 export function toOverlayStrategy(steps: BuildOrderStep[], meta: StrategyMeta, words: StrategyWords): OverlayStrategy {
   const build_order: OverlayStep[] = [];
   for (const [i, s] of steps.entries()) {
-    const moved = i > 0 ? words.moved(s.changes) : null;
+    const moved = words.moved(s.moves);
     const notes = [...(moved ? [moved] : []), ...s.actions.map(words.action)];
     const grew = i > 0 && s.villagers.total !== steps[i - 1]!.villagers.total;
     if (!notes.length && !grew) continue;

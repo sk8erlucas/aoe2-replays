@@ -4,11 +4,12 @@ import { test } from "node:test";
 import { decodeStrategy, encodeStrategy, mapId, overlayImportUrl, toOverlayStrategy } from "../src/lib/overlayStrategy.ts";
 
 const zero = { food: 0, wood: 0, gold: 0, stone: 0, build: 0 };
-const step = (t, villagers, actions = [], changes = zero, age = 1) => ({
+const step = (t, villagers, actions = [], moves = [], age = 1) => ({
   t,
   age,
   villagers: { food: 0, wood: 0, gold: 0, stone: 0, build: 0, idle: 0, ...villagers },
-  changes,
+  changes: zero,
+  moves,
   actions,
 });
 
@@ -16,7 +17,7 @@ const words = {
   name: (player, civ, map) => `${player}: ${civ} on ${map}`,
   description: (player, until) => `${player} until ${until}`,
   action: (a) => `${a.kind} ${a.name} x${a.amount}`,
-  moved: (c) => (c.wood ? `${c.wood} to wood` : null),
+  moved: (moves) => (moves.length ? moves.map((m) => `${m.amount} ${m.from} to ${m.to}`).join(", ") : null),
   keepGoing: "keep going",
   tag: "replay",
 };
@@ -25,8 +26,8 @@ const steps = [
   step(0, { total: 3, idle: 3 }),
   step(30_000, { total: 4, food: 4 }, [{ t: 1000, kind: "queue", name: "Villager", amount: 4 }]),
   step(60_000, { total: 4, food: 4 }),
-  step(90_000, { total: 6, food: 4, wood: 2 }, [], { ...zero, wood: 2 }),
-  step(120_000, { total: 7, food: 4, wood: 2, build: 1 }, [], zero, 2),
+  step(90_000, { total: 6, food: 4, wood: 2 }, [], [{ from: "herd", to: "wood", amount: 2 }]),
+  step(120_000, { total: 7, food: 4, wood: 2, build: 1 }, [], [], 2),
 ];
 
 test("steps become the overlay's, without the empty ones", () => {
@@ -39,7 +40,7 @@ test("steps become the overlay's, without the empty ones", () => {
   assert.equal(s.description, "Ana until 2:00");
   assert.deepEqual(s.build_order.map((b) => b.time), [30, 90, 120]);
   assert.deepEqual(s.build_order[0].notes, ["queue Villager x4"]);
-  assert.deepEqual(s.build_order[1].notes, ["2 to wood"]);
+  assert.deepEqual(s.build_order[1].notes, ["2 herd to wood"]);
   assert.deepEqual(s.build_order[2].notes, ["keep going"]);
   assert.deepEqual(s.build_order[2].resources, { food: 4, wood: 2, gold: 0, stone: 0, builder: 1 });
   assert.equal(s.build_order[2].age, 2);

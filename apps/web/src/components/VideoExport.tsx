@@ -20,7 +20,7 @@ import type { VideoFeed, VideoFormat, VideoTable } from "@aoe2-replays/viewer/vi
 import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
 import { useI18n } from "@/i18n/I18nProvider";
-import { panelCell, panelTable, readPanelTab } from "@/lib/panelTable";
+import { panelCell, panelTable, readLayout, readPanelTab, shownTab } from "@/lib/panelTable";
 
 // The encoder (Mediabunny) only loads once someone opens the dialog.
 let encoder: Promise<typeof import("@aoe2-replays/viewer/video")> | null = null;
@@ -155,7 +155,7 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
   // The players panel with the tab picked in the viewer, cells as the panel shows them.
   function videoTable(): VideoTable {
     const p = t.viewer.panels;
-    const tab = readPanelTab();
+    const tab = shownTab(readLayout(), readPanelTab());
     const { columns } = panelTable(replay, tab, 0, p, players);
     return {
       caption: p.captions[tab],

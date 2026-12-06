@@ -17,6 +17,71 @@ const STOCK = ["food", "wood", "gold", "stone"] as const;
 const OVERVIEW = ["age", "pop", "researches", "buildings", "apm"] as const;
 const SCORE = ["total", "military", "economy", "technology", "society"] as const;
 const TAB_KEY = "viewer-panel-tab";
+const LAYOUT_KEY = "viewer-panel-layout";
+
+/** Every tab in the order picked, the ones hidden, and whether names are left out. `compact` null: by screen size. */
+export type PanelLayout = { order: PanelTab[]; hidden: PanelTab[]; compact: boolean | null };
+export const DEFAULT_LAYOUT: PanelLayout = { order: [...PANEL_TABS], hidden: [], compact: null };
+
+const isTab = (v: unknown): v is PanelTab => (PANEL_TABS as readonly unknown[]).includes(v);
+
+/** A stored layout made valid: unknown tabs dropped, new ones added at the end, at least one showing. */
+export function parseLayout(stored: string | null): PanelLayout {
+  let raw: Partial<Record<keyof PanelLayout, unknown>> | null = null;
+  try {
+    raw = JSON.parse(stored ?? "null");
+  } catch {
+    // damaged: the default
+  }
+  const tabs = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter(isTab))] : []);
+  const order = tabs(raw?.order);
+  const hidden = tabs(raw?.hidden);
+  return {
+    order: [...order, ...PANEL_TABS.filter((k) => !order.includes(k))],
+    hidden: hidden.length < PANEL_TABS.length ? hidden : [],
+    compact: typeof raw?.compact === "boolean" ? raw.compact : null,
+  };
+}
+
+export const visibleTabs = (layout: PanelLayout): PanelTab[] => layout.order.filter((k) => !layout.hidden.includes(k));
+
+/** Shows or hides a tab; the last one showing stays. */
+export function toggleTab(layout: PanelLayout, tab: PanelTab): PanelLayout {
+  if (layout.hidden.includes(tab)) return { ...layout, hidden: layout.hidden.filter((k) => k !== tab) };
+  return visibleTabs(layout).length > 1 ? { ...layout, hidden: [...layout.hidden, tab] } : layout;
+}
+
+/** Moves a tab one place (by -1 or 1) in the order. */
+export function moveTab(layout: PanelLayout, tab: PanelTab, by: -1 | 1): PanelLayout {
+  const i = layout.order.indexOf(tab);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= layout.order.length) return layout;
+  const order = [...layout.order];
+  [order[i], order[j]] = [order[j], order[i]];
+  return { ...layout, order };
+}
+
+export function readLayout(): PanelLayout {
+  try {
+    return parseLayout(localStorage.getItem(LAYOUT_KEY));
+  } catch {
+    return DEFAULT_LAYOUT; // storage blocked
+  }
+}
+
+/** The tab the panel is showing: the one picked last, or the first if it is hidden now. */
+export function shownTab(layout: PanelLayout, picked: PanelTab): PanelTab {
+  const tabs = visibleTabs(layout);
+  return tabs.includes(picked) ? picked : tabs[0];
+}
+
+export function saveLayout(layout: PanelLayout) {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  } catch {
+    // storage blocked: only for this visit
+  }
+}
 
 /** The tab picked last in this browser, else villagers. */
 export function readPanelTab(): PanelTab {

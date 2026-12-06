@@ -2,6 +2,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
+import { clientIp } from "@/lib/clientIp";
 import { db } from "@/lib/db";
 import { envInt, isManageToken, isReplayId } from "@/lib/validate";
 
@@ -15,17 +16,8 @@ export const TOKEN_HEADER = "x-manage-token";
 const randomId = () => randomBytes(16).toString("base64url");
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
-// The client can write any X-Forwarded-For it wants, so only trust what the
-// reverse proxy (Traefik) adds: X-Real-IP, or the last X-Forwarded-For entry.
-export function clientIp(request: Request): string | null {
-  const real = request.headers.get("x-real-ip")?.trim();
-  if (real) return real;
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
-  return forwarded || null;
-}
-
 export function hashIp(request: Request): string | null {
-  const ip = clientIp(request);
+  const ip = clientIp(request.headers);
   if (!ip) return null;
   const secret = process.env.IP_HASH_SECRET ?? "dev-only-secret";
   return createHmac("sha256", secret).update(ip).digest("hex");

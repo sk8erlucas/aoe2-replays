@@ -582,6 +582,8 @@ test('a tapir is hunted like a boar, also in replays parsed without its name', (
   // 340 food at 0.4/s.
   assert.ok(tapir.removedAt > 800_000 && tapir.removedAt < 900_000, String(tapir.removedAt));
   assert.equal(r.unitById.get(406).removedAt, Infinity); // never walked to by itself
+  assert.equal(r.unitById.get(101).activityAt(tapir.removedAt + 5000), null);
+  assert.deepEqual(r.lures, [{ t: 0, player: 1, name: 'Tapir' }]);
 });
 
 test('what a player who resigns leaves stays where it was, idle', () => {
@@ -900,7 +902,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null } = 
         12: { name: 'Barracks', category: 'building' }, 82: { name: 'Castle', category: 'building' },
         70: { name: 'House', category: 'building' }, 83: { name: 'Villager', category: 'unit' },
         41: { name: 'Huskarl', category: 'unit' }, 74: { name: 'Militia', category: 'unit' },
-        35: { name: 'Battering Ram', category: 'unit' },
+        35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
       },
     },
@@ -1495,6 +1497,74 @@ test('health bars: what a fight takes, down to the last hit point while an order
   assert.ok(times.length > 1 && r.healthAt(villager, times[0]) > health);
   assert.equal(r.healthAt(r.unitById.get(150), 250_000), 1);
   assert.equal(r.healthAt({ player: 0, typeId: 74 }, 0), null);
+});
+
+// A ram hits player 2's house from 12 s until it is sent away at 20 s: 225 of 550.
+const SIEGED = {
+  units: { ...COMBAT.units, 35: { speed: 0.5, class: 13, train: [], hp: 175, arm: [[4, 0]], atk: [[4, 2], [11, 125]], reload: 5, range: 0 } },
+  buildings: { 70: { size: 2, buildTime: 25, class: 3, hp: 550, arm: [[4, 7], [11, 0]] } },
+};
+const siege = (orders) => battle([
+  { t: 10_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
+  { t: 20_000, type: 'MOVE', player: 1, object_ids: [150], x: 40, y: 40 },
+  ...orders,
+  { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+], { objects: [{ id: 150, player: 1, type_id: 35, x: 76, y: 80 }], combat: SIEGED });
+
+test('villagers repair a damaged building, and stop when it is whole', () => {
+  const left = siege([]);
+  const damaged = left.healthAt(left.buildingById.get(202), 700_000);
+  assert.ok(damaged > 0.4 && damaged < 0.8, String(damaged));
+
+  for (const order of [
+    { t: 200_000, type: 'ORDER', player: 2, object_ids: [201], target_id: 202, x: 80, y: 80 },
+    { t: 200_000, type: 'REPAIR', player: 2, object_ids: [201], target_id: 202 },
+  ]) {
+    const r = siege([order]);
+    const house = r.buildingById.get(202);
+    const villager = r.unitById.get(201);
+    assert.equal(r.healthAt(house, 199_000), damaged, order.type);
+    assert.equal(r.healthAt(house, 260_000), 1, order.type);
+    assert.equal(villager.activityAt(205_000), 'build', order.type);
+    assert.equal(villager.activityAt(260_000), null, order.type);
+  }
+  // Called away before it gets there: nothing repaired.
+  const away = siege([
+    { t: 200_000, type: 'REPAIR', player: 2, object_ids: [201], target_id: 202 },
+    { t: 202_000, type: 'MOVE', player: 2, object_ids: [201], x: 95, y: 95 },
+  ]);
+  assert.equal(away.healthAt(away.buildingById.get(202), 700_000), damaged);
+});
+
+// Player 2's villager is hit by a militia until the militia is sent away, with some hit points left.
+const hurt = (orders, { objects = [], combat = COMBAT } = {}) => battle([
+  { t: 2000, type: 'ORDER', player: 1, object_ids: [150], target_id: 201, x: 88, y: 90 },
+  { t: 8000, type: 'MOVE', player: 1, object_ids: [150], x: 60, y: 60 },
+  ...orders,
+  { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+], { objects: [{ id: 150, player: 1, type_id: 74, x: 87, y: 90 }, ...objects], combat });
+
+test('units heal inside a building, next to a monk, or on their own, by the rates of the game data', () => {
+  const at = (r, t) => r.healthAt(r.unitById.get(201), t);
+  const alone = hurt([]);
+  const wounded = at(alone, 100_000);
+  assert.ok(wounded < 1, String(wounded));
+  assert.equal(at(alone, 700_000), wounded, 'nothing heals it');
+
+  const tc = { 109: { size: 4, buildTime: 150, class: 3, hp: 2400, arm: [[4, 3]], heal: 0.1 } };
+  const inside = hurt([{ t: 100_000, type: 'SPECIAL', order_id: 5, player: 2, object_ids: [201], target_id: 200 }], { combat: { ...COMBAT, buildings: tc } });
+  // 0.1 a second: about 3 hit points of its 25 in 30 s.
+  const gained = (at(inside, 140_000) - at(inside, 110_000)) * 25;
+  assert.ok(Math.abs(gained - 3) < 0.35 || at(inside, 140_000) === 1, String(gained));
+  assert.equal(at(inside, 700_000), 1);
+
+  const regen = { ...COMBAT, units: { ...COMBAT.units, 83: { ...COMBAT.units[83], regen: 5 } } };
+  assert.equal(at(hurt([], { combat: regen }), 700_000), 1);
+
+  const monks = { ...COMBAT, units: { ...COMBAT.units, 125: { speed: 0.7, class: 18, train: [], hp: 30, arm: [[4, 0]], heals: 2.5 } } };
+  const monk = (player, x) => hurt([], { combat: monks, objects: [{ id: 160, player, type_id: 125, x, y: 91 }] });
+  assert.equal(at(monk(2, 89), 100_000), 1, 'its own monk next to it');
+  assert.equal(at(monk(2, 75), 100_000), wounded, 'too far');
 });
 
 test('a soldier left out when its group is ordered again died in between', () => {

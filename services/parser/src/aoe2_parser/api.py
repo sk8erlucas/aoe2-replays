@@ -6,6 +6,7 @@ Run: uvicorn aoe2_parser.api:app --port 8000
 import asyncio
 import logging
 import os
+import sys
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 
 from fastapi import FastAPI, File, Response, UploadFile
@@ -16,12 +17,30 @@ from aoe2_parser import SCHEMA_VERSION, ReplayError, parse_replay_json
 MAX_BYTES = int(os.environ.get('PARSER_MAX_BYTES', 30 * 1024 * 1024))
 TIMEOUT_S = float(os.environ.get('PARSER_TIMEOUT_S', 30))
 WORKERS = int(os.environ.get('PARSER_WORKERS', 2))
+# Most memory (address space) one worker may take, so a hostile file fails on its
+# own instead of taking the container down. 0: no limit. Linux only.
+WORKER_MEMORY_MB = int(os.environ.get('PARSER_WORKER_MEMORY_MB', 0))
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title='AoE2 Replays parser', version='0.1.0')
+
+
+def _limit_memory():
+    if WORKER_MEMORY_MB <= 0 or sys.platform != 'linux':
+        return
+    import resource
+
+    size = WORKER_MEMORY_MB * 1024 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (size, size))
+
+
+def _new_pool():
+    return ProcessPoolExecutor(max_workers=WORKERS, initializer=_limit_memory)
+
+
 # Parsing runs in worker processes so a slow file can't block the event loop.
-pool = ProcessPoolExecutor(max_workers=WORKERS)
+pool = _new_pool()
 
 
 def _reset_pool(old):
@@ -32,7 +51,7 @@ def _reset_pool(old):
     global pool
     if pool is not old:
         return
-    pool = ProcessPoolExecutor(max_workers=WORKERS)
+    pool = _new_pool()
     for process in list(getattr(old, '_processes', {}).values()):
         process.kill()
     old.shutdown(wait=False, cancel_futures=True)
@@ -69,6 +88,8 @@ async def parse(file: UploadFile = File(...)):
         return _error(503, 'parser_unavailable', 'the parser had to restart, try again')
     except ReplayError as e:
         return _error(422, e.code, e.message)
+    except MemoryError:
+        return _error(413, 'too_large', 'the replay needs too much memory')
     except Exception:  # noqa: BLE001 - never leak a traceback to the client
         logger.exception('unexpected parser error')
         return _error(500, 'parser_error', 'internal parser error')

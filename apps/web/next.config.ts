@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   // `next dev` would write its own apps/web/AGENTS.md; the repo's AGENTS.md is the only guide.
   agentRules: false,
+  poweredByHeader: false,
   async headers() {
     // Next injects inline scripts for hydration, hence 'unsafe-inline'; dev mode also needs eval.
     const dev = process.env.NODE_ENV !== "production";
@@ -29,6 +30,8 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
+          // Half a year of HTTPS only. Browsers ignore it over plain HTTP (local runs), and only this host is bound.
+          { key: "Strict-Transport-Security", value: "max-age=15552000" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],

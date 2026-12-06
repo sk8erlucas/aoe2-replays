@@ -61,6 +61,10 @@ Para generar `IP_HASH_SECRET` sin `openssl`, en PowerShell:
 -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) })
 ```
 
+`web` y `parser` corren con el sistema de archivos de solo lectura, sin capacidades de Linux y con `healthcheck` (ver `docker-compose.yml`): si una función nueva necesita escribir en disco, agregar esa carpeta a `tmpfs`. `PARSER_WORKER_MEMORY_MB` (448) es el tope de memoria de cada proceso del parser; `PARSER_WORKERS` por ese número tiene que entrar en `mem_limit`.
+
+**Límites por IP**: se usa la dirección que agrega Traefik; si es de Cloudflare, la del visitante que informa Cloudflare (`CF-Connecting-IP`). Con otro proxy o CDN adelante hay que agregarlo en `apps/web/src/lib/clientIp.ts`, o todos sus visitantes comparten los límites.
+
 ## 5. Verificar
 - `https://<tu-dominio>` muestra la página para subir replays.
 - En **Logs** de `migrate` debería decir que aplicó las migraciones y terminar con código 0.
