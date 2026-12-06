@@ -56,6 +56,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Web e infraestructura
 - [ ] Con la clave de Resend: recuperar la contraseña (enlace de un solo uso, misma respuesta exista o no el email), verificar el email al registrarse y actualizar `/privacy`, LEGAL, DEPLOY y las variables ([13](./done/13-cuentas.md)).
 - [ ] Con las claves de Turnstile: CAPTCHA en la subida anónima y en "Ver partida", con su permiso en la CSP ([11](./done/11-apertura-publica.md)).
+- [ ] Repetir la revisión de seguridad de la fase 11 sobre las cuentas (sesiones, permisos, límites, favoritos y avisos), y cada vez que entre una función que recibe datos de afuera ([11](./done/11-apertura-publica.md), [13](./done/13-cuentas.md)).
 - [ ] Core Web Vitals: medir con Lighthouse en el CI ([10](./done/10-seo-y-redes.md)).
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).

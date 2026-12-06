@@ -18,8 +18,9 @@ services:
       # A large replay takes about 165 MB; two workers at the limit still fit in mem_limit.
       PARSER_WORKER_MEMORY_MB: "448"
     mem_limit: 1g
-    # Uploads over 1 MB wait here while they arrive.
-    tmpfs: ["/tmp:size=128m"]
+    # Uploads over 1 MB wait here while they arrive: on disk, so that several at
+    # once neither fill it nor count as memory.
+    volumes: ["/tmp"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 30s

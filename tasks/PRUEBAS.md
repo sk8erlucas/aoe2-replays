@@ -59,7 +59,7 @@ Los enlaces van a producción: https://aoe2replays.sitemaster.com.ar. Las partid
 - [ ] **`/p/` y `/m/` desde el servidor** (nuevo, 02/12/2026): abrir un jugador y una partida y revisar la consola del navegador (sin errores de hidratación), que las fechas salgan en tu hora, que "Cargar más" siga andando y que la partida muestre mapa y jugadores mientras carga el visor.
 - [ ] Next 16 a mano: subida, `/r/`, `/m/` (visor completo: sprites, cámara, análisis, chat, IA) y cambio de idioma ([12](./done/12-next-16.md)).
 - [ ] **Primer deploy con los contenedores cerrados** (nuevo, 06/12/2026): que `web` y `parser` queden "healthy", subir un replay grande y abrir una partida online. Si algo falla, sacar `<<: *locked` del servicio en `docker-compose.yml`.
-- [ ] **Límites detrás de Cloudflare** (nuevo, 06/12/2026): subir un replay desde dos conexiones distintas y ver que `uploader_ip_hash` sea distinto en la base.
+- [ ] **Límites detrás de Cloudflare** (nuevo, 06/12/2026): subir un replay sin cuenta y ver que su `uploader_ip_hash` sea el de tu IP pública, y no el de una de Cloudflare: `node -e "console.log(require('crypto').createHmac('sha256', process.env.IP_HASH_SECRET).update('<tu IP>').digest('hex'))"` en la consola del contenedor `web`. La IP, la que muestra `https://aoe2replays.sitemaster.com.ar/cdn-cgi/trace`.
 - [ ] Imágenes de Docker y un deploy de prueba antes de producción (el build local falla por certificados; lo hace el CI).
 - [ ] Reprocesado de partidas guardadas: contra la base local y en producción con `/m/522164674`.
 - [ ] Descripción nueva de `/m/<id>` para buscadores y redes (25/11/2026): pegar un enlace en WhatsApp o Discord y ver mapa, modo, duración, ELO y ganadores.

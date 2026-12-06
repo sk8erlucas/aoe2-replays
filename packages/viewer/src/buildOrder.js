@@ -29,9 +29,10 @@ const KINDS = new Set(['build', 'queue', 'research']);
  * amount }], actions: [{ t, kind, name, amount, age? }] }. kind is 'build',
  * 'queue', 'research', 'ageClick' (an age research clicked), 'age' (the age
  * reached; age: 2..4) or 'lure' (villagers sent to a boar or the like for the
- * first time). moves: villagers now gathering something else than the last
- * time they gathered, most first; from 'new' is their first job. Building or
- * standing in between doesn't count as a move.
+ * first time). moves: what villagers gathered last by this step against by the
+ * previous one, most first (only the net change: wood and then gold within a
+ * step is one move to gold); from 'new' had gathered nothing by the previous
+ * step. Building or standing in between doesn't count as a move.
  */
 export function buildOrderSteps(replay, player, { every = 30_000, untilMs, military = true } = {}) {
   const end = Math.min(untilMs ?? Infinity, replay.duration, replay.resignedAt.get(player) ?? Infinity);
@@ -80,7 +81,7 @@ function movesAt(villagers, lastSource, t) {
   const moves = new Map();
   for (const u of villagers) {
     if (u.spawnT > t || u.removedAt <= t || u.hiddenAt(t)) continue;
-    const to = SOURCES[u.activityAt(t)];
+    const to = SOURCES[u.activities.findLast((a) => a.t0 <= t && a.t1 > a.t0 && SOURCES[a.kind])?.kind];
     const from = lastSource.get(u) ?? 'new';
     if (!to || to === from) continue;
     lastSource.set(u, to);

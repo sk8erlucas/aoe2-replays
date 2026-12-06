@@ -61,12 +61,15 @@ export function GamePanels({
   follow,
   players,
   color,
+  onTab,
 }: {
   replay: Replay;
   t: number;
   follow: FollowMode;
   players: Player[];
   color: (n: number) => string | undefined;
+  /** Told which tab is showing (null once the panel closes), for the video. */
+  onTab: (tab: PanelTab | null) => void;
 }) {
   const { t: tr } = useI18n();
   const p = tr.viewer.panels;
@@ -86,6 +89,10 @@ export function GamePanels({
   }, []);
   const tabs = visibleTabs(layout);
   const tab = shownTab(layout, picked);
+  useEffect(() => {
+    onTab(tab);
+    return () => onTab(null);
+  }, [tab, onTab]);
   const compact = layout.compact ?? narrow;
   const pickTab = (k: PanelTab) => {
     setPicked(k);

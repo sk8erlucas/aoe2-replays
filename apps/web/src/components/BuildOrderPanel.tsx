@@ -47,6 +47,10 @@ function strategyWords(b: Messages["buildOrder"]): StrategyWords {
       return b.action.research(a.name);
     },
     moved: (moves) => (moves.length ? b.moved(moves.map((m) => b.move(m.amount, m.from === "new" ? null : b.sources[m.from], b.sources[m.to]))) : null),
+    changed: (changes) => {
+      const parts = JOBS.filter((k) => changes[k]).map((k) => `${changes[k] > 0 ? "+" : ""}${changes[k]} ${b.jobs[k].toLowerCase()}`);
+      return parts.length ? b.moved(parts) : null;
+    },
     keepGoing: b.keepGoing,
     tag: b.tag,
   };

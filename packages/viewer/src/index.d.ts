@@ -394,7 +394,7 @@ export interface BuildOrderStep {
   villagers: { total: number; food: number; wood: number; gold: number; stone: number; build: number; idle: number };
   /** Against the previous step. */
   changes: Record<BuildOrderJob, number>;
-  /** Villagers gathering something else than the last time they gathered ('new': their first job), most first. Estimated. */
+  /** What villagers gathered last, against the previous step ('new': nothing by then), most first. Estimated. */
   moves: Array<{ from: BuildOrderSource | 'new'; to: BuildOrderSource; amount: number }>;
   /** What the player ordered since the previous step, repeats added up. */
   actions: Array<{ t: number; kind: 'build' | 'queue' | 'research' | 'ageClick' | 'age' | 'lure'; name: string; amount: number; age?: number }>;

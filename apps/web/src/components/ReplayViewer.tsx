@@ -38,6 +38,7 @@ import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
 import { usePopup } from "@/components/usePopup";
 import { VideoExport } from "@/components/VideoExport";
 import { useI18n } from "@/i18n/I18nProvider";
+import type { PanelTab } from "@/lib/panelTable";
 
 const SPEEDS = [1, 2, 4, 8, 16];
 // Range thumb width (px, see .controls .seek), min gap between flags in a row, rows before overlapping.
@@ -206,6 +207,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
   const [loadingGraphics, setLoadingGraphics] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [panels, setPanels] = useState(() => embedPath == null && readPanels());
   const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
   const [healthBars, setHealthBarsState] = useState(readHealthBars);
@@ -692,7 +694,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
             }}
           />
           {panels && !loadingGraphics && (
-            <GamePanels replay={replay} t={t} follow={follow} players={players} color={playerColor} />
+            <GamePanels replay={replay} t={t} follow={follow} players={players} color={playerColor} onTab={setPanelTab} />
           )}
           {chatOverlay && (
             <ChatOverlay feed={feed} t={t} windowMs={feedWindow(speed)} name={playerName} color={playerColor} />
@@ -909,6 +911,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
           players={players}
           color={playerColor}
           panels={panels}
+          panelTab={panelTab}
           feed={chatOverlay ? feed : null}
           quality={quality}
           mapName={data.map.name ?? null}

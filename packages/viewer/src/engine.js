@@ -95,7 +95,7 @@ const DROP_WINDOW_MS = 180_000; // the same group ordered again within this
 const GROUP_KEPT = 0.5; // ...keeping at least this share of it
 const DROP_LATEST_MS = 15_000; // in a longer window, it falls this long before the window ends
 const ARMY_SHARE = 0.75;
-const UNIT_COMMANDS = new Set(['MOVE', 'ORDER', 'BUILD', 'WALL', 'PATROL', 'ATTACK_GROUND', 'DE_ATTACK_MOVE']);
+const UNIT_COMMANDS = new Set(['MOVE', 'ORDER', 'BUILD', 'WALL', 'REPAIR', 'PATROL', 'ATTACK_GROUND', 'DE_ATTACK_MOVE']);
 // A unit first commanded this long before its estimated training end can still be it:
 // the estimate ignores what speeds training up (civ bonuses).
 const BIND_SLACK_MS = 30_000;
@@ -876,6 +876,7 @@ export class Replay {
         if (unit) {
           this.#stopGathering(unit, e.t);
           unit.lastOrderT = e.t;
+          this.repairers.delete(unit);
           unit.sweep = null;
           unit.fight = null;
           if (!e.queued) {
@@ -1071,7 +1072,7 @@ export class Replay {
 
   // What kind of unit an order is most likely for, to bind unknown IDs.
   #orderWants(e) {
-    if (e.type === 'BUILD' || e.type === 'WALL') return 'villager';
+    if (e.type === 'BUILD' || e.type === 'WALL' || e.type === 'REPAIR') return 'villager';
     if (e.type !== 'ORDER' || e.target_id == null) return null;
     if (this.resourceById.has(e.target_id)) return 'villager';
     const other = this.unitById.get(e.target_id);
@@ -2119,8 +2120,8 @@ export class Replay {
     const rates = new Map(); // what others give it: target -> hit points a second
     for (const [unit, job] of this.repairers) {
       const { target, t } = job;
-      // Another order, or dead.
-      if (unit.lastOrderT > t || unit.removedAt <= now) {
+      // Sent inside, dead, or its player resigned (other orders take it off the list right away).
+      if (unit.lastOrderT > t || unit.removedAt <= now || (this.resignedAt.get(unit.player) ?? Infinity) <= now) {
         this.repairers.delete(unit);
         continue;
       }

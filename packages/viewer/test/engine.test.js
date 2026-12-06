@@ -1534,6 +1534,25 @@ test('villagers repair a damaged building, and stop when it is whole', () => {
     { t: 202_000, type: 'MOVE', player: 2, object_ids: [201], x: 95, y: 95 },
   ]);
   assert.equal(away.healthAt(away.buildingById.get(202), 700_000), damaged);
+  // Stopped at the very same moment, or its player gone: the same.
+  for (const end of [
+    { t: 200_000, type: 'STOP', player: 2, object_ids: [201] },
+    { t: 201_000, type: 'RESIGN', player: 2, object_ids: [] },
+  ]) {
+    const r = siege([{ t: 200_000, type: 'REPAIR', player: 2, object_ids: [201], target_id: 202 }, end]);
+    assert.equal(r.healthAt(r.buildingById.get(202), 700_000), damaged, end.type);
+  }
+});
+
+test('a repair order says an unknown ID is a villager', () => {
+  const trained = (orders) => battle([
+    { t: 0, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 1 },
+    { t: 60_000, type: 'DE_QUEUE', player: 1, object_ids: [120], unit_id: 74, amount: 1 },
+    { t: 100_000, type: 'MOVE', player: 1, object_ids: [5000], x: 20, y: 20 },
+    ...orders,
+  ], { objects: [{ id: 120, player: 1, type_id: 12, x: 20, y: 10 }] });
+  const r = trained([{ t: 110_000, type: 'REPAIR', player: 1, object_ids: [5000], target_id: 120 }]);
+  assert.equal(r.unitById.get(5000).typeId, 83);
 });
 
 // Player 2's villager is hit by a militia until the militia is sent away, with some hit points left.

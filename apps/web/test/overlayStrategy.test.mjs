@@ -18,6 +18,7 @@ const words = {
   description: (player, until) => `${player} until ${until}`,
   action: (a) => `${a.kind} ${a.name} x${a.amount}`,
   moved: (moves) => (moves.length ? moves.map((m) => `${m.amount} ${m.from} to ${m.to}`).join(", ") : null),
+  changed: (c) => (c.wood ? `wood ${c.wood}` : null),
   keepGoing: "keep going",
   tag: "replay",
 };
@@ -44,6 +45,12 @@ test("steps become the overlay's, without the empty ones", () => {
   assert.deepEqual(s.build_order[2].notes, ["keep going"]);
   assert.deepEqual(s.build_order[2].resources, { food: 4, wood: 2, gold: 0, stone: 0, builder: 1 });
   assert.equal(s.build_order[2].age, 2);
+});
+
+test("a step where villagers only left their job is kept", () => {
+  const left = { ...step(150_000, { total: 7, food: 4, wood: 1, build: 1, idle: 1 }, [], [], 2), changes: { ...zero, wood: -1 } };
+  const s = toOverlayStrategy([...steps, left], { player: "Ana", civilization: null, map: null }, words);
+  assert.deepEqual([s.build_order.at(-1).time, s.build_order.at(-1).resources.wood, s.build_order.at(-1).notes], [150, 1, ["wood -1"]]);
 });
 
 test("unknown civilization is generic, and the source only when given", () => {

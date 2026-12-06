@@ -782,7 +782,8 @@ def parse(data):
         # lobby sits near the end of the header: find it by its map size and population.
         if version is Version.DE and de:
             lobby['reveal_map_id'] = find_reveal_map(header.getvalue(), map_['dimension'], de['population_limit'])
-    except (struct.error, zlib.error, AssertionError, MemoryError, ValueError) as e:
+    # aoe2-replays patch: MemoryError goes through, the file may be fine (see api.py).
+    except (struct.error, zlib.error, AssertionError, ValueError) as e:
         raise RuntimeError(f"could not parse: {e}")
     return dict(
         version=version,

@@ -89,7 +89,7 @@ async def parse(file: UploadFile = File(...)):
     except ReplayError as e:
         return _error(422, e.code, e.message)
     except MemoryError:
-        return _error(413, 'too_large', 'the replay needs too much memory')
+        return _error(422, 'memory_limit', 'reading the replay takes too much memory')
     except Exception:  # noqa: BLE001 - never leak a traceback to the client
         logger.exception('unexpected parser error')
         return _error(500, 'parser_error', 'internal parser error')
