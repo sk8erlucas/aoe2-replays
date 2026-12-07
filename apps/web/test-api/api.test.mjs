@@ -330,6 +330,43 @@ test("an anonymous replay can be claimed with its token, once", async () => {
   expect(await bruno.call("PATCH", `/api/replays/${id}`, { token, json: { saveToAccount: true } }), 404);
 });
 
+/** Claims the same replay from each browser at once: the row stays locked until all of them are about to write. */
+async function claimAtOnce(browsers) {
+  const { id, token } = expect(await browser().upload(), 201).json;
+  const lock = await site.sql.connect();
+  let claims;
+  try {
+    await lock.query("BEGIN");
+    await lock.query("SELECT 1 FROM replays WHERE id = $1 FOR UPDATE", [id]);
+    claims = browsers.map((b) => b.call("PATCH", `/api/replays/${id}`, { token, json: { saveToAccount: true } }));
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const { rows } = await site.sql.query(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      );
+      if (rows[0].n >= browsers.length) break;
+      assert.ok(Date.now() < deadline, "the claims never waited for the row");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  } finally {
+    await lock.query("COMMIT");
+    lock.release();
+  }
+  const statuses = (await Promise.all(claims)).map((r) => r.status);
+  const { rows } = await site.sql.query("SELECT u.email FROM replays r JOIN users u ON u.id = r.user_id WHERE r.id = $1", [id]);
+  return { statuses, owner: rows[0]?.email };
+}
+
+test("two accounts claiming a replay at once: one keeps it; the same account twice is fine", async () => {
+  const both = [await account(), await account()];
+  const { statuses, owner } = await claimAtOnce(both);
+  assert.deepEqual([...statuses].sort(), [200, 404]);
+  assert.equal(owner, both[statuses.indexOf(200)].email);
+
+  const ana = await account();
+  assert.deepEqual(await claimAtOnce([ana, ana]), { statuses: [200, 200], owner: ana.email });
+});
+
 test("favorites: only what the account can see, its own list, and no leak when a replay goes private", async () => {
   const ana = await account();
   const bruno = await account();
@@ -489,7 +526,7 @@ test("linking a player: checked with the source, private to the account, and und
   expect(await link(ana, "nope"), 400, "bad_request");
   expect(await link(ana, "699999998"), 502, "source_unavailable");
   site.upstream.profiles.set(HIDDEN, "Hidden player");
-  expect(await link(ana, HIDDEN), 404, "not_found");
+  for (const id of [HIDDEN, `000${HIDDEN}`]) expect(await link(ana, id), 404, "not_found");
   expect(await link(ana, me), 200);
   // Not verified, so two accounts can say they are the same player.
   expect(await link(bruno, me), 200);

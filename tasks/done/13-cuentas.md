@@ -1,6 +1,6 @@
 # Fase 13: Cuentas, perfil de jugador y favoritos
 
-> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
+> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
 
 Objetivo: que quien quiera pueda tener una cuenta para guardar lo suyo (replays, favoritos, su perfil de AoE2), sin que la cuenta sea obligatoria para nada de lo que hoy funciona sin ella: subir, mirar y buscar siguen siendo anónimos.
 

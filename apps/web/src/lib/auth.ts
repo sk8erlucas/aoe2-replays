@@ -51,8 +51,11 @@ export async function startSession<T extends NextResponse>(userId: string, respo
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_MS);
   const previous = (await cookies()).get(COOKIE)?.value;
-  if (previous && isSessionToken(previous)) await db().session.deleteMany({ where: { tokenHash: sha256(previous) } });
-  await db().session.create({ data: { tokenHash: sha256(token), userId, expiresAt } });
+  // Together: if the new session can't be stored, the previous one still works.
+  await db().$transaction([
+    ...(previous && isSessionToken(previous) ? [db().session.deleteMany({ where: { tokenHash: sha256(previous) } })] : []),
+    db().session.create({ data: { tokenHash: sha256(token), userId, expiresAt } }),
+  ]);
   response.cookies.set(COOKIE, token, { ...cookieOptions(), expires: expiresAt });
   return response;
 }

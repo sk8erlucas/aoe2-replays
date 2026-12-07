@@ -159,6 +159,7 @@ test("profiles hidden at their player's request", async () => {
   const env = { HIDDEN_PROFILES: "123, 456 789" };
   assert.ok(isHiddenProfile("123", env));
   assert.ok(isHiddenProfile(789, env));
+  assert.ok(isHiddenProfile("000123", env), "leading zeros don't get around it");
   assert.equal(isHiddenProfile("12", env), false);
   assert.equal(isHiddenProfile(null, env), false);
   assert.equal(isHiddenProfile("123", {}), false);

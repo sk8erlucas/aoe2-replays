@@ -66,8 +66,11 @@ async function update(request: Request, { params }: Context) {
     if (accountFull(await accountReplayCount(userId))) {
       return apiError(409, "account_full", "Your account has reached its replay limit. Delete some first.");
     }
-    // Only if still unclaimed: two accounts with the token could get here at once.
-    const { count } = await db().replay.updateMany({ where: { id, userId: null }, data: { userId, expiresAt: null } });
+    // Two accounts with the token could get here at once: only the first keeps it. The same account twice is fine.
+    const { count } = await db().replay.updateMany({
+      where: { id, OR: [{ userId: null }, { userId }] },
+      data: { userId, expiresAt: null },
+    });
     if (count === 0) return NOT_FOUND();
     return NextResponse.json({ id, inAccount: true });
   }

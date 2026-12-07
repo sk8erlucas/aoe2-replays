@@ -1,6 +1,6 @@
 # Fase 14: Calidad gráfica (baja, media, alta)
 
-> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
+> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
 
 Objetivo: que el visor ande bien en equipos modestos y celulares, con un selector de calidad como el de los juegos.
 

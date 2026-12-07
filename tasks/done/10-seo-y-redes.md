@@ -1,6 +1,6 @@
 # Fase 10: SEO y redes sociales
 
-> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
+> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
 
 Objetivo: que la gente encuentre el sitio buscando partidas o jugadores, y que compartir una partida en redes, Discord o WhatsApp se vea bien y traiga visitas. Para más adelante, cuando el visor y las partidas online estén estables.
 

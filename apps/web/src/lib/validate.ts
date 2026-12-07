@@ -98,7 +98,8 @@ export function isHiddenProfile(id: string | number | null | undefined, env: Rec
   if (id == null) return false;
   const raw = env.HIDDEN_PROFILES;
   if (!raw) return false;
-  return raw.split(/[\s,]+/).includes(String(id));
+  // "000123" opens the same profile as "123".
+  return raw.split(/[\s,]+/).includes(String(id).replace(/^0+(?=\d)/, ""));
 }
 
 /**

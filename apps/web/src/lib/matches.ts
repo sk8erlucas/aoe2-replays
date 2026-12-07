@@ -56,13 +56,24 @@ export async function matchData(id: string, { refresh = true } = {}): Promise<{ 
   return fresh ? { data: fresh, current: true } : { data: row.data, current: false };
 }
 
+// Drawing one reads the whole replay, and previews are public: the latest are kept (a few KB each).
+const minimaps = new Map<string, string>();
+const MAX_MINIMAPS = 200;
+
 /** The stored match's minimap as a data URL, for link previews. Null if it can't be drawn. Doesn't count as a view. */
 export async function matchMinimap(id: string): Promise<string | null> {
+  const kept = minimaps.get(id);
+  if (kept) return kept;
   try {
     const row = await db().match.findUnique({ where: { id }, select: { data: true } });
     if (!row) return null;
     const png = minimapPng(JSON.parse(gunzipSync(row.data).toString("utf8")) as ReplayData);
-    return png && `data:image/png;base64,${png.toString("base64")}`;
+    if (!png) return null;
+    const url = `data:image/png;base64,${png.toString("base64")}`;
+    const [oldest] = minimaps.keys();
+    if (minimaps.size >= MAX_MINIMAPS) minimaps.delete(oldest);
+    minimaps.set(id, url);
+    return url;
   } catch (err) {
     console.error("could not draw the minimap of match", id, err);
     return null;

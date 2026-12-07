@@ -41,6 +41,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Visores y análisis
 - [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte) ([18](./done/18-visores-de-partida.md)).
 - [ ] Más estadísticas por jugador: build orders y APM promedio (piden bajar y procesar sus replays) ([09](./done/09-partidas-online.md)).
+- [ ] Páginas por mapa y por civilización (`/maps`, `/civs`), lo que falta: porcentaje de victorias y build orders comunes ([10](./done/10-seo-y-redes.md)).
 - [ ] Partidas destacadas de ELO alto en la portada ([10](./done/10-seo-y-redes.md)).
 - [ ] Exportar un fragmento como GIF para redes (el video ya está) ([10](./done/10-seo-y-redes.md)).
 - [ ] Build order: íconos del juego en las insignias de recursos, y abrir la estrategia directo en la app de escritorio (`ageoverlay://`; necesita que el overlay guarde estrategias locales) ([27](./done/27-build-order-y-overlay.md)).
