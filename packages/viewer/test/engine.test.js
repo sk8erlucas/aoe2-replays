@@ -822,6 +822,59 @@ test('no wall piece where there is a tree, a building or the same wall; stone go
   assert.deepEqual(placed(3_000), [10.5, 11.5, 13.5]);
 });
 
+// One player, no builders: a palisade piece takes 6 s and a stone one 8 s.
+function walls(timeline, initial = []) {
+  return new Replay({
+    game: { duration_ms: 120_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 5, y: 5 } }] },
+    map: { size: 30, terrain: [], elevation: [] },
+    initial_objects: initial,
+    timeline,
+    chat: [],
+    legend: { objects: {
+      72: { name: 'Palisade Wall', category: 'building' }, 117: { name: 'Stone Wall', category: 'building' },
+      598: { name: 'Outpost', category: 'building' }, 665: { name: 'Gate', category: 'building' },
+    } },
+  }, { gameData: { units: {}, buildings: {
+    72: { size: 1, buildTime: 6 }, 117: { size: 1, buildTime: 8 }, 598: { size: 1, buildTime: 15 }, 665: { size: 4, buildTime: 70 },
+  } } });
+}
+const piece = (t, building_id, x, y = 10) => ({ t, type: 'WALL', player: 1, building_id, object_ids: [], x, y, x_end: x, y_end: y });
+
+test('no wall piece on an outpost', () => {
+  const r = walls([{ ...piece(0, 72, 10), x_end: 12 }], [{ id: 1, player: 1, type_id: 598, class_id: 80, x: 11.5, y: 10.5 }]);
+  assert.deepEqual(r.buildings.filter((b) => b.line).map((b) => b.x), [10.5, 12.5]);
+});
+
+test('a palisade can go back where stone replaced it and was deleted', () => {
+  const pair = (t, id) => ({ ...piece(t, id, 10), x_end: 11 });
+  const r = walls([
+    pair(0, 72),
+    pair(10_000, 117),
+    ...[500, 501].map((id) => ({ t: 40_000, type: 'DELETE', player: 1, object_ids: [id] })),
+    pair(50_000, 72),
+  ]);
+  const ends = (t) => r.buildings.filter((b) => b.t === t).map((b) => b.removedAt);
+  assert.deepEqual(ends(0), [18_000, 26_000]);
+  assert.deepEqual(ends(10_000), [40_000, 40_000]);
+  assert.deepEqual(ends(50_000), [Infinity, Infinity]);
+});
+
+test('stone left unfinished by a resignation does not replace the palisade', () => {
+  const ends = (t) => walls([piece(0, 72, 10), piece(10_000, 117, 10), { t, type: 'RESIGN', player: 1 }])
+    .buildings.find((b) => b.typeId === 72);
+  assert.notEqual(ends(14_000).removedAt, 18_000);
+  assert.equal(ends(20_000).removedAt, 18_000);
+});
+
+test('a click on the wall next to a gate is not a click on the gate', () => {
+  const r = walls([
+    piece(0, 72, 12, 11),
+    { t: 1_000, type: 'BUILD', player: 1, building_id: 665, x: 12, y: 10.5, object_ids: [] },
+    { t: 5_000, type: 'ORDER', player: 1, object_ids: [101], target_id: 500, x: 12.5, y: 11.5 },
+  ], [{ id: 101, player: 1, type_id: 83, class_id: 70, x: 20.5, y: 20.5 }]);
+  assert.equal(r.buildingById.get(500)?.typeId, 72);
+});
+
 test('deleted wall foundations go away without rubble, and the log says it was cancelled', () => {
   const r = palisade([
     { t: 0, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 10, y: 10, x_end: 14, y_end: 10 },

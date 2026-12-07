@@ -27,7 +27,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ## Automático (se puede avanzar sin vos)
 
 ### Motor del visor (estimaciones)
-- [ ] **Usar `object_totals` en el motor** ([28](./done/28-datos-exactos-del-juego.md)): cuando entre dos `sync` nace o muere un solo objeto, la resta de las sumas da su ID y su tipo exactos. Sirve para vincular IDs y para el oficio de los aldeanos. Las bajas ya se usan ([29](./done/29-peleas-y-bajas.md)).
+- [ ] **Usar `object_totals` en el motor** ([28](./done/28-datos-exactos-del-juego.md)): cuando entre dos `sync` nace o muere un solo objeto, la resta de `id_sum` da su ID exacto. La de `type_sum` da su tipo solo si ningún otro objeto cambió de tipo en el medio (un aldeano cambia al cambiar de oficio). Sirve para vincular IDs y para el oficio de los aldeanos. Las bajas ya se usan ([29](./done/29-peleas-y-bajas.md)).
 - [ ] **Medir posiciones** con `position_sum` (100 × suma de x + y) y separar los proyectiles de la cantidad en las peleas ([28](./done/28-datos-exactos-del-juego.md)).
 - [ ] **Peleas**: unidades encimadas (en el juego ocupan lugar y rodean al objetivo), responder al que pega desde lejos, juntarse antes de atacar; conversiones de monjes, Química y Balística, altura; barcos ([25](./done/25-bosques-flechas-y-soldados.md), [29](./done/29-peleas-y-bajas.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
