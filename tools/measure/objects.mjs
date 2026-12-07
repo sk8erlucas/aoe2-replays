@@ -16,6 +16,7 @@ const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sort
 const alive = (o, t) => (o.spawnT ?? o.t) <= t && o.removedAt > t;
 
 const bins = new Map();
+const deaths = { shown: 0, inside: 0, late: 0, never: 0 };
 const walls = { intervals: 0, exact: 0, off: 0 };
 
 for (const file of process.argv.slice(2)) {
@@ -28,6 +29,17 @@ for (const file of process.argv.slice(2)) {
   const started = performance.now();
   const r = new Replay(data, { gameData });
   console.log(`${basename(file)}: engine ${Math.round(performance.now() - started)} ms`);
+  // Deaths the orders show (a soldier left out of its group), against an engine
+  // that doesn't look at them: does it have them fall then, give or take 15 s?
+  const blind = new Replay(data, { gameData, deathEvidence: false });
+  for (const [id, window] of r.evidence.fell) {
+    const u = blind.unitById.get(id);
+    if (!u || u.player <= 0 || u.typeId == null || blind.isVillager(u)) continue;
+    deaths.shown++;
+    if (u.removedAt === Infinity) deaths.never++;
+    else if (u.removedAt > window.to + 15_000) deaths.late++;
+    else if (u.removedAt >= window.from - 15_000) deaths.inside++;
+  }
   const animal = (u) => r.objectCategory(u.typeId) === 'animal';
   const herd = r.units.filter((u) => animal(u) && HERDABLE.test(r.objectName(u.typeId)));
 
@@ -73,4 +85,6 @@ for (const [bin, diffs] of [...bins].sort((a, b) => a[0] - b[0])) {
   const abs = diffs.map(Math.abs).sort((a, b) => a - b);
   console.log(`  min ${bin * 5}-${bin * 5 + 5}: median ${at(signed, 0.5)}, p10 ${at(signed, 0.1)}, p90 ${at(signed, 0.9)}, typical error ${at(abs, 0.5)}`);
 }
+const share = (n) => `${((100 * n) / Math.max(1, deaths.shown)).toFixed(1)}%`;
+console.log(`Deaths shown by the orders (${deaths.shown}): on time ${share(deaths.inside)}, late ${share(deaths.late)}, never ${share(deaths.never)}`);
 console.log(`Walls: ${walls.exact} of ${walls.intervals} intervals exact, ${walls.off} pieces off`);

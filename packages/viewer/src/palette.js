@@ -154,9 +154,10 @@ export const BUILDING_FIRE = {
 // defensive too, but goes back after a short chase; stand ground only shoots
 // (or hits) what is in reach, without moving; no attack, nothing. Attack-move
 // and patrol fight what they meet on the way and then go on. Looked at every
-// COMBAT_STEP_MS of game time. Approximate: nobody falls in these fights.
+// COMBAT_STEP_MS of game time. Approximate: where the replay has them, the
+// game's own counts say how many fall and when (losses.js).
 export const STANCES = ['aggressive', 'defensive', 'stand', 'none'];
-export const COMBAT_STEP_MS = 3000;
+export const COMBAT_STEP_MS = 2000;
 // Healing (see Replay#heal). A villager gives a building back 750 hit points a
 // minute, and siege and ships a quarter of that (the game's data); how much each
 // extra villager adds and how near a monk heals on its own are estimated.

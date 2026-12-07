@@ -20,14 +20,16 @@
 // Deaths, while simulating: a soldier left out when its group is ordered again
 // died in between (exact to that window, #deathEvidence); otherwise hit points
 // run out in the fights (#hit: the game's numbers, upgrades and civ bonuses),
-// never before the orders last name the unit.
+// never before the orders last name the unit. Replays with object_totals also
+// say how many units each player lost every few seconds (losses.js): no more
+// than those fall, and the ones the fights missed fall too (#settleLosses).
 // Animals only move in the replay through the clicks on them: an order on an
 // animal says where it was right then, so it walks there (a boar lured to the
 // town center, a sheep pushed home). Animals are food shared by everyone eating
 // them; when one is finished its eaters move on to the nearest of the same kind.
-// Deaths are guessed: eaten animals vanish when their food runs out; a unit last
-// sent to fight (or into enemy ground) and never ordered again is taken as fallen;
-// so are units over the population limit (others must have died). What a player
+// The rest is guessed: eaten animals vanish when their food runs out; without
+// object_totals, a unit last sent to fight (or into enemy ground) and never
+// ordered again is taken as fallen; so are units over the population limit (others must have died). What a player
 // who resigns leaves stays where it was, idle. Buildings have the game's hit
 // points: those told to attack one hit it until it falls (not before the last
 // order naming it). Besides, a building under a real assault (siege or several
@@ -51,6 +53,7 @@ import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
 import { NavGrid } from './pathing.js';
 import { stockTimeline } from './economy.js';
 import { NOT_ACTIONS } from './analysis.js';
+import { LossLedger, lossIntervals, placeDeaths } from './losses.js';
 
 // How far a villager sent to a taken farm looks for a free one (tiles). Estimated.
 const FARM_SEARCH = 10;
@@ -91,6 +94,15 @@ const MONK_CLASS = 18;
 // A group ordered again: these orders select units, so a unit missing from one
 // is no longer selectable (dead). See #deathEvidence.
 const GROUP_ORDERS = new Set(['MOVE', 'ORDER', 'DE_ATTACK_MOVE', 'PATROL', 'STANCE', 'FORMATION', 'STOP', 'GUARD', 'FOLLOW', 'ATTACK_GROUND']);
+// Losses the game counted (see #settleLosses): how near an enemy has to be (tiles),
+// and from when a soldier far from any can be one of them. Estimated.
+const LOSS_REACH = 12;
+const LOSS_ANYWHERE_MS = 12 * 60_000;
+// How many objects over the game's count are left alone (the engine's usual
+// error, see tools/measure), and the parts of a town center the game counts besides it.
+const COUNT_SLACK = 8;
+const COUNT_SLACK_SHARE = 0.06;
+const TOWN_CENTER_PARTS = 4;
 const DROP_WINDOW_MS = 180_000; // the same group ordered again within this
 const GROUP_KEPT = 0.5; // ...keeping at least this share of it
 const DROP_LATEST_MS = 15_000; // in a longer window, it falls this long before the window ends
@@ -368,6 +380,8 @@ const TOWN_CENTER_POP = 5;
 const FOLLOW_STOP = 1.5;
 // Siege (rams, mangonels, bombards, scorpions; trebuchets by name): one is enough to raze.
 const SIEGE_CLASSES = new Set([13, 51, 54, 55]);
+// Siege that leaves units alone unless told to.
+const BUILDINGS_ONLY = /Trebuchet|\bRam\b|Petard|Siege Tower/;
 const SIEGE_NAME = /Trebuchet|Ram|Mangonel|Onager|Bombard|Cannon|Scorpion/;
 // Without siege, this many soldiers sent against a building is taken as an assault. Estimated.
 const RAZE_MIN_ATTACKERS = 3;
@@ -406,7 +420,7 @@ const MAX_ARROWS = 25;
 const SOCIETY = /^(Castle|Wonder)$/;
 const costSum = (c) => (c ? c[0] + c[1] + c[2] + c[3] : 0);
 // Game attribute ids of the effect commands attributeAt applies.
-const FX_ATTRIBUTE = { los: 1, speed: 5, carry: 14 };
+const FX_ATTRIBUTE = { los: 1, speed: 5, range: 12, carry: 14 };
 // Farther than this from any drop site (tiles), no trips are drawn.
 const TRIP_MAX = 15;
 const VILLAGER_JOB = {
@@ -485,12 +499,23 @@ export class Replay {
     // What the orders say about deaths, exactly: see #deathEvidence.
     this.evidence = dry ? null : Replay.#deathEvidence(data.timeline);
     if (this.evidence && !deathEvidence) this.evidence.fell = new Map();
+    // Who commands each ID, over the whole match.
+    this.ownerOfId = new Map();
+    for (const e of data.timeline) for (const id of e.object_ids ?? []) if (!this.ownerOfId.has(id)) this.ownerOfId.set(id, e.player);
+    // Each player's losses as the game counted them (losses.js), if the replay has them.
+    this.ledgers = new Map();
+    if (!dry && gameData?.units && data.object_totals?.length) {
+      const intervals = new Map(this.players.map((p) => [p.number, lossIntervals(data.object_totals, p.number)]));
+      placeDeaths(this.evidence.fell, (id) => this.ownerOfId.get(id), (player) => intervals.get(player));
+      for (const [player, list] of intervals) if (list.length) this.ledgers.set(player, new LossLedger(list));
+    }
     this.#loadInitialObjects();
     // A dry run only trains: when each unit comes out, to match it with its ID.
     if (dry) this.plannedIds = new Map();
     else {
       const run = new Replay(data, { gameData, dry: true });
       this.plannedIds = Replay.#planIds(run);
+      this.plannedKeys = new Map([...this.plannedIds].map(([id, key]) => [key, id]));
       this.idWants = run.idWants; // what all of an unknown ID's orders say it is
       // IDs that turn out to be buildings (a castle given an order before its
       // ID is known): never units.
@@ -507,6 +532,7 @@ export class Replay {
     this.#applyResigns();
     this.#enforcePopulationLimit();
     this.#dropUnaffordable();
+    this.#razeMissing();
   }
 
   objectName(typeId) {
@@ -663,11 +689,13 @@ export class Replay {
     unit.removedAt = Math.max(f.t, unit.spawnT);
     unit.fell = true;
     unit.fellExact = f; // its death is known to within this window
+    this.ledgers.get(unit.player)?.scheduled.push(unit.removedAt);
   }
 
   // The last time the orders show this unit alive (-Infinity if never named).
   #seenAt(unit) {
-    return unit.id == null ? -Infinity : this.evidence?.seen.get(unit.id) ?? -Infinity;
+    const id = unit.id ?? this.plannedKeys?.get(unit.key); // not named yet, but it will be
+    return id == null ? -Infinity : this.evidence?.seen.get(id) ?? -Infinity;
   }
 
   #buildSeconds(typeId) {
@@ -710,7 +738,7 @@ export class Replay {
     const gap = (u) => (u.spawnT < from ? from - u.spawnT : u.spawnT > to ? u.spawnT - to : 0);
     const kindMiss = (u) => (want && this.#kindOf(u) !== want ? 1 : 0);
     const unbound = this.units
-      .filter((u) => u.id == null && u.player === player)
+      .filter((u) => u.id == null && u.player === player && u.removedAt > t)
       .sort((a, b) => kindMiss(a) - kindMiss(b) || Math.round((gap(a) - gap(b)) / 5000)
         || (a.spawnT > t) - (b.spawnT > t) || a.spawnT - b.spawnT);
     if (unbound[0]) return this.#bind(unbound[0], id, t);
@@ -942,7 +970,11 @@ export class Replay {
           const gone = this.buildingById.get(id) ?? this.unitById.get(id) ?? this.#bindDeleted(id, e.player, e.t, burst);
           if (!gone || gone.player !== e.player || gone.removedAt <= e.t) continue;
           gone.removedAt = e.t;
-          if (gone instanceof Unit) gone.deleted = true; // fades out
+          if (gone instanceof Unit) {
+            gone.deleted = true; // fades out
+            const ledger = this.ledgers.get(gone.player); // its body counts too
+            if (ledger) ledger.dead++;
+          }
           deleted.push(gone);
         }
         if (deleted.length) {
@@ -1037,12 +1069,29 @@ export class Replay {
     const start = e.queued && e.type === 'MOVE' && !last.auto ? Math.max(e.t, unit.arrivalT()) : e.t;
     unit.moveTo(start, e.x + ox, e.y + oy);
     // Attack-move and patrol fight what they meet; patrol goes back and forth.
-    if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL') {
+    if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL' || this.#unknownEnemy(unit, e)) {
       unit.sweep = { x: e.x + ox, y: e.y + oy, back: e.type === 'PATROL' ? { x: from.x, y: from.y } : null };
     }
     // Builders work until the building is done (or a new order comes);
     // whoever builds a farm then farms it, like in the game.
     if (built) this.#buildThen(unit, built, e.t);
+  }
+
+  // A soldier sent to something the engine can't place yet (an enemy with no
+  // known ID): an attack on whatever is there, not a walk past it.
+  #unknownEnemy(unit, e) {
+    if (e.type !== 'ORDER' || e.target_id == null || e.target_id < 0 || unit.player <= 0 || this.#kindOf(unit) !== 'military') return false;
+    if (this.unitById.has(e.target_id) || this.buildingById.has(e.target_id)) return false;
+    const owner = this.ownerOfId.get(e.target_id);
+    return owner == null || this.#enemies(unit.player, owner);
+  }
+
+  // How far from its target a unit fights: its range with its player's upgrades.
+  #reach(unit, t) {
+    const type = unit.typeAt(t);
+    const data = this.game?.units?.[type];
+    if (!RANGED_CLASSES.has(data?.class)) return MELEE_STOP;
+    return data.range ? Math.max(MELEE_STOP, this.attributeAt(unit.player, type, 'range', t)) : RANGED_STOP;
   }
 
   // A Shift order (MOVE, ORDER or a foundation `built` for it) waits, for each
@@ -1161,7 +1210,7 @@ export class Replay {
     // Fishing, trade and transport: their orders on fish, markets or docks are not attacks.
     if (/Fishing|Trade|Transport/.test(this.objectName(unit.typeId))) return false;
     const villager = this.#isVillager(unit);
-    const reach = RANGED_CLASSES.has(this.game?.units?.[unit.typeId]?.class) ? RANGED_STOP : MELEE_STOP;
+    const reach = this.#reach(unit, t);
     let other = this.unitById.get(e.target_id);
     if (other && other !== unit && (other.removedAt > t || this.animalFood.has(other))) {
       const herdable = HERDABLE.test(this.objectName(other.typeId));
@@ -1184,9 +1233,12 @@ export class Replay {
         this.gatherers.set(unit, food);
         return true;
       }
-      this.#approach(unit, t, other.positionAt(t), reach, i);
+      const to = other.positionAt(t);
+      this.#approach(unit, t, to, reach, i);
       unit.startActivity(t, 'attack', t + ATTACK_HOLD_MS);
       (unit.targets ??= []).push({ t, target: other });
+      // Once that one is down (or the hold is over), whatever else is there.
+      if (!villager && !animal) unit.sweep = { x: to.x, y: to.y, back: null };
       return true;
     }
     const place = this.buildingById.get(e.target_id) ?? this.#bindClicked(e);
@@ -2047,8 +2099,9 @@ export class Replay {
       c = {
         heals: this.game?.units?.[typeId]?.heals ?? 0,
         ship: SHIP_CLASSES.has(cls),
-        fighter: military && cls != null && cls !== MONK_CLASS && !SHIP_CLASSES.has(cls) && !SIEGE_CLASSES.has(cls)
-          && !SIEGE_NAME.test(this.objectName(typeId)),
+        // Siege shoots on its own too, except what is only for buildings.
+        fighter: military && cls != null && cls !== MONK_CLASS && !SHIP_CLASSES.has(cls)
+          && !BUILDINGS_ONLY.test(this.objectName(typeId)),
       };
       this.combatTypes.set(typeId, c);
     }
@@ -2098,6 +2151,7 @@ export class Replay {
     g.mask.fill(0);
     const cellOf = (v) => Math.min(n - 1, Math.max(0, Math.floor(v / 8)));
     const fighters = [];
+    const everyone = [];
     const besiegers = [];
     const healers = [];
     for (const u of this.#aliveAt(now)) {
@@ -2118,6 +2172,7 @@ export class Replay {
       if (!g.cells[i].length) g.used.push(i);
       g.cells[i].push(entry);
       g.mask[cell] |= 1 << side;
+      everyone.push(entry);
       if (c.fighter && (this.resignedAt.get(u.player) ?? Infinity) > now) fighters.push(entry);
     }
     const nearest = (entry, radius) => {
@@ -2155,6 +2210,7 @@ export class Replay {
       }
       return false;
     };
+    for (const ledger of this.ledgers.values()) ledger.advance(now);
     this.#attackBuildings(besiegers, now);
     for (const b of this.#firingBuildings(now)) {
       const side = sides.get(b.player) ?? 0;
@@ -2175,6 +2231,7 @@ export class Replay {
       if (u.stanceAt(now) === 'none') continue;
       this.#fight(f, nearest, now);
     }
+    if (this.ledgers.size) this.#settleLosses(everyone, nearest, now);
     this.#heal(healers, sides, now);
   }
 
@@ -2325,6 +2382,7 @@ export class Replay {
    * the engine's guess, and positions are too.
    */
   #hit(attacker, target, now, volleys = 1) {
+    if (target.removedAt <= now) return; // already down in this step
     const a = this.#stats(attacker.player, attacker instanceof Unit ? attacker.typeAt(now) : attacker.typeId, now, !(attacker instanceof Unit));
     const building = !(target instanceof Unit);
     const t = this.#stats(target.player, building ? target.typeId : target.typeAt(now), now, building);
@@ -2342,7 +2400,9 @@ export class Replay {
     const before = target.hp;
     target.hp -= perHit * hits;
     // Alive in a later order: it gets away this time.
-    if (target.hp <= 0 && this.#seenAt(target) >= now) target.hp = Math.min(1, before);
+    // So does one more than its player lost by then, as the game counted them.
+    const ledger = building ? null : this.ledgers.get(target.player);
+    if (target.hp <= 0 && (this.#seenAt(target) >= now || (ledger && !ledger.open))) target.hp = Math.min(1, before);
     // Others may still be hitting it in the step it falls: nothing more to lose.
     Replay.#logDamage(target, now, Math.max(0, before) - Math.max(0, target.hp));
     if (target.damage) this.wounded.add(target);
@@ -2353,9 +2413,54 @@ export class Replay {
       target.razedBy = attacker.player;
       return;
     }
-    target.removedAt = now;
-    target.fell = true;
-    target.killed = true; // fell in a fight the engine worked out
+    this.#kill(target, now);
+  }
+
+  // Falls in a fight the engine worked out.
+  #kill(unit, now) {
+    const ledger = this.ledgers.get(unit.player);
+    if (ledger) {
+      // One the orders had falling later falls now instead.
+      const set = ledger.scheduled.indexOf(unit.removedAt);
+      if (set >= 0) ledger.scheduled.splice(set, 1);
+      ledger.dead++;
+    }
+    unit.removedAt = now;
+    unit.fell = true;
+    unit.killed = true;
+  }
+
+  // Losses the game counted and the simulation hasn't had: its fights start late
+  // or go better than they did. The ones to fall are never named again by any
+  // order: those being hit first (fewest hit points left), then those with an
+  // enemy near, then soldiers away from home, the longest without orders.
+  #settleLosses(entries, nearest, now) {
+    for (const [player, ledger] of this.ledgers) {
+      let due = ledger.due(now);
+      if (due <= 0) continue;
+      const list = [];
+      for (const entry of entries) {
+        const { u, at } = entry;
+        if (u.player !== player || u.removedAt < Infinity || this.#seenAt(u) >= now || this.objectCategory(u.typeId) === 'animal') continue;
+        const max = this.#stats(player, u.typeAt(now), now)?.hp;
+        const hurt = u.hp != null && max ? 1 - u.hp / max : 0;
+        let score = hurt > 0 ? 3 + hurt : 0;
+        if (!score) {
+          const enemy = nearest(entry, LOSS_REACH);
+          if (enemy) score = 2 + (1 - Math.hypot(enemy.at.x - at.x, enemy.at.y - at.y) / LOSS_REACH);
+          else if (now >= LOSS_ANYWHERE_MS && this.#kindOf(u) === 'military') score = 1 + (now - Math.max(u.spawnT, u.lastOrderT)) / this.duration / 2;
+          else continue;
+        }
+        // One no order ever names may turn out never to have been trained (#enforcePopulationLimit).
+        if (u.id == null && !this.plannedKeys.has(u.key)) score -= 1;
+        list.push({ u, score });
+      }
+      list.sort((a, b) => b.score - a.score);
+      for (const { u } of list) {
+        if (due-- <= 0) break;
+        this.#kill(u, now);
+      }
+    }
   }
 
   // Hit points short of full over time, as [t, total, t, total, ...] (for
@@ -2518,8 +2623,8 @@ export class Replay {
   #fight(entry, nearest, now) {
     const { u, at } = entry;
     const type = this.game?.units?.[u.typeAt(now)];
-    const reach = RANGED_CLASSES.has(type?.class) ? RANGED_STOP : MELEE_STOP;
-    const sight = Math.max(MIN_SIGHT, type?.los ?? 0);
+    const reach = this.#reach(u, now);
+    const sight = Math.max(MIN_SIGHT, type?.los ?? 0, reach);
     const stance = u.stanceAt(now);
     const last = u.activities[u.activities.length - 1];
     if (u.activityAt(now) === 'attack' && !last?.auto) {
@@ -2530,8 +2635,10 @@ export class Replay {
         const d = Math.hypot(to.x - at.x, to.y - at.y);
         if (d > reach + 1 && d < sight * 2) this.#approach(u, now, to, reach, 0);
         else if (d <= reach + 1) this.#hit(u, other, now);
+        return;
       }
-      return;
+      if (!(other instanceof Unit)) return; // a building: #attackBuildings
+      u.stopActivity(now); // it fell: on to the next one around
     }
     if (u.activityAt(now) && !last?.auto) return; // busy with something else
     if (at.moving && !u.sweep && !u.fight) return; // a plain move walks past enemies
@@ -2669,7 +2776,8 @@ export class Replay {
       if (e.type !== 'GAME' && e.type !== 'DE_TRANSFORM') lastOrderOf.set(e.player, e.t);
     }
     for (const u of this.units) {
-      if (u.player <= 0 || u.removedAt < Infinity) continue;
+      // With the game's own count of losses there is nothing left to guess.
+      if (u.player <= 0 || u.removedAt < Infinity || this.ledgers.has(u.player)) continue;
       const playedOn = Math.min(lastOrderOf.get(u.player) ?? 0, this.resignedAt.get(u.player) ?? Infinity);
       // Only what its player told it: fights on its own (and the walks they
       // take) say nothing about how it ended.
@@ -2878,7 +2986,7 @@ export class Replay {
         if (used + takes(born) <= room.at(t)) continue;
         // Waits for room: the next moment a unit goes or a building is done. One
         // an order names was out by that order at the latest.
-        const latest = !born.key ? -Infinity : born.id != null ? (born.boundAt ?? t) : this.duration;
+        const latest = !born.key ? -Infinity : Math.min(born.removedAt - 1, born.id != null ? (born.boundAt ?? t) : this.duration);
         const moments = [...room.changes.filter((c) => c > t && c <= latest)];
         for (const u of mine) if (u !== born && u.spawnT <= t && u.removedAt > t && u.removedAt <= latest) moments.push(u.removedAt);
         moments.sort((x, y) => x - y);
@@ -2906,6 +3014,7 @@ export class Replay {
           }
           continue;
         }
+        if (born.killed && this.ledgers.has(p.number)) continue; // one of the losses the game counted
         born.removedAt = born.spawnT; // never comes out
         born.stalled = true;
       }
@@ -2921,10 +3030,63 @@ export class Replay {
     const result = stockTimeline(this);
     this.stock = result?.players ?? null;
     for (const u of result?.refused ?? []) {
-      if (u.id != null || u.stalled) continue;
+      if (u.id != null || u.stalled || (u.killed && this.ledgers.has(u.player))) continue;
       u.removedAt = u.spawnT;
       u.stalled = true;
       u.unaffordable = true;
+    }
+  }
+
+  // The game never counts fewer objects than a player has (object_totals): when
+  // the engine has clearly more, the rest are buildings it didn't see fall (a
+  // base overrun). Those never named again go, the nearest to an enemy soldier
+  // first. Which ones is estimated; how many, to within the slack, is not.
+  #razeMissing() {
+    if (!this.ledgers.size) return;
+    const animal = (u) => this.objectCategory(u.typeId) === 'animal';
+    const soldiers = this.units.filter((u) => u.player > 0 && !animal(u) && this.#kindOf(u) === 'military');
+    const center = (b, t) => b.typeId === TOWN_CENTER || (b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= t);
+    for (const { number: player } of this.players) {
+      const units = this.units.filter((u) => u.player === player && !animal(u));
+      const buildings = this.buildings.filter((b) => b.player === player);
+      let last = 0;
+      for (const { t, players } of this.data.object_totals) {
+        const count = players[player]?.count;
+        if (count == null) continue;
+        const from = last;
+        last = t;
+        const standing = buildings.filter((b) => b.t <= t && b.removedAt > t);
+        let over = -count - Math.max(COUNT_SLACK, count * COUNT_SLACK_SHARE);
+        for (const u of units) if (u.spawnT <= t && u.removedAt > t) over++;
+        for (const b of standing) over += center(b, t) ? 1 + TOWN_CENTER_PARTS : 1;
+        if (over <= 0) continue;
+        const enemies = soldiers.filter((u) => u.spawnT <= t && u.removedAt > t && this.#enemies(player, u.player))
+          .map((u) => ({ player: u.player, ...u.positionAt(t) }));
+        if (!enemies.length) continue;
+        const list = standing.filter((b) => b.t <= from && this.#seenAt(b) < t).map((b) => {
+          let d = Infinity;
+          let by = null;
+          for (const e of enemies) {
+            const far = Math.hypot(e.x - b.x, e.y - b.y);
+            if (far < d) {
+              d = far;
+              by = e.player;
+            }
+          }
+          return { b, d, by };
+        }).sort((x, y) => x.d - y.d);
+        const gone = [];
+        for (const x of list) {
+          if (over <= 0) break;
+          over -= center(x.b, t) ? 1 + TOWN_CENTER_PARTS : 1;
+          gone.push(x);
+        }
+        gone.forEach(({ b, by }, i) => {
+          b.removedAt = Math.round(Math.max(from, this.#seenAt(b)) + (t - Math.max(from, this.#seenAt(b))) * ((i + 1) / (gone.length + 1)));
+          b.razed = true;
+          b.razedBy = by;
+        });
+      }
     }
   }
 
