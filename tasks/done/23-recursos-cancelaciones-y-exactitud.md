@@ -1,6 +1,6 @@
 # 23: Recursos por tipo, cancelaciones y qué se puede hacer exacto
 
-> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 Pedidos de Lucas del 20/11/2026 con la partida `/m/522363603?p=5675276` (4v4 Black Forest, 68 min, Fibonaku): el panel de recursos separado por comida, madera, oro y piedra, y "¿se puede hacer todo exacto, como el juego?".
 

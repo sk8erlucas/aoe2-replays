@@ -46,10 +46,12 @@ function cookieOptions() {
   };
 }
 
-/** Starts a session and puts its cookie on `response`. */
+/** Starts a session and puts its cookie on `response`. The one this browser had, if any, ends. */
 export async function startSession<T extends NextResponse>(userId: string, response: T): Promise<T> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_MS);
+  const previous = (await cookies()).get(COOKIE)?.value;
+  if (previous && isSessionToken(previous)) await db().session.deleteMany({ where: { tokenHash: sha256(previous) } });
   await db().session.create({ data: { tokenHash: sha256(token), userId, expiresAt } });
   response.cookies.set(COOKIE, token, { ...cookieOptions(), expires: expiresAt });
   return response;

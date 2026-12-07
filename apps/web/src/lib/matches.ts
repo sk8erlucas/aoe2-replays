@@ -1,7 +1,10 @@
 // Online matches: download the replay from Microsoft, parse it and store it
 // once per match id. Matches are public, so there is no access token.
+import { gunzipSync } from "node:zlib";
+import type { ReplayData } from "@aoe2-replays/shared";
 import { getMatch } from "@/lib/aoe2companion";
 import { db } from "@/lib/db";
+import { minimapPng } from "@/lib/minimap";
 import { MAX_UPLOAD_BYTES, parseReplay } from "@/lib/parser";
 import { storedGame } from "@/lib/replays";
 import { extractReplay, replayUrl } from "@/lib/replayZip";
@@ -51,6 +54,19 @@ export async function matchData(id: string, { refresh = true } = {}): Promise<{ 
   if (row.parserRevision >= MATCH_PARSER_REVISION) return { data: row.data, current: true };
   const fresh = refresh ? await refreshMatch(id, row.sourceProfileId) : null;
   return fresh ? { data: fresh, current: true } : { data: row.data, current: false };
+}
+
+/** The stored match's minimap as a data URL, for link previews. Null if it can't be drawn. Doesn't count as a view. */
+export async function matchMinimap(id: string): Promise<string | null> {
+  try {
+    const row = await db().match.findUnique({ where: { id }, select: { data: true } });
+    if (!row) return null;
+    const png = minimapPng(JSON.parse(gunzipSync(row.data).toString("utf8")) as ReplayData);
+    return png && `data:image/png;base64,${png.toString("base64")}`;
+  } catch (err) {
+    console.error("could not draw the minimap of match", id, err);
+    return null;
+  }
 }
 
 const refreshing = new Map<string, Promise<Uint8Array | null>>();

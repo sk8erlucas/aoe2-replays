@@ -171,6 +171,19 @@ test("uploads are limited per address", async () => {
   expect(await browser().upload(), 201);
 });
 
+test("IPv6 visitors are limited by /64: more addresses of the same network don't help", async () => {
+  const from = (ip) => browser().upload({ headers: { "x-real-ip": ip } });
+  for (let i = 0; i < LIMITS.uploads; i++) expect(await from(`2001:db8:1:2::${i + 1}`), 201);
+  expect(await from("2001:db8:1:2:aaaa::1"), 429, "rate_limited");
+  expect(await from("2001:db8:1:3::1"), 201);
+});
+
+test("uploads that fail also have a limit", async () => {
+  const b = browser();
+  for (let i = 0; i < LIMITS.uploads * 3; i++) expect(await b.upload({ content: "BROKEN" }), 422, "corrupt_replay");
+  expect(await b.upload({ content: "BROKEN" }), 429, "rate_limited");
+});
+
 test("visitors behind Cloudflare don't share a limit, and nobody else can pretend to be one", async () => {
   const from = (proxy, visitor) => browser().upload({ headers: { "x-real-ip": proxy, "cf-connecting-ip": visitor } });
   for (let i = 0; i <= LIMITS.uploads; i++) expect(await from("172.68.10.20", `203.0.113.${i + 1}`), 201);
@@ -227,6 +240,15 @@ test("login: same answer for a wrong password and an unknown email, and limited 
     expect(await browser().call("POST", "/api/auth/login", { json: { email, password: "wrong password" } }), 401);
   }
   expect(await browser().call("POST", "/api/auth/login", { json: { email, password: PASSWORD } }), 429, "rate_limited");
+});
+
+test("logging in again ends the session this browser had", async () => {
+  const b = await account();
+  const old = b.cookie;
+  expect(await b.call("POST", "/api/auth/login", { json: { email: b.email, password: PASSWORD } }), 200);
+  expect(await b.call("GET", "/api/account"), 200);
+  b.cookie = old;
+  expect(await b.call("GET", "/api/account"), 401);
 });
 
 test("an expired session is logged out", async () => {
@@ -466,6 +488,8 @@ test("linking a player: checked with the source, private to the account, and und
   expect(await link(browser(), me), 401);
   expect(await link(ana, "nope"), 400, "bad_request");
   expect(await link(ana, "699999998"), 502, "source_unavailable");
+  site.upstream.profiles.set(HIDDEN, "Hidden player");
+  expect(await link(ana, HIDDEN), 404, "not_found");
   expect(await link(ana, me), 200);
   // Not verified, so two accounts can say they are the same player.
   expect(await link(bruno, me), 200);
@@ -514,6 +538,15 @@ test("the bell: finished matches of the linked and followed players, once, until
   assert.deepEqual((await bell(b)).items.map((n) => n.matchId), [lost, together]);
   expect(await b.call("PATCH", "/api/account", { json: { profileId: null } }), 200);
   assert.deepEqual(await bell(b), { unread: 0, items: [], watching: false });
+});
+
+test("a player hidden after being followed or linked brings no more notifications", async () => {
+  const b = await account();
+  played([HIDDEN, player("Opponent")]);
+  const id = "(SELECT id FROM users WHERE email = $1)";
+  await site.sql.query(`INSERT INTO followed_players (user_id, profile_id, name) VALUES (${id}, $2, 'Hidden')`, [b.email, HIDDEN]);
+  await site.sql.query(`UPDATE users SET aoe_profile_id = $2, aoe_linked_at = now() WHERE id = ${id}`, [b.email, HIDDEN]);
+  assert.deepEqual((await bell(b)).items, []);
 });
 
 test("the bell still answers with the source down", async () => {
@@ -589,4 +622,29 @@ test("guides answer in the visitor's language", async () => {
     assert.ok(res.bytes.toString().includes(text), lang);
   }
   expect(await b.call("GET", "/guides/nothing"), 404);
+});
+
+test("matches by map and by civilization: lists, pages without player names, and 404 for the rest", async () => {
+  const b = browser();
+  const get = async (path) => expect(await b.call("GET", path, { headers: { "accept-language": "en" } }), 200).bytes.toString();
+  assert.ok((await get("/maps")).includes('href="/maps/black-forest"'));
+  assert.ok((await get("/civs")).includes('href="/civs/franks"'));
+  for (const path of ["/maps/black-forest", "/civs/franks"]) {
+    const html = await get(path);
+    assert.ok(html.includes(`/m/${MATCH}-black-forest-1v1`), path);
+    assert.ok(!html.includes("Player 1"), path);
+  }
+  for (const path of ["/maps/nothing", "/civs/nothing", "/maps/__proto__"]) expect(await b.call("GET", path), 404);
+  assert.ok((await get("/sitemap.xml")).includes("/maps</loc>"));
+});
+
+test("link previews are images, for a stored match and for an unknown one", async () => {
+  for (const id of [MATCH, "1"]) {
+    const html = expect(await browser().call("GET", `/m/${id === MATCH ? `${id}-black-forest-1v1` : id}`), 200).bytes.toString();
+    const image = /<meta property="og:image" content="([^"]+)"/.exec(html)?.[1];
+    const url = new URL(image.replaceAll("&amp;", "&"));
+    const res = expect(await browser().call("GET", url.pathname + url.search), 200);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    assert.equal(res.bytes.readUInt32BE(16), 1200);
+  }
 });

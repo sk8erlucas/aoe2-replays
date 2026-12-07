@@ -9,7 +9,19 @@ export function matchIdOf(param: string): string | null {
   return /^(\d{1,12})(?:-.*)?$/.exec(param)?.[1] ?? null;
 }
 
-function teamSizes(players: unknown): string | null {
+/** A name as part of an address: "Black Forest" -> "black-forest". Empty without latin letters or digits. */
+export function nameSlug(name: string | null | undefined): string {
+  return (name ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f'’]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, MAX_MAP)
+    .replace(/^-+|-+$/g, "");
+}
+
+/** "4v4", "ffa", or null if there is only one team. */
+export function teamSizes(players: unknown): string | null {
   const sizes = new Map<unknown, number>();
   for (const p of Array.isArray(players) ? players : []) {
     const team = (p as { team_id?: unknown } | null)?.team_id ?? 0;
@@ -22,14 +34,7 @@ function teamSizes(players: unknown): string | null {
 
 /** The match's canonical path. Map names without latin letters are left out. */
 export function matchPath(id: string, mapName: string | null | undefined, players: unknown): string {
-  const map = (mapName ?? "")
-    .normalize("NFKD")
-    .replace(/[̀-ͯ'’]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, MAX_MAP)
-    .replace(/^-+|-+$/g, "");
-  return `/m/${[id, map, teamSizes(players)].filter(Boolean).join("-")}`;
+  return `/m/${[id, nameSlug(mapName), teamSizes(players)].filter(Boolean).join("-")}`;
 }
 
 /** `path` with a page's search params (?p=, ?t=), for redirects. */

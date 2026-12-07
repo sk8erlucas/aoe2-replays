@@ -1,6 +1,6 @@
 # Fase 5: Exportar a video
 
-> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 Botón "🎬 Video" en la barra del visor (`VideoExport.tsx`), con el grabador en `packages/viewer/src/video.js` (entrada aparte, `@aoe2-replays/viewer/video`, que la web carga recién al abrir el diálogo).
 

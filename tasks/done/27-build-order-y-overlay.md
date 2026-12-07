@@ -1,6 +1,6 @@
 # 27 · Build order paso a paso y exportación a AoE2 Overlay
 
-> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 Objetivo: una pestaña **Build order** en el panel derecho del visor que muestre la apertura de un jugador como guía (qué hacían sus aldeanos cada X segundos y qué ordenó), sincronizada con la reproducción, y un botón para llevarla a [AoE2 Overlay](https://github.com/sk8erlucas/aoe2-overlay) (repo hermano, `age_overlay` en local) y practicarla encima del juego.
 

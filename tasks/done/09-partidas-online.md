@@ -1,6 +1,6 @@
 # Fase 9: Partidas online (sin subir archivos)
 
-> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 Objetivo: buscar un jugador por nombre, ver sus partidas recientes y reproducir cualquiera **sin que nadie tenga que subir el archivo**. Las partidas online de AoE2: DE son públicas y sus replays se pueden descargar.
 

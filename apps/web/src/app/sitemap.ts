@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 import { GUIDES } from "@/i18n/messages";
+import { matchCatalog } from "@/lib/catalog";
 import { db } from "@/lib/db";
+import { MIN_INDEXED } from "@/lib/matchCatalog";
 import { matchPath } from "@/lib/matchSlug";
 import { SITE_URL } from "@/lib/site";
 import { sitemapPlayers } from "@/lib/sitemapPlayers";
@@ -20,11 +22,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       select: { id: true, importedAt: true, mapName: true, sourceProfileId: true, players: true },
     })
     .catch(() => []);
+  const { maps, civs } = await matchCatalog().catch(() => ({ maps: [], civs: [] }));
+  const groups = [...maps.map((g) => ({ ...g, path: "maps" })), ...civs.map((g) => ({ ...g, path: "civs" }))];
   return [
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
     { url: `${SITE_URL}/tools`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/guides`, changeFrequency: "monthly", priority: 0.6 },
     ...GUIDES.map((slug) => ({ url: `${SITE_URL}/guides/${slug}`, changeFrequency: "monthly" as const, priority: 0.6 })),
+    { url: `${SITE_URL}/maps`, changeFrequency: "daily", priority: 0.6 },
+    { url: `${SITE_URL}/civs`, changeFrequency: "daily", priority: 0.6 },
+    ...groups
+      .filter((g) => g.games >= MIN_INDEXED)
+      .map((g) => ({ url: `${SITE_URL}/${g.path}/${g.slug}`, changeFrequency: "daily" as const, priority: 0.5 })),
     { url: `${SITE_URL}/privacy`, changeFrequency: "yearly", priority: 0.2 },
     ...matches.map((m) => ({ url: `${SITE_URL}${matchPath(m.id, m.mapName, m.players)}`, lastModified: m.importedAt, priority: 0.5 })),
     ...sitemapPlayers(matches)

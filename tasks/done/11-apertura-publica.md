@@ -1,6 +1,6 @@
 # Fase 11: Abrir el repo al público
 
-> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 06/12/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 **Prioridad alta: hacerlo antes de seguir sumando funciones grandes.** Cuanto antes quede el repo seguro y ordenado, menos trabajo hay cuando lleguen colaboradores: cada aporte entra sobre una base revisada, con CI que bloquea errores y reglas claras.
 

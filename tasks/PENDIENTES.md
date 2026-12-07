@@ -1,6 +1,6 @@
 # Pendientes
 
-Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Las pruebas a mano (navegador, celular, Safari, Docker) están en [`PRUEBAS.md`](./PRUEBAS.md) y lo ya hecho, en [`done/HISTORIAL.md`](./done/HISTORIAL.md). No hay planes abiertos: los números enlazan al plan de [`done/`](./done/) con el detalle.
+Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). No hay planes abiertos: los números enlazan al plan de [`done/`](./done/) con el detalle.
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -41,8 +41,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Visores y análisis
 - [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte) ([18](./done/18-visores-de-partida.md)).
 - [ ] Más estadísticas por jugador: build orders y APM promedio (piden bajar y procesar sus replays) ([09](./done/09-partidas-online.md)).
-- [ ] Partidas destacadas de ELO alto en la portada, y páginas por mapa y por civilización con estadísticas de las partidas guardadas ([10](./done/10-seo-y-redes.md)).
-- [ ] Imágenes de vista previa: minimapa en la de la partida y civilizaciones más jugadas en la del jugador ([10](./done/10-seo-y-redes.md)).
+- [ ] Partidas destacadas de ELO alto en la portada ([10](./done/10-seo-y-redes.md)).
 - [ ] Exportar un fragmento como GIF para redes (el video ya está) ([10](./done/10-seo-y-redes.md)).
 - [ ] Build order: íconos del juego en las insignias de recursos, y abrir la estrategia directo en la app de escritorio (`ageoverlay://`; necesita que el overlay guarde estrategias locales) ([27](./done/27-build-order-y-overlay.md)).
 
@@ -56,7 +55,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Web e infraestructura
 - [ ] Con la clave de Resend: recuperar la contraseña (enlace de un solo uso, misma respuesta exista o no el email), verificar el email al registrarse y actualizar `/privacy`, LEGAL, DEPLOY y las variables ([13](./done/13-cuentas.md)).
 - [ ] Con las claves de Turnstile: CAPTCHA en la subida anónima y en "Ver partida", con su permiso en la CSP ([11](./done/11-apertura-publica.md)).
-- [ ] Repetir la revisión de seguridad de la fase 11 sobre las cuentas (sesiones, permisos, límites, favoritos y avisos), y cada vez que entre una función que recibe datos de afuera ([11](./done/11-apertura-publica.md), [13](./done/13-cuentas.md)).
+- [ ] Repetir la revisión de seguridad de la fase 11 cada vez que entre una función que recibe datos de afuera ([11](./done/11-apertura-publica.md), [13](./done/13-cuentas.md)).
 - [ ] Core Web Vitals: medir con Lighthouse en el CI ([10](./done/10-seo-y-redes.md)).
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).

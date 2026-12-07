@@ -1,6 +1,6 @@
 # 24: Niebla de guerra, viajes a depositar, objetos nuevos y video
 
-> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 Pedidos de Lucas del 21/11/2026 con la partida `/m/522595678?p=397671` (4v4 Black Forest, 78 min): revisarla, avanzar lo que falta de la experiencia de juego ([08](./08-experiencia-de-juego.md)) y terminar el video ([05](./05-video.md)), cuya cámara se veía muy de cerca.
 

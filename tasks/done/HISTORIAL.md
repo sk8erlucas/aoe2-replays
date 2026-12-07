@@ -2,6 +2,13 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 06/12/2026 (tercera tanda)
+- **Páginas por mapa y por civilización** ([10](./10-seo-y-redes.md)): `/maps`, `/maps/<mapa>`, `/civs` y `/civs/<civ>`, con cantidad, duración mediana, lo más jugado y las últimas partidas guardadas, sin nombres de jugadores. Salen de las últimas 5000 partidas, con 10 minutos de caché. Con menos de 3 partidas no van al sitemap y llevan `noindex`.
+- **Imágenes de vista previa** ([10](./10-seo-y-redes.md)): la partida muestra su minimapa (terreno y comienzos, `src/lib/minimap.ts`) y el jugador, sus civilizaciones más jugadas.
+- **Seguridad de cuentas y límites** ([11](./11-apertura-publica.md), [13](./13-cuentas.md)): los límites cuentan IPv6 por /64; los intentos de subida que fallan también cuentan (3 por cada subida permitida); muchas direcciones juntas ya no reinician los límites de todos; volver a entrar cierra la sesión anterior del navegador; un perfil oculto no se puede vincular ni trae avisos; dos cuentas no pueden quedarse con el mismo replay a la vez.
+- **CLI del parser**: avisa `error [memory_limit]` cuando no alcanza la memoria.
+- **`PRUEBAS.md` eliminado**: ya no se lleva la lista de pruebas a mano.
+
 ## Hecho el 06/12/2026 (segunda tanda)
 - **Curación en el visor**: las barras de vida ahora también suben. Con los números del juego (`game-data.json`): adentro de un edificio (centro urbano y torres 0,1/s, castillo 0,2/s, monasterio 1,5/s; Medicina herbal ×6), al lado de un monje quieto (2,5/s), regeneración propia (Berserker, bonus de civilización) y aldeanos que reparan edificios (12,5/s), asedio y barcos (la cuarta parte). Estimado: cuánto suma cada aldeano de más (la mitad) y a qué distancia cura solo un monje (4 casillas). No se modela lo que cuesta reparar ni que el monje camine hasta el herido. Medido en 6 partidas: 192 unidades y edificios recuperan vida, y el motor tarda lo mismo.
 - **Centros urbanos con vida y ataque**: el terminado (109) no estaba en `game-data.json`, así que los del comienzo no perdían vida ni hacían daño con sus flechas. Cambia poco quién muere; las muertes que el motor estima y una orden posterior desmiente no bajaron (de 1435 a unas 1470 en las 6 partidas).
@@ -47,7 +54,7 @@ Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está e
 - **Lo que más juega cada jugador** en su perfil: civilizaciones y mapas con partidas y % de victorias, sobre las partidas cargadas.
 
 ## Hecho el 25/11/2026
-- **Limpieza de `tasks/`**: 14 planes con poco pendiente pasaron a `done/`; lo abierto quedó en esta lista y las pruebas en [`PRUEBAS.md`](../PRUEBAS.md).
+- **Limpieza de `tasks/`**: 14 planes con poco pendiente pasaron a `done/`; lo abierto quedó en esta lista y las pruebas en `PRUEBAS.md` (eliminado el 06/12/2026).
 - **Mejoras del juego en la niebla y los viajes**: `game-data.json` trae ahora los efectos de visión, velocidad y carga, la clase de los edificios y lo que carga cada aldeano (los cazadores, 35). `Replay.attributeAt` los aplica: con Guardia y Patrulla del pueblo las torres y edificios ven más lejos, las edades suben la visión de exploradores y puestos, y con Carretilla y Carro de mano los aldeanos cargan más y caminan más rápido al depositar.
 - **Descripción de las partidas** para buscadores y redes: mapa, modo, tamaño, duración, jugadores con ELO y ganadores ([10](./10-seo-y-redes.md)).
 - **Velocidad con mejoras**: las unidades caminan con su velocidad del momento, con las mejoras de su jugador y los bonus de su civilización (Carretilla, Carro de mano, Crianza, Escuderos...) y la de su tipo mejorado.

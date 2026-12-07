@@ -163,3 +163,11 @@ test("profiles hidden at their player's request", async () => {
   assert.equal(isHiddenProfile(null, env), false);
   assert.equal(isHiddenProfile("123", {}), false);
 });
+
+test("a flood of addresses doesn't reset the limits already reached", () => {
+  const now = 5_000_000;
+  for (let i = 0; i < 5; i++) allow("flooded", 5, 60_000, now);
+  for (let i = 0; i < 50_000; i++) allow(`flood:${i}`, 5, 60_000, now);
+  assert.equal(allow("flooded", 5, 60_000, now), false);
+  assert.equal(allow("flooded", 5, 60_000, now + 60_000), true);
+});

@@ -245,6 +245,26 @@ const es = {
     failed: "No se pudo cargar la partida. Probá de nuevo.",
     notStored: "Esta partida no está cargada todavía. Abrila en AoE2 Replays para verla.",
   },
+  catalog: {
+    mapsTitle: "Partidas por mapa",
+    mapsLead: "Los mapas de las partidas online que se vieron en este sitio, con las civilizaciones que se jugaron en cada uno.",
+    civsTitle: "Partidas por civilización",
+    civsLead: "Las civilizaciones de las partidas online que se vieron en este sitio, con los mapas donde se jugaron.",
+    mapTitle: (map: string) => `Partidas de AoE2 en ${map}`,
+    mapText: (map: string, games: number, minutes: number): string =>
+      `${es.catalog.games(games)} en ${map} para ver en el navegador. ${games === 1 ? "Dura" : "Duración mediana:"} ${minutes} min.`,
+    civTitle: (civ: string) => `Partidas de AoE2 con ${civ}`,
+    civText: (civ: string, games: number, minutes: number): string =>
+      `${es.catalog.games(games)} con ${civ} para ver en el navegador. ${games === 1 ? "Dura" : "Duración mediana:"} ${minutes} min.`,
+    games: (n: number): string => (n === 1 ? "1 partida" : `${n} partidas`),
+    median: "Duración mediana",
+    latest: "Últimas partidas",
+    civsPlayed: "Civilizaciones más jugadas",
+    mapsPlayed: "Mapas más jugados",
+    sample: "Son solo las partidas que alguien abrió acá: no representan a todas las que se juegan.",
+    empty: "Todavía no hay partidas guardadas. Buscá un jugador y abrí una.",
+    unavailable: "No pudimos leer las partidas. Probá de nuevo en un rato.",
+  },
   guides: {
     title: "Guías",
     lead: "Cómo encontrar tus replays de Age of Empires II: DE y sacarles provecho.",
@@ -1023,6 +1043,26 @@ const en: Messages = {
     open: "Open in AoE2 Replays",
     failed: "Couldn't load the match. Try again.",
     notStored: "This match isn't loaded yet. Open it in AoE2 Replays to watch it.",
+  },
+  catalog: {
+    mapsTitle: "Matches by map",
+    mapsLead: "The maps of the online matches watched on this site, with the civilizations played on each.",
+    civsTitle: "Matches by civilization",
+    civsLead: "The civilizations of the online matches watched on this site, with the maps they were played on.",
+    mapTitle: (map: string) => `AoE2 matches on ${map}`,
+    mapText: (map: string, games: number, minutes: number): string =>
+      `${en.catalog.games(games)} on ${map} to watch in your browser. ${games === 1 ? "Length" : "Median length"}: ${minutes} min.`,
+    civTitle: (civ: string) => `AoE2 matches with ${civ}`,
+    civText: (civ: string, games: number, minutes: number): string =>
+      `${en.catalog.games(games)} with ${civ} to watch in your browser. ${games === 1 ? "Length" : "Median length"}: ${minutes} min.`,
+    games: (n: number) => (n === 1 ? "1 match" : `${n} matches`),
+    median: "Median length",
+    latest: "Latest matches",
+    civsPlayed: "Most played civilizations",
+    mapsPlayed: "Most played maps",
+    sample: "These are only the matches someone opened here: they don't represent every match played.",
+    empty: "No matches stored yet. Search for a player and open one.",
+    unavailable: "We couldn't read the matches. Try again in a while.",
   },
   guides: {
     title: "Guides",

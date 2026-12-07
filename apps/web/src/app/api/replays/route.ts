@@ -7,6 +7,7 @@ import { MAX_UPLOAD_BYTES, parseReplay } from "@/lib/parser";
 import {
   accountFull,
   accountReplayCount,
+  allowUploadTry,
   createReplay,
   hashIp,
   uploadLimitReached,
@@ -53,6 +54,7 @@ async function upload(request: Request) {
     }
   }
 
+  if (!allowUploadTry(ipHash)) return apiError(429, "rate_limited", "Too many uploads in the last hour. Try again later.");
   const parsed = await parseReplay(file);
   if (!parsed.ok) return apiError(parsed.status, parsed.code, parsed.message);
 

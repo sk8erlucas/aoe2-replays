@@ -10,7 +10,7 @@ import {
   type Watched,
 } from "@/lib/notificationRules";
 import { allow } from "@/lib/ratelimit";
-import { LIMITS } from "@/lib/validate";
+import { LIMITS, isHiddenProfile } from "@/lib/validate";
 
 const CHECK_EVERY_MS = 2 * 60_000;
 const MAX_PER_USER = 100;
@@ -19,10 +19,12 @@ export const SHOWN = 30;
 /** Adds the matches finished since the last check. Failures of the source are the caller's to ignore. */
 export async function syncNotifications(user: AccountUser): Promise<void> {
   const now = Date.now();
-  const follows = (
-    await db().followedPlayer.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } })
-  ).slice(0, LIMITS.maxFollows);
-  if (!user.aoeProfileId && follows.length === 0) return;
+  // Players hidden after being followed or linked bring nothing new either.
+  const follows = (await db().followedPlayer.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }))
+    .filter((f) => !isHiddenProfile(f.profileId))
+    .slice(0, LIMITS.maxFollows);
+  const linked = isHiddenProfile(user.aoeProfileId) ? null : user.aoeProfileId;
+  if (!linked && follows.length === 0) return;
   if (user.notificationsCheckedAt && now - user.notificationsCheckedAt.getTime() < CHECK_EVERY_MS) return;
   if (!allow("notify:all", LIMITS.notificationChecksPerMinute, 60_000)) return;
 
@@ -35,7 +37,7 @@ export async function syncNotifications(user: AccountUser): Promise<void> {
 
   // Separate requests: a page of matches shared with busy friends could push the user's own out.
   const [mine, theirs] = await Promise.all([
-    user.aoeProfileId ? getMatches(Number(user.aoeProfileId)) : [],
+    linked ? getMatches(Number(linked)) : [],
     follows.length > 0 ? getMatchesOf(follows.map((f) => Number(f.profileId))) : [],
   ]);
 
@@ -44,9 +46,9 @@ export async function syncNotifications(user: AccountUser): Promise<void> {
     since: f.createdAt.getTime() - NOTIFICATION_BACKFILL_MS,
     mine: false,
   }));
-  if (user.aoeProfileId) {
+  if (linked) {
     watched.push({
-      profileId: user.aoeProfileId,
+      profileId: linked,
       since: (user.aoeLinkedAt?.getTime() ?? now) - NOTIFICATION_BACKFILL_MS,
       mine: true,
     });

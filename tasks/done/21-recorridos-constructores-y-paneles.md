@@ -1,6 +1,6 @@
 # 21: Recorridos, constructores, guarnición y paneles
 
-> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a [`PRUEBAS.md`](../PRUEBAS.md).
+> Movido a `done/` el 25/11/2026: lo que quedaba abierto pasó a [`PENDIENTES.md`](../PENDIENTES.md) y lo que hay que probar a mano, a `PRUEBAS.md` (eliminado el 06/12/2026).
 
 Pedidos de Lucas del 18/11/2026 después de ver `/m/521966600` (3v3 Highland): "al mandar un aldeano a construir, luego construye algo cercano" y "las unidades caminan por el agua". Más lo que salió al revisarlo y dos visores del plan [18](./18-visores-de-partida.md).
 

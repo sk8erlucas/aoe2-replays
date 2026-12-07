@@ -1294,3 +1294,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 .guide-list h2 { margin: 0 0 4px; }
 .prose-page .guide-lead { margin: 8px 0 0; }
 .prose-page .guide-back { margin-top: 32px; }
+
+/* Matches by map and by civilization */
+.catalog-table { margin-top: 16px; }
+.prose-page .catalog-matches { margin-top: 8px; }
+.catalog-matches li { padding: 10px 0; }
+.prose-page .catalog-matches p { font-size: 14px; }
+.prose-page .catalog-note { margin-top: 24px; font-size: 14px; }
