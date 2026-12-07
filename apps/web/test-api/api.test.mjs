@@ -459,13 +459,16 @@ test("only the embedded viewer can be framed, and it comes without the site's he
 test("the embedded viewer gets the stored match; only the match page tries to download it again", async () => {
   const b = browser();
   const tried = () => site.upstream.requests.some((r) => r.includes(`gameId=${OLD_PARSER_MATCH}`));
-  site.upstream.replays.set(`${OLD_PARSER_MATCH}:1001`, "replay");
+  site.upstream.replays.set(`${OLD_PARSER_MATCH}:1001`, "DOWN");
   const data = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data?stored=1`), 200);
   assert.deepEqual(JSON.parse(gunzipSync(data.bytes).toString()), parsedReplay());
   assert.equal(data.headers.get("cache-control"), "no-store");
   assert.equal(tried(), false);
-  const fresh = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
+  const stale = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
   assert.equal(tried(), true);
+  assert.equal(stale.headers.get("cache-control"), "no-store", "the parser was down: tried again next time");
+  site.upstream.replays.set(`${OLD_PARSER_MATCH}:1001`, "replay");
+  const fresh = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
   assert.match(fresh.headers.get("cache-control"), /max-age/);
   const asked = site.upstream.requests.length;
   expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);

@@ -21,6 +21,7 @@ test('losses come out of the bodies, as they fade', () => {
   ]);
   assert.deepEqual(lossIntervals(counts([]), 1).filter((x) => x.n), []);
   assert.deepEqual(lossIntervals(undefined, 1), []);
+  assert.deepEqual(lossIntervals(counts([], { base: 4000 }), 1).filter((x) => x.n), [], 'a lot held is not a loss');
 });
 
 test('the ledger says how many deaths are due and whether one more fits', () => {
@@ -35,6 +36,17 @@ test('the ledger says how many deaths are due and whether one more fits', () => 
   assert.equal(ledger.due(12_000), 0);
   ledger.advance(20_000);
   assert.equal(ledger.open, true, 'nothing to go by after the last count');
+});
+
+test('deaths the orders set later in the interval are not made up for before', () => {
+  const ledger = new LossLedger([{ from: 0, to: 10_000, n: 2 }]);
+  ledger.scheduled.push(7_000, 8_000);
+  ledger.advance(5_000);
+  assert.equal(ledger.due(5_000), 0);
+  const more = new LossLedger([{ from: 0, to: 10_000, n: 4 }]);
+  more.scheduled.push(8_000);
+  more.advance(5_000);
+  assert.equal(more.due(5_000), 2);
 });
 
 test('a death the orders show goes where its player had losses, inside its window', () => {

@@ -35,12 +35,18 @@ async function freePort() {
   return port;
 }
 
-/** Any upload parses to the same match, unless the file says BROKEN. */
+/** Any upload parses to the same match, unless the file says BROKEN, or DOWN (the parser is restarting). */
 function fakeParser() {
   return createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const broken = Buffer.concat(chunks).includes("BROKEN");
+    const file = Buffer.concat(chunks);
+    const broken = file.includes("BROKEN");
+    if (file.includes("DOWN")) {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "parser_unavailable", message: "Try again." } }));
+      return;
+    }
     res.writeHead(broken ? 422 : 200, { "content-type": "application/json" });
     res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : parsedReplay()));
   });

@@ -694,13 +694,21 @@ export class Replay {
     unit.removedAt = Math.max(f.t, unit.spawnT);
     unit.fell = true;
     unit.fellExact = f; // its death is known to within this window
-    this.ledgers.get(unit.player)?.scheduled.push(unit.removedAt);
+    this.#ledgerOf(unit)?.scheduled.push(unit.removedAt);
   }
 
-  // The last time the orders show this unit alive (-Infinity if never named).
+  // The count of losses this unit's death is part of, if the replay has them.
+  // Ships sink without leaving a body, so the game's count doesn't have them.
+  #ledgerOf(unit) {
+    return this.#combatType(unit.typeId).ship ? null : this.ledgers.get(unit.player);
+  }
+
+  // The last time the orders show this unit or building standing (-Infinity if
+  // never named). A finished town center goes by a second ID (doneId).
   #seenAt(unit) {
     const id = unit.id ?? this.plannedKeys?.get(unit.key); // not named yet, but it will be
-    return id == null ? -Infinity : this.evidence?.seen.get(id) ?? -Infinity;
+    const seen = (x) => (x == null ? -Infinity : this.evidence?.seen.get(x) ?? -Infinity);
+    return Math.max(seen(id), seen(unit.doneId));
   }
 
   #buildSeconds(typeId) {
@@ -977,7 +985,7 @@ export class Replay {
           gone.removedAt = e.t;
           if (gone instanceof Unit) {
             gone.deleted = true; // fades out
-            const ledger = this.ledgers.get(gone.player); // its body counts too
+            const ledger = this.#ledgerOf(gone); // its body counts too
             if (ledger) ledger.dead++;
           }
           deleted.push(gone);
@@ -2491,7 +2499,7 @@ export class Replay {
     target.hp -= perHit * hits;
     // Alive in a later order: it gets away this time.
     // So does one more than its player lost by then, as the game counted them.
-    const ledger = building ? null : this.ledgers.get(target.player);
+    const ledger = building ? null : this.#ledgerOf(target);
     if (target.hp <= 0 && (this.#seenAt(target) >= now || (ledger && !ledger.open))) target.hp = Math.min(1, before);
     // Others may still be hitting it in the step it falls: nothing more to lose.
     Replay.#logDamage(target, now, Math.max(0, before) - Math.max(0, target.hp));
@@ -2508,7 +2516,7 @@ export class Replay {
 
   // Falls in a fight the engine worked out.
   #kill(unit, now) {
-    const ledger = this.ledgers.get(unit.player);
+    const ledger = this.#ledgerOf(unit);
     if (ledger) {
       // One the orders had falling later falls now instead.
       const set = ledger.scheduled.indexOf(unit.removedAt);
@@ -2893,8 +2901,8 @@ export class Replay {
       if (e.type !== 'GAME' && e.type !== 'DE_TRANSFORM') lastOrderOf.set(e.player, e.t);
     }
     for (const u of this.units) {
-      // With the game's own count of losses there is nothing left to guess.
-      if (u.player <= 0 || u.removedAt < Infinity || this.ledgers.has(u.player)) continue;
+      // With the game's own count of losses there is nothing left to guess (ships aren't in it).
+      if (u.player <= 0 || u.removedAt < Infinity || this.#ledgerOf(u)) continue;
       const playedOn = Math.min(lastOrderOf.get(u.player) ?? 0, this.resignedAt.get(u.player) ?? Infinity);
       // Only what its player told it: fights on its own (and the walks they
       // take) say nothing about how it ended.
@@ -3131,7 +3139,7 @@ export class Replay {
           }
           continue;
         }
-        if (born.killed && this.ledgers.has(p.number)) continue; // one of the losses the game counted
+        if (born.killed && this.#ledgerOf(born)) continue; // one of the losses the game counted
         born.removedAt = born.spawnT; // never comes out
         born.stalled = true;
       }
@@ -3147,7 +3155,7 @@ export class Replay {
     const result = stockTimeline(this);
     this.stock = result?.players ?? null;
     for (const u of result?.refused ?? []) {
-      if (u.id != null || u.stalled || (u.killed && this.ledgers.has(u.player))) continue;
+      if (u.id != null || u.stalled || (u.killed && this.#ledgerOf(u))) continue;
       u.removedAt = u.spawnT;
       u.stalled = true;
       u.unaffordable = true;
@@ -3448,7 +3456,7 @@ export class Replay {
       if (shotT < o.t) continue;
       const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
       const from = u.positionAt(shotT);
-      if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > RANGED_STOP + (o.target.size ?? 0) / 2 + 1.5) continue;
+      if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > Math.max(RANGED_STOP, this.#reach(u, t)) + (o.target.size ?? 0) / 2 + 1.5) continue;
       fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, SIEGE_CLASSES.has(cls));
     }
     return shots;

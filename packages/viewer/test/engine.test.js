@@ -992,6 +992,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         41: { name: 'Huskarl', category: 'unit' }, 74: { name: 'Militia', category: 'unit' },
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
+        5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
       },
     },
     object_totals: totals,
@@ -1634,6 +1635,49 @@ test('buildings over what the game counted are gone, the nearest to the enemy fi
   // 21 houses, a villager and a town center (5) against 10, with 8 of slack.
   assert.deepEqual(gone, Array.from({ length: 9 }, (_, i) => 300 + i));
   assert.ok(gone.every((id) => r.buildingById.get(id).removedAt > 40_000 && r.buildingById.get(id).razedBy === 1));
+});
+
+test('a finished town center named later by its second ID is not taken as gone', () => {
+  const totals = [20, 300, 320].map((s) => ({ t: s * 1000, players: { 1: { held: 0, count: 50 }, 2: { held: 0, count: s < 320 ? 50 : 1 } } }));
+  const r = battle([
+    { t: 1000, type: 'BUILD', player: 2, building_id: 621, object_ids: [201], x: 60, y: 60 },
+    { t: 2000, type: 'ORDER', player: 2, object_ids: [201], target_id: 600, x: 60, y: 60 },
+    { t: 500_000, type: 'DE_QUEUE', player: 2, object_ids: [700], amount: 1, unit_id: 83 },
+  ], { objects: [
+    { id: 150, player: 1, type_id: 74, x: 55, y: 60 },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 300 + i, player: 2, type_id: 70, x: 70 + i, y: 70 })),
+  ], combat: COMBAT, totals });
+  assert.equal(r.buildingById.get(700), r.buildingById.get(600));
+  assert.equal(r.buildingById.get(600).removedAt, Infinity);
+});
+
+test('ships are not in the count of losses: one left attacking still falls', () => {
+  const totals = [];
+  for (let s = 20; s <= 900; s += 20) totals.push({ t: s * 1000, players: { 1: { held: 0, count: 50 }, 2: { held: 0, count: 50 } } });
+  const r = battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 54, y: 50 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 21, x: 50, y: 50 }, { id: 250, player: 2, type_id: 21, x: 54, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 21: { speed: 1.4, class: 22, train: [], hp: 120, range: 5 } } },
+    totals,
+  });
+  const ship = r.unitById.get(150);
+  assert.ok(ship.fell && ship.removedAt < 200_000, String(ship.removedAt));
+});
+
+test('a unit with a long range is seen shooting from there', () => {
+  const r = battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 60, y: 50 },
+    { t: 300_000, type: 'MOVE', player: 2, object_ids: [250], x: 60, y: 50 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 5, x: 50, y: 50 }, { id: 250, player: 2, type_id: 83, x: 60, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 5: { speed: 1, class: 44, los: 12, train: [], hp: 40, arm: [[4, 0]], atk: [[4, 1]], reload: 3, range: 9 } } },
+  });
+  let shots = 0;
+  for (let t = 105_000; t < 109_000; t += 50) shots += r.shotsAt(r.stateAt(t)).length;
+  assert.ok(shots > 0);
 });
 
 test('a unit an order names later is still alive then, whatever the fight says', () => {

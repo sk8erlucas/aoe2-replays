@@ -2,7 +2,7 @@
 // (object_totals, every few seconds). No DOM.
 //
 // A dead unit leaves a body that holds 300 of a "decay" resource, going down
-// 1 a second (the game's data, the same for every unit), and `held` adds up
+// 1 a second (the game's data, the same for every land unit; ships leave none), and `held` adds up
 // what a player's objects hold: each death shows as a jump of 300 that then
 // fades. The rest of it (animals, what villagers carry) changes slowly: the
 // base. See tasks/done/29-peleas-y-bajas.md for how well it agrees with the orders.
@@ -30,7 +30,7 @@ export function lossIntervals(totals, player) {
     const mid = (last + t) / 2;
     const n = Math.max(0, Math.round(extra / Math.max(1, BODY - (t - mid) / 1000)));
     if (n) bodies.push({ t: mid, n });
-    else base = Math.max(0, Math.min(BASE_MAX, base + extra / 2));
+    else base = Math.max(0, Math.min(Math.max(BASE_MAX, base), base + extra / 2));
     out.push({ from: last, to: t, n });
     last = t;
   }
@@ -60,18 +60,24 @@ export class LossLedger {
     }
   }
 
-  /** Deaths due by now that the simulation hasn't had. */
+  // Deaths left for the current interval, besides those already set in it.
+  #left(x) {
+    return this.before + x.n - this.dead - this.scheduled.filter((t) => t <= x.to).length;
+  }
+
+  /** Deaths due by now that the simulation hasn't had, nor has coming in this interval. */
   due(now) {
     const x = this.intervals[this.i];
     const part = x && now > x.from ? x.n * (now - x.from) / (x.to - x.from) : 0;
-    return Math.floor(this.before + part) - this.dead;
+    const due = Math.floor(this.before + part) - this.dead;
+    return x ? Math.min(due, this.#left(x)) : due;
   }
 
   /** Whether one more death fits by the end of the current interval. */
   get open() {
     const x = this.intervals[this.i];
     if (!x) return true; // past the last count: nothing to go by
-    return this.before + x.n - this.dead - this.scheduled.filter((t) => t <= x.to).length > 0;
+    return this.#left(x) > 0;
   }
 }
 

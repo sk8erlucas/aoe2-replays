@@ -7,6 +7,8 @@ Reporte de Lucas del 07/12/2026: en las peleas grandes muchas unidades siguen de
 
 Comprobado contra algo independiente, las muertes que muestran las órdenes (un soldado que falta cuando se vuelve a mandar a su grupo, [26](./26-vida-y-muertes.md)): en 9 partidas, 3624 de 3714 ventanas de hasta 60 s (97,6 %) tienen bajas de ese jugador. Por azar sería el 44 %.
 
+Los barcos no dejan cuerpo: no están en esa cuenta, y sus bajas se siguen estimando como antes.
+
 Es una cuenta, no una lista: dice cuántas y cuándo, no cuáles. Puede errar por una o dos cuando caen muchos edificios o se suman animales.
 
 **Por qué seguían de largo:**
