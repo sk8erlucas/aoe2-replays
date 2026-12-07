@@ -1642,7 +1642,8 @@ export class Replay {
     let best = 0.5;
     for (const b of this.buildings) {
       if (b.id != null || b.t > e.t || b.removedAt <= e.t) continue;
-      const out = Math.max(Math.abs(b.x - e.x), Math.abs(b.y - e.y)) - b.size / 2;
+      const { reachX, reachY } = this.#footprint(b);
+      const out = Math.max(Math.abs(b.x - e.x) - reachX, Math.abs(b.y - e.y) - reachY);
       if (out < best || (!hit && out === best)) {
         hit = b;
         best = out;
@@ -1769,17 +1770,22 @@ export class Replay {
     return 0;
   }
 
+  // Half the tiles a building takes each way. A straight gate is one tile
+  // thick: centred on a tile across, on an edge along.
+  #footprint({ x, y, size, typeId }) {
+    const gate = size > 1 && /Gate/.test(this.objectName(typeId));
+    return {
+      reachX: gate && x % 1 !== 0 && y % 1 === 0 ? 0.5 : size / 2,
+      reachY: gate && y % 1 !== 0 && x % 1 === 0 ? 0.5 : size / 2,
+    };
+  }
+
   #build(e, samePlace = null) {
     if (samePlace) return samePlace;
     const building = this.#addBuilding({ player: e.player, typeId: e.building_id, x: e.x, y: e.y, t: e.t });
     // A gate goes on top of the player's wall and replaces those segments (no rubble).
     if (/Gate/.test(this.objectName(e.building_id))) {
-      const reach = building.size / 2;
-      // A straight gate is one tile thick: centred on a tile across, on an edge along.
-      const acrossX = e.x % 1 !== 0 && e.y % 1 === 0;
-      const acrossY = e.y % 1 !== 0 && e.x % 1 === 0;
-      const reachX = acrossX ? 0.5 : reach;
-      const reachY = acrossY ? 0.5 : reach;
+      const { reachX, reachY } = this.#footprint(building);
       for (const w of this.buildings) {
         if (w === building || w.player !== e.player || w.removedAt <= e.t) continue;
         // A gate where one stood (the map's, or one razed before) means the old one was gone.
@@ -1801,7 +1807,12 @@ export class Replay {
   // as for any building). What is left when they get other orders stays a
   // foundation (see #settleWalls).
   #wall(e, ids) {
-    const free = wallTiles(e).filter((tile) => !this.#wallBlocked(tile, e));
+    const tiles = wallTiles(e);
+    const [x0, x1] = [Math.min(...tiles.map((p) => p.x)), Math.max(...tiles.map((p) => p.x)) + 1];
+    const [y0, y1] = [Math.min(...tiles.map((p) => p.y)), Math.max(...tiles.map((p) => p.y)) + 1];
+    const around = this.buildings.filter((b) => b.t <= e.t && b.removedAt > e.t
+      && b.x + b.size / 2 > x0 && b.x - b.size / 2 < x1 && b.y + b.size / 2 > y0 && b.y - b.size / 2 < y1);
+    const free = tiles.filter((tile) => !this.#wallBlocked(tile, e, around));
     const builders = ids
       .map((id) => (this.dry ? this.unitById.get(id) : this.#resolveUnit(id, e.player, e.t, 'villager')))
       .filter((u) => u && u.removedAt > e.t);
@@ -1836,18 +1847,30 @@ export class Replay {
   // The game puts no wall piece on a tile with a resource, a building or the
   // same wall of that player. Stone goes over a palisade, and other players'
   // walls don't count (measured: tasks/done/28-datos-exactos-del-juego.md).
-  #wallBlocked({ x, y }, e) {
+  // `around`: the buildings standing near the wall. One razed by an assault is
+  // still there: that is estimated later (#estimateRazed).
+  #wallBlocked({ x, y }, e, around) {
     const cx = x + 0.5;
     const cy = y + 0.5;
     const cell = this.resourceGrid.get(this.#cellKey(cx, cy)) ?? [];
     if (cell.some((r) => r.remaining > 0 && Math.floor(r.x) === x && Math.floor(r.y) === y)) return true;
-    return this.buildings.some((b) => {
-      if (b.t > e.t || b.removedAt <= e.t) return false;
-      if (b.size <= 1) {
-        return b.player === e.player && b.typeId === e.building_id && Math.abs(b.x - cx) < 0.5 && Math.abs(b.y - cy) < 0.5;
+    return around.some((b) => {
+      if (Math.abs(b.x - cx) >= b.size / 2 || Math.abs(b.y - cy) >= b.size / 2) return false;
+      if (b.size <= 1 && WALL_NAME.test(this.objectName(b.typeId))) {
+        return b.player === e.player && b.typeId === e.building_id && !this.#stoneCameAndWent(b, e.t);
       }
-      return !/Gate/.test(this.objectName(b.typeId)) && Math.abs(b.x - cx) < b.size / 2 && Math.abs(b.y - cy) < b.size / 2;
+      return !/Gate/.test(this.objectName(b.typeId));
     });
+  }
+
+  // A palisade replaced by stone that was gone by `t`: the tile is free again.
+  // The palisade itself is only removed at the end (#settleWalls).
+  #stoneCameAndWent(palisade, t) {
+    return this.wallLines.some((line) => line.player === palisade.player && line.t >= palisade.t && line.placed.some((b) => {
+      const done = b.startT + b.buildTime;
+      return b.typeId !== palisade.typeId && b.x === palisade.x && b.y === palisade.y
+        && b.removedAt <= t && done < b.removedAt && done <= line.stoppedAt;
+    }));
   }
 
   #leaveWall(id, t) {
@@ -1917,16 +1940,22 @@ export class Replay {
     }
     // Stone finished over the player's own palisade takes its place.
     const palisades = new Map();
+    const tileOf = (b) => `${b.player}:${Math.floor(b.x)},${Math.floor(b.y)}`;
     for (const b of this.buildings) {
-      if (b.size <= 1 && /Palisade/.test(this.objectName(b.typeId))) palisades.set(`${b.player}:${Math.floor(b.x)},${Math.floor(b.y)}`, b);
+      if (b.size > 1 || !/Palisade/.test(this.objectName(b.typeId))) continue;
+      if (!palisades.has(tileOf(b))) palisades.set(tileOf(b), []);
+      palisades.get(tileOf(b)).push(b);
     }
     for (const line of this.wallLines) {
+      const resigned = this.resignedAt.get(line.player) ?? Infinity;
       for (const b of line.placed) {
-        const under = palisades.get(`${b.player}:${Math.floor(b.x)},${Math.floor(b.y)}`);
         const done = b.pausedAt != null ? Infinity : b.startT + b.buildTime;
-        if (!under || under.typeId === b.typeId || under.t > b.t || done >= Math.min(under.removedAt, b.removedAt)) continue;
-        under.removedAt = done;
-        under.replaced = true;
+        if (done > resigned) continue;
+        for (const under of palisades.get(tileOf(b)) ?? []) {
+          if (under.typeId === b.typeId || under.t > b.t || done >= Math.min(under.removedAt, b.removedAt)) continue;
+          under.removedAt = done;
+          under.replaced = true;
+        }
       }
     }
     // A building deleted before it was finished (a foundation) leaves no rubble.

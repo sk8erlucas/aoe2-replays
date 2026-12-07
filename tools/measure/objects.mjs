@@ -54,12 +54,15 @@ for (const file of process.argv.slice(2)) {
       const before = totals[i - 1]?.players[key];
       if (!before) continue;
       const from = totals[i - 1].t;
-      const orders = data.timeline.filter((e) => e.player === player && e.t > from && e.t <= t);
+      // A command carries the time of the last sync before it: `from` is in, `t` is not.
+      const orders = data.timeline.filter((e) => e.player === player && e.t >= from && e.t < t);
       const types = new Set(orders.filter((e) => e.type === 'WALL').map((e) => e.building_id));
       if (types.size !== 1 || orders.some((e) => e.type === 'BUILD' || e.type === 'DELETE')) continue;
       const pieces = real.count - before.count;
       if (real.type_sum - before.type_sum !== pieces * [...types][0]) continue;
-      const placed = r.buildings.filter((b) => b.line && b.player === player && b.t > from && b.t <= t).length;
+      // A piece lost meanwhile (as far as the engine knows) hides a new one in the count.
+      if (r.buildings.some((b) => b.typeId === [...types][0] && b.player === player && b.removedAt > from && b.removedAt <= t)) continue;
+      const placed = r.buildings.filter((b) => b.line && b.player === player && b.t >= from && b.t < t).length;
       walls.intervals++;
       walls.exact += placed === pieces;
       walls.off += Math.abs(placed - pieces);

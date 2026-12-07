@@ -27,10 +27,11 @@ def sync(data):
     values = _VALUES.unpack(data.read(_VALUES.size))
     data.seek(end)
     for ptr in range(0, len(values), fast.SYNC_LEN_PER_PLAYER):
-        player = payload.get(values[ptr + 8])
-        if isinstance(player, dict):
-            player['objects'] = {
-                'count': values[ptr + 6],
+        number, count = values[ptr + 8], values[ptr + 6]
+        # mgz skips a player with an empty stockpile, who still has objects.
+        if number and (count or number in payload):
+            payload.setdefault(number, {})['objects'] = {
+                'count': count,
                 'shown': values[ptr + 3],
                 'held': values[ptr + 4],
                 'type_sum': values[ptr + 2],
