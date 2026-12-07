@@ -13,6 +13,7 @@ from mgz import fast
 from test_parse import SAMPLE
 
 from aoe2_parser import CorruptReplay, ReplayError, api, parse, parse_replay_json
+from aoe2_parser import __main__ as cli
 from aoe2_parser.vendor import mgz_header
 
 client = TestClient(api.app)
@@ -188,3 +189,17 @@ def test_memory_limit_is_not_a_damaged_replay(monkeypatch):
     res = client.post('/parse', files={'file': ('r.aoe2record', b'\xff' * 64)})
     assert res.status_code == 422
     assert res.json()['error']['code'] == 'memory_limit'
+
+
+def test_cli_reports_the_memory_limit(monkeypatch, capsys, tmp_path):
+    def no_memory(_):
+        raise MemoryError
+
+    replay = tmp_path / 'replay.aoe2record'
+    replay.write_bytes(b'x')
+    monkeypatch.setattr(cli, 'parse_replay', no_memory)
+    monkeypatch.setattr('sys.argv', ['aoe2_parser', str(replay)])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert e.value.code == 1
+    assert capsys.readouterr().err.startswith('error [memory_limit]')
