@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { Replay, Unit, formatTime } from '../src/engine.js';
+import { Replay, Unit, formatTime, wallTiles } from '../src/engine.js';
 
 function replay(timeline, extra = {}) {
   return new Replay({
@@ -419,14 +419,15 @@ test('a gate replaces the wall segments under it, without rubble', () => {
     initial_objects: [],
     timeline: [
       { t: 0, type: 'WALL', player: 1, building_id: 117, x: 10, y: 10, x_end: 18, y_end: 10, object_ids: [] },
-      { t: 10_000, type: 'BUILD', player: 1, building_id: 665, x: 14, y: 10, object_ids: [] },
+      { t: 10_000, type: 'BUILD', player: 1, building_id: 665, x: 14, y: 10.5, object_ids: [] },
     ],
     chat: [],
     legend: { objects: { 117: { name: 'Stone Wall', category: 'building' }, 665: { name: 'Gate', category: 'building' } } },
   });
   const later = r.stateAt(20_000);
   const walls = later.buildings.filter((b) => b.building.typeId === 117).map((b) => b.building.x);
-  assert.ok(!walls.includes(14) && walls.includes(10) && walls.includes(18), `walls left: ${walls}`);
+  assert.deepEqual(walls.filter((x) => x > 13 && x < 15), [], `walls left: ${walls}`);
+  assert.ok(walls.includes(10.5) && walls.includes(18.5), `walls left: ${walls}`);
   assert.equal(later.ruins.length, 0);
 });
 
@@ -766,7 +767,7 @@ function palisade(timeline) {
   return new Replay({
     game: { duration_ms: 120_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 5, y: 5 } }] },
     map: { size: 30, terrain: [], elevation: [] },
-    initial_objects: [{ id: 101, player: 1, type_id: 83, class_id: 70, x: 10, y: 12 }],
+    initial_objects: [{ id: 101, player: 1, type_id: 83, class_id: 70, x: 10.5, y: 12.5 }],
     timeline,
     chat: [],
     legend: { objects: { 83: { name: 'Villager', category: 'unit' }, 72: { name: 'Palisade Wall', category: 'building' } } },
@@ -775,7 +776,7 @@ function palisade(timeline) {
 
 const pieces = (r, t) => Object.fromEntries(r.stateAt(t).buildings
   .filter((b) => b.building.typeId === 72)
-  .map((b) => [b.building.x, b.planned ? 'planned' : Math.round(b.progress * 100) / 100]));
+  .map((b) => [Math.floor(b.building.x), b.planned ? 'planned' : Math.round(b.progress * 100) / 100]));
 
 test('wall pieces go up one after another and stay foundations when the builders leave', () => {
   const r = palisade([
@@ -787,6 +788,38 @@ test('wall pieces go up one after another and stay foundations when the builders
   assert.deepEqual(pieces(r, 5_000), { 10: 0.5, 11: 'planned', 12: 'planned', 13: 'planned', 14: 'planned' });
   // Sent away at 15 s: the third piece stays half started, the rest foundations.
   assert.deepEqual(pieces(r, 60_000), { 10: 1, 11: 1, 12: 0.17, 13: 'planned', 14: 'planned' });
+});
+
+test('a wall is a straight run and a 45° one, the longer first', () => {
+  const tiles = (x, y, x1, y1) => wallTiles({ x, y, x_end: x1, y_end: y1 }).map((p) => `${p.x},${p.y}`).join(' ');
+  // Real walls: the pieces players clicked later were on these tiles.
+  assert.equal(tiles(48, 52, 41, 44), '48,52 47,51 46,50 45,49 44,48 43,47 42,46 41,45 41,44');
+  assert.equal(tiles(88, 55, 92, 64), '88,55 88,56 88,57 88,58 88,59 88,60 89,61 90,62 91,63 92,64');
+  assert.equal(tiles(84, 33, 81, 39), '84,33 83,34 82,35 81,36 81,37 81,38 81,39'); // a tie
+  assert.equal(tiles(5, 5, 5, 5), '5,5');
+});
+
+test('no wall piece where there is a tree, a building or the same wall; stone goes over a palisade', () => {
+  const wall = (t, building_id, x, x_end) => ({ t, type: 'WALL', player: 1, building_id, object_ids: [], x, y: 10, x_end, y_end: 10 });
+  const r = new Replay({
+    game: { duration_ms: 120_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 5, y: 5 } }] },
+    map: { size: 30, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 1, player: 0, type_id: 349, class_id: 10, x: 12.5, y: 10.5 },
+      { id: 2, player: 1, type_id: 70, class_id: 80, x: 16, y: 10 },
+    ],
+    timeline: [wall(0, 72, 10, 18), wall(1_000, 72, 17, 19), wall(2_000, 72, 12, 12), wall(3_000, 117, 10, 13)],
+    chat: [],
+    legend: { objects: {
+      349: { name: 'Tree', category: 'tree' }, 70: { name: 'House', category: 'building' },
+      72: { name: 'Palisade Wall', category: 'building' }, 117: { name: 'Stone Wall', category: 'building' },
+    } },
+  }, { gameData: { units: {}, buildings: { 70: { size: 2, buildTime: 25 }, 72: { size: 1, buildTime: 6 }, 117: { size: 1, buildTime: 8 } } } });
+  const placed = (t) => r.buildings.filter((b) => b.t === t && b.line).map((b) => b.x);
+  assert.deepEqual(placed(0), [10.5, 11.5, 13.5, 14.5, 17.5, 18.5]);
+  assert.deepEqual(placed(1_000), [19.5]);
+  assert.deepEqual(placed(2_000), []);
+  assert.deepEqual(placed(3_000), [10.5, 11.5, 13.5]);
 });
 
 test('deleted wall foundations go away without rubble, and the log says it was cancelled', () => {

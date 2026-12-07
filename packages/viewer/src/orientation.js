@@ -45,9 +45,9 @@ export function toGameOrientation(data) {
     initial_objects: data.initial_objects.map(point),
     timeline: data.timeline.map((e) => {
       if (e.x == null) return e;
-      const out = point(e);
-      if (e.x_end != null) [out.x_end, out.y_end] = turnPoint(n, e.x_end, e.y_end);
-      return out;
+      // A wall's ends are tiles, not points.
+      if (e.x_end != null) return { ...e, x: e.y, y: n - 1 - e.x, x_end: e.y_end, y_end: n - 1 - e.x_end };
+      return point(e);
     }),
   };
 }

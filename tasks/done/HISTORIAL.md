@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 07/12/2026
+- **Datos exactos en los `sync`** ([28](./28-datos-exactos-del-juego.md)): identificados cinco números más por jugador (cantidad de objetos, suma de tipos, de IDs y de posiciones, y recursos que llevan). El parser los da en `object_totals`, y `tools/measure/objects.mjs` mide el motor contra ellos.
+- **Murallas como en el juego** ([28](./28-datos-exactos-del-juego.md)): forma de las diagonales, sin tramos sobre árboles, minas o edificios, y en su casilla (estaban media corridas). Cantidad exacta de tramos en 38 de 43 intervalos medidos (antes 22).
+
 ## Hecho el 06/12/2026 (tercera tanda)
 - **Páginas por mapa y por civilización** ([10](./10-seo-y-redes.md)): `/maps`, `/maps/<mapa>`, `/civs` y `/civs/<civ>`, con cantidad, duración mediana, lo más jugado y las últimas partidas guardadas, sin nombres de jugadores. Salen de las últimas 5000 partidas, con 10 minutos de caché. Con menos de 3 partidas no van al sitemap y llevan `noindex`.
 - **Imágenes de vista previa** ([10](./10-seo-y-redes.md)): la partida muestra su minimapa (terreno y comienzos, `src/lib/minimap.ts`) y el jugador, sus civilizaciones más jugadas.

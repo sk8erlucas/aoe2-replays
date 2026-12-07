@@ -200,6 +200,29 @@ export function formationOffset(index) {
   return [Math.cos(angle) * r, Math.sin(angle) * r];
 }
 
+/**
+ * Tiles of a wall dragged from (x, y) to (x_end, y_end), in the order the game
+ * creates its pieces: a straight run and a 45° one, the longer first (the
+ * diagonal on a tie). Worked out from the IDs and positions of the pieces
+ * players click later: tasks/done/28-datos-exactos-del-juego.md.
+ */
+export function wallTiles({ x, y, x_end: x1, y_end: y1 }) {
+  const dx = Math.abs(x1 - x);
+  const dy = Math.abs(y1 - y);
+  const sx = Math.sign(x1 - x);
+  const sy = Math.sign(y1 - y);
+  const steps = Math.max(dx, dy);
+  const diagonal = Math.min(dx, dy);
+  const diagonalFirst = diagonal * 2 >= steps;
+  const tiles = [{ x, y }];
+  for (let i = 0; i < steps; i++) {
+    const last = tiles[i];
+    const both = diagonalFirst ? i < diagonal : i >= steps - diagonal;
+    tiles.push({ x: last.x + (both || dx > dy ? sx : 0), y: last.y + (both || dy > dx ? sy : 0) });
+  }
+  return tiles;
+}
+
 export class Unit {
   constructor({ id, player, typeId, x, y, t = 0, approx = false }) {
     this.id = id;
@@ -1614,8 +1637,17 @@ export class Replay {
   // point falls inside its footprint, so that building gets the ID.
   #bindClicked(e) {
     if (e.target_id == null || e.x == null || this.unitById.has(e.target_id)) return null;
-    const hit = this.buildings.find((b) => b.id == null && b.t <= e.t && b.removedAt > e.t
-      && Math.abs(b.x - e.x) <= b.size / 2 + 0.5 && Math.abs(b.y - e.y) <= b.size / 2 + 0.5);
+    // The nearest edge wins: next to a wall piece there are others within reach.
+    let hit = null;
+    let best = 0.5;
+    for (const b of this.buildings) {
+      if (b.id != null || b.t > e.t || b.removedAt <= e.t) continue;
+      const out = Math.max(Math.abs(b.x - e.x), Math.abs(b.y - e.y)) - b.size / 2;
+      if (out < best || (!hit && out === best)) {
+        hit = b;
+        best = out;
+      }
+    }
     if (!hit) return null;
     if (hit.line) {
       // A wall piece: its line has consecutive IDs, so the click binds them all.
@@ -1743,12 +1775,17 @@ export class Replay {
     // A gate goes on top of the player's wall and replaces those segments (no rubble).
     if (/Gate/.test(this.objectName(e.building_id))) {
       const reach = building.size / 2;
+      // A straight gate is one tile thick: centred on a tile across, on an edge along.
+      const acrossX = e.x % 1 !== 0 && e.y % 1 === 0;
+      const acrossY = e.y % 1 !== 0 && e.x % 1 === 0;
+      const reachX = acrossX ? 0.5 : reach;
+      const reachY = acrossY ? 0.5 : reach;
       for (const w of this.buildings) {
         if (w === building || w.player !== e.player || w.removedAt <= e.t) continue;
         // A gate where one stood (the map's, or one razed before) means the old one was gone.
         const oldGate = /Gate/.test(this.objectName(w.typeId)) && Math.hypot(w.x - e.x, w.y - e.y) < 1;
         if (!oldGate && (w.size > 1 || !/Wall/.test(this.objectName(w.typeId)))) continue;
-        if (Math.abs(w.x - e.x) <= reach && Math.abs(w.y - e.y) <= reach) {
+        if (oldGate || (Math.abs(w.x - e.x) <= reachX && Math.abs(w.y - e.y) <= reachY)) {
           w.removedAt = e.t;
           w.replaced = true;
         }
@@ -1764,20 +1801,18 @@ export class Replay {
   // as for any building). What is left when they get other orders stays a
   // foundation (see #settleWalls).
   #wall(e, ids) {
-    const steps = Math.max(Math.abs(e.x_end - e.x), Math.abs(e.y_end - e.y));
+    const free = wallTiles(e).filter((tile) => !this.#wallBlocked(tile, e));
     const builders = ids
       .map((id) => (this.dry ? this.unitById.get(id) : this.#resolveUnit(id, e.player, e.t, 'villager')))
       .filter((u) => u && u.removedAt > e.t);
     const pieceTime = (this.#buildSeconds(e.building_id) * 1000 * 3) / (Math.max(1, builders.length) + 2);
     const placed = [];
-    for (let i = 0; i <= steps; i++) {
-      const k = steps === 0 ? 0 : i / steps;
+    for (const tile of free) {
       placed.push(this.#addBuilding({
-        player: e.player, typeId: e.building_id,
-        x: Math.round(e.x + (e.x_end - e.x) * k), y: Math.round(e.y + (e.y_end - e.y) * k),
-        t: e.t, buildTime: pieceTime,
+        player: e.player, typeId: e.building_id, x: tile.x + 0.5, y: tile.y + 0.5, t: e.t, buildTime: pieceTime,
       }));
     }
+    if (!placed.length) return null;
     const from = builders[0]?.positionAt(e.t);
     const near = (b) => (from ? Math.hypot(b.x - from.x, b.y - from.y) : 0);
     const order = from && near(placed[placed.length - 1]) < near(placed[0]) ? [...placed].reverse() : placed;
@@ -1785,7 +1820,7 @@ export class Replay {
     order.forEach((b, i) => {
       b.startT = e.t + walk + i * pieceTime;
     });
-    const entry = { t: e.t, player: e.player, kind: 'build', name: this.objectName(e.building_id), segments: steps + 1 };
+    const entry = { t: e.t, player: e.player, kind: 'build', name: this.objectName(e.building_id), segments: placed.length };
     this.log.push(entry);
     const line = { player: e.player, t: e.t, placed, order, entry, builders: new Set(), stoppedAt: Infinity };
     for (const b of placed) b.line = line;
@@ -1796,6 +1831,23 @@ export class Replay {
     }
     this.wallLines.push(line);
     return order[order.length - 1];
+  }
+
+  // The game puts no wall piece on a tile with a resource, a building or the
+  // same wall of that player. Stone goes over a palisade, and other players'
+  // walls don't count (measured: tasks/done/28-datos-exactos-del-juego.md).
+  #wallBlocked({ x, y }, e) {
+    const cx = x + 0.5;
+    const cy = y + 0.5;
+    const cell = this.resourceGrid.get(this.#cellKey(cx, cy)) ?? [];
+    if (cell.some((r) => r.remaining > 0 && Math.floor(r.x) === x && Math.floor(r.y) === y)) return true;
+    return this.buildings.some((b) => {
+      if (b.t > e.t || b.removedAt <= e.t) return false;
+      if (b.size <= 1) {
+        return b.player === e.player && b.typeId === e.building_id && Math.abs(b.x - cx) < 0.5 && Math.abs(b.y - cy) < 0.5;
+      }
+      return !/Gate/.test(this.objectName(b.typeId)) && Math.abs(b.x - cx) < b.size / 2 && Math.abs(b.y - cy) < b.size / 2;
+    });
   }
 
   #leaveWall(id, t) {
@@ -1862,6 +1914,20 @@ export class Replay {
       }
       // Every piece deleted before it was started: the wall was only planned.
       if (line.placed.every((b) => b.removedAt < Infinity && b.removedAt <= b.startT)) line.entry.cancelled = true;
+    }
+    // Stone finished over the player's own palisade takes its place.
+    const palisades = new Map();
+    for (const b of this.buildings) {
+      if (b.size <= 1 && /Palisade/.test(this.objectName(b.typeId))) palisades.set(`${b.player}:${Math.floor(b.x)},${Math.floor(b.y)}`, b);
+    }
+    for (const line of this.wallLines) {
+      for (const b of line.placed) {
+        const under = palisades.get(`${b.player}:${Math.floor(b.x)},${Math.floor(b.y)}`);
+        const done = b.pausedAt != null ? Infinity : b.startT + b.buildTime;
+        if (!under || under.typeId === b.typeId || under.t > b.t || done >= Math.min(under.removedAt, b.removedAt)) continue;
+        under.removedAt = done;
+        under.replaced = true;
+      }
     }
     // A building deleted before it was finished (a foundation) leaves no rubble.
     for (const b of this.buildings) {

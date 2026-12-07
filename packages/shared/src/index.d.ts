@@ -100,7 +100,28 @@ export interface ReplayData {
   chat: ChatMessage[];
   /** Each player's stockpile (food + wood + gold + stone) as the game had it. Optional: older replays lack it. */
   resource_totals?: ResourceTotals[];
+  /** What the game counted of each player's objects, every few seconds. Optional: older replays lack it. */
+  object_totals?: ObjectTotals[];
   legend: Legend;
+}
+
+export interface ObjectTotals {
+  t: number;
+  /** By player number. */
+  players: Record<string, {
+    /** Units and buildings, foundations included; in fights also bodies and projectiles. */
+    count: number;
+    /** 2 per object drawn (foundations are not). */
+    shown: number;
+    /** Resources in the objects: animals, what villagers carry. */
+    held: number;
+    /** Sum of their type IDs (a villager's says its job). */
+    type_sum: number;
+    /** Sum of their IDs. */
+    id_sum: number;
+    /** Sum of x + y, times 100. */
+    position_sum: number;
+  }>;
 }
 
 export interface ParserError {

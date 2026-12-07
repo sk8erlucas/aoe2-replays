@@ -335,6 +335,8 @@ export class SpriteSet {
 
 export function formatTime(ms: number): string;
 export function formationOffset(index: number): [number, number];
+/** Tiles of a WALL command, in the order the game creates its pieces. */
+export function wallTiles(wall: { x: number; y: number; x_end: number; y_end: number }): { x: number; y: number }[];
 
 export const PLAYER_COLORS: Record<number, string>;
 export const TERRAIN_COLORS: Record<string, string>;

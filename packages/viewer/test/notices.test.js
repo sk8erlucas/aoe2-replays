@@ -56,7 +56,7 @@ test("the map is turned to the game's orientation: (x, y) -> (y, n - x)", () => 
   const out = toGameOrientation(data);
   assert.deepEqual(out.game.players[0].start, { x: 0, y: 2 });
   assert.deepEqual(out.initial_objects[0], { id: 1, x: 2.5, y: 2.5 });
-  assert.deepEqual(out.timeline[0], { t: 0, type: 'WALL', x: 1, y: 3, x_end: 1, y_end: 1 });
+  assert.deepEqual(out.timeline[0], { t: 0, type: 'WALL', x: 1, y: 2, x_end: 1, y_end: 0 }); // tiles, not points
   assert.deepEqual(out.timeline[1], data.timeline[1]); // no position stays as is
   assert.equal(out.timeline[2], data.timeline[2]);
   // Game tile (x, y) ends up at (y, n - 1 - x).

@@ -1,4 +1,4 @@
-export { Replay, Unit, formatTime, formationOffset } from './engine.js';
+export { Replay, Unit, formatTime, formationOffset, wallTiles } from './engine.js';
 export { HEALTH_BAR_MODES, Renderer } from './render.js';
 export * from './palette.js';
 export { AGES, analyze, bucketSize } from './analysis.js';

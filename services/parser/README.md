@@ -53,6 +53,16 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
   // Recursos en reserva de cada jugador (comida + madera + oro + piedra) según el juego, cada ~17 s.
   // Opcional: los replays parseados antes no lo traen.
   "resource_totals": [{ "t": 61808, "players": { "1": 400, "2": 515 } }],
+  // Lo que el juego contó de los objetos de cada jugador en ese mismo momento.
+  // Opcional: los replays parseados antes del 07/12/2026 no lo traen.
+  "object_totals": [{ "t": 11590, "players": { "3": {
+    "count": 13,                    // unidades y edificios, con cimientos; en las peleas también cadáveres y proyectiles
+    "shown": 26,                    // 2 por objeto dibujado (los cimientos no)
+    "held": 400,                    // recursos en los objetos: animales, lo que llevan los aldeanos
+    "type_sum": 9502,               // suma de sus type_id (el de un aldeano dice su oficio)
+    "id_sum": 406801,               // suma de sus id
+    "position_sum": 235900          // suma de x + y, por 100
+  } } }],
   // Solo los IDs que aparecen en esta partida. name puede ser null si aocref no lo conoce.
   "legend": {
     "terrain": { "113": { "name": null, "category": "forest" } },
@@ -62,7 +72,7 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
 }
 ```
 
-`terrain` y `elevation`: el tile (x, y) está en el índice `y * size + x`. Los IDs de terreno pasan de 127 ("Forest, Spruce" es 131): hasta el 22/11/2026 salían negativos (−125) porque `mgz` los leía con signo; el visor corrige los replays guardados antes. `reveal_map` es la opción "Revelar mapa" de la sala: con `explored` el terreno se ve desde el inicio pero la niebla de guerra sigue ocultando al enemigo. En el save 68.9 `mgz` lee la sala en un lugar equivocado; el parche la busca cerca del final del header por el tamaño del mapa y la población. `resource_totals` sale de los `sync` de DE (`total_res` de `mgz.fast`): es el número que tenía el juego, no una estimación; no viene separado por recurso. `color_id` es base 0 (0 azul … 7 naranja). Categorías de terreno: `grass forest water deep_water shallows sand road snow farm rock`; de objetos: `tree gold stone berries relic animal unit building decoration`. Los nombres salen de `aocref` (instalado, no copiado: no tiene licencia publicada); las categorías y los overrides para IDs nuevos están en [`reference.py`](src/aoe2_parser/reference.py). Los campos de cada evento del `timeline` dependen del `type` (los que da `mgz.fast`, con `player_id` renombrado a `player`). `MOVE`, `ORDER` y `BUILD` llevan además `queued: true` si se dieron con Shift (opcional: los replays parseados antes del 03/12/2026 no lo traen).
+`terrain` y `elevation`: el tile (x, y) está en el índice `y * size + x`. Los IDs de terreno pasan de 127 ("Forest, Spruce" es 131): hasta el 22/11/2026 salían negativos (−125) porque `mgz` los leía con signo; el visor corrige los replays guardados antes. `reveal_map` es la opción "Revelar mapa" de la sala: con `explored` el terreno se ve desde el inicio pero la niebla de guerra sigue ocultando al enemigo. En el save 68.9 `mgz` lee la sala en un lugar equivocado; el parche la busca cerca del final del header por el tamaño del mapa y la población. `resource_totals` sale de los `sync` de DE (`total_res` de `mgz.fast`): es el número que tenía el juego, no una estimación; no viene separado por recurso. `object_totals` sale de los mismos `sync` ([`vendor/mgz_sync.py`](src/aoe2_parser/vendor/mgz_sync.py)); comprobado en 68.9 con jugadores que todavía no se movieron, donde las sumas dan exactas con los objetos del header (el centro urbano cuenta 5 de sus 6 partes: falta la 890). `color_id` es base 0 (0 azul … 7 naranja). Categorías de terreno: `grass forest water deep_water shallows sand road snow farm rock`; de objetos: `tree gold stone berries relic animal unit building decoration`. Los nombres salen de `aocref` (instalado, no copiado: no tiene licencia publicada); las categorías y los overrides para IDs nuevos están en [`reference.py`](src/aoe2_parser/reference.py). Los campos de cada evento del `timeline` dependen del `type` (los que da `mgz.fast`, con `player_id` renombrado a `player`). `MOVE`, `ORDER` y `BUILD` llevan además `queued: true` si se dieron con Shift (opcional: los replays parseados antes del 03/12/2026 no lo traen).
 
 ## Pendiente
 

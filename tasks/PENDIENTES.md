@@ -13,6 +13,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 | Servidor | Monitoreo y alertas (caída, errores 5xx, disco y memoria), tamaño máximo de petición en Traefik para subidas sin `Content-Length`, que `IP_HASH_SECRET` no sea el de ejemplo y que los logs de acceso de Traefik no guarden IPs ([11](./done/11-apertura-publica.md)) | |
 | Ilustraciones | Decidir si se encargan o se hacen propias (estilo grabado, ver [DESIGN](../docs/DESIGN.md)). El logo ya está | Portada final |
 | Replays de prueba | Uno de versión 66/67 (si todavía se puede conseguir) y el del reporte de "aldeanos a oro" ([15](./done/15-orientacion-chat-y-herramientas.md#aldeanos-a-oro)) | Probar los parches viejos; ese reporte |
+| Comparar con el juego | Un video corto del juego reproduciendo una partida de `fixtures/` (o capturas con el minuto a la vista) y la lista de detalles que se ven distintos | Ajustar lo que los números no muestran: recorridos, peleas, animaciones |
 | Docker local | El build de imágenes falla por certificados SSL en esta máquina (antivirus o proxy que intercepta HTTPS). Postgres local sí funciona | Probar las imágenes antes del deploy |
 | Legal | Leer reglas de contenido de fans de Microsoft ([LEGAL](../docs/LEGAL.md)) | Lanzamiento |
 | Dominio propio | Opcional: hoy la web está en aoe2replays.sitemaster.com.ar (`SITE_URL`) | SEO |
@@ -26,13 +27,14 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ## Automático (se puede avanzar sin vos)
 
 ### Motor del visor (estimaciones)
+- [ ] **Usar `object_totals` en el motor** ([28](./done/28-datos-exactos-del-juego.md)): cuando entre dos `sync` nace o muere un solo objeto, la resta de las sumas da su ID y su tipo exactos. Sirve para vincular IDs, para la hora de las muertes y para el oficio de los aldeanos. Al usarlo, subir `MATCH_PARSER_REVISION`.
+- [ ] **Medir posiciones** con `position_sum` (100 × suma de x + y) y separar cadáveres y proyectiles de la cantidad en las peleas ([28](./done/28-datos-exactos-del-juego.md)).
 - [ ] **Peleas**: que empiecen cuando en el juego (responder al que pega desde lejos, el asedio dispara solo, unidades que se juntan antes de atacar); conversiones de monjes, Química y Balística, altura ([25](./done/25-bosques-flechas-y-soldados.md), [26](./done/26-vida-y-muertes.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
 - [ ] `SPECIAL` con `order_id` 8 (grupos de aldeanos, sin objetivo) y 1 (militares): sin identificar ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Colas con Shift: lo que se encola después de recolectar o pelear contra unidades se descarta (recolectar no termina en el motor), y el primer byte de los 6 que saltea `mgz` en `MOVE` (vale 1 en pocos casos) está sin identificar. Una cola que el jugador corta con otra orden deja cimientos sin constructor, que se levantan solos como antes.
 - [ ] Curación, lo que falta: que el monje camine hasta el herido y el costo de reparar.
 - [ ] Recorridos: edificios y acantilados como obstáculos; árboles talados que abren paso ([21](./done/21-recorridos-constructores-y-paneles.md)).
-- [ ] **Murallas en escalera** (ángulos que no son rectos ni a 45°) y **superpuestas** entre jugadores: reproducir cómo el juego arma las diagonales ([25](./done/25-bosques-flechas-y-soldados.md)).
 - [ ] Ingresos que no se modelan: comercio, reliquias, pesca, bonus de civilización (se ven como `drift` positivo) ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Niebla: visión aliada solo con Cartografía en partidas sin equipo compartido, y lo explorado más fino ([24](./done/24-niebla-viajes-y-video.md)).
 - [ ] Cargas visibles en el sprite de los aldeanos.

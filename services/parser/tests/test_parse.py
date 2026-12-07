@@ -58,6 +58,19 @@ def test_resource_totals(sample):
     assert all(isinstance(v, int) and v >= 0 for v in totals[0]['players'].values())
 
 
+def test_object_totals_match_the_header(sample):
+    # Player 3 has not moved: their starting objects plus the three pigs that came in sight.
+    first = sample['object_totals'][0]['players']['3']
+    hidden = {1909, 332, 890}  # markers, and the one town center part the game leaves out
+    mine = [o for o in sample['initial_objects'] if o['player'] == 3 and o['type_id'] not in hidden]
+    mine += [o for o in sample['initial_objects'] if o['id'] in (31733, 31741, 31749)]
+    assert first['count'] == len(mine)
+    assert first['shown'] == 2 * len(mine)
+    assert first['type_sum'] == sum(o['type_id'] for o in mine)
+    assert first['id_sum'] == sum(o['id'] for o in mine)
+    assert first['position_sum'] == 100 * sum(o['x'] + o['y'] for o in mine)
+
+
 @pytest.mark.parametrize('data', [b'', b'\x00' * 4, b'\xff\xff\xff\x7f' + b'\x00' * 20])
 def test_rejects_garbage(data):
     with pytest.raises(CorruptReplay):
