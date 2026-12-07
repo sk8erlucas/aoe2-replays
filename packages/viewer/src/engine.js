@@ -16,7 +16,8 @@
 // siege at their target (shotsAt). Their hits are worked out in #autoFight; a
 // castle or tower told to shoot at an enemy building keeps at it until it falls.
 // Soldiers also fight on their own by stance (STANCE command; aggressive by
-// default), and on attack-move and patrol, what they meet (#autoFight).
+// default), and on attack-move and patrol, what they meet (#autoFight). Each
+// takes a spot of its own around its target (crowd.js, #takeSpot).
 // Deaths, while simulating: a soldier left out when its group is ordered again
 // died in between (exact to that window, #deathEvidence); otherwise hit points
 // run out in the fights (#hit: the game's numbers, upgrades and civ bonuses),
@@ -53,6 +54,7 @@ import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
 import { NavGrid } from './pathing.js';
 import { stockTimeline } from './economy.js';
 import { NOT_ACTIONS } from './analysis.js';
+import { Crowd, DEFAULT_ROOM } from './crowd.js';
 import { LossLedger, lossIntervals, placeDeaths } from './losses.js';
 
 // How far a villager sent to a taken farm looks for a free one (tiles). Estimated.
@@ -96,6 +98,8 @@ const MONK_CLASS = 18;
 const GROUP_ORDERS = new Set(['MOVE', 'ORDER', 'DE_ATTACK_MOVE', 'PATROL', 'STANCE', 'FORMATION', 'STOP', 'GUARD', 'FOLLOW', 'ATTACK_GROUND']);
 // Losses the game counted (see #settleLosses): how near an enemy has to be (tiles),
 // and from when a soldier far from any can be one of them. Estimated.
+// No room around its target: how long a unit waits before looking again. Estimated.
+const SPOT_WAIT_MS = 6000;
 const LOSS_REACH = 12;
 const LOSS_ANYWHERE_MS = 12 * 60_000;
 // How many objects over the game's count are left alone (the engine's usual
@@ -2136,6 +2140,7 @@ export class Replay {
       c = {
         heals: this.game?.units?.[typeId]?.heals ?? 0,
         ship: SHIP_CLASSES.has(cls),
+        room: this.game?.units?.[typeId]?.r || DEFAULT_ROOM,
         // Siege shoots on its own too, except what is only for buildings.
         fighter: military && cls != null && cls !== MONK_CLASS && !SHIP_CLASSES.has(cls)
           && !BUILDINGS_ONLY.test(this.objectName(typeId)),
@@ -2181,12 +2186,15 @@ export class Replay {
     const g = (this.fightGrid ??= {
       cells: Array.from({ length: sideCount * n * n }, () => []),
       mask: new Uint16Array(n * n),
+      around: new Uint8Array(sideCount * n * n),
       used: [],
     });
     for (const i of g.used) g.cells[i].length = 0;
     g.used.length = 0;
     g.mask.fill(0);
     const cellOf = (v) => Math.min(n - 1, Math.max(0, Math.floor(v / 8)));
+    const crowd = (this.crowd ??= new Crowd(this.data.map?.size || 256));
+    crowd.clear();
     const fighters = [];
     const everyone = [];
     const besiegers = [];
@@ -2202,10 +2210,11 @@ export class Replay {
       if (c.heals && !at.moving && u.activityAt(now) !== 'attack') healers.push({ u, at, side, rate: c.heals });
       const cell = cellOf(at.x) * n + cellOf(at.y);
       const i = side * n * n + cell;
-      const entry = (u.gridEntry ??= { u, at, side, cell });
+      const entry = (u.gridEntry ??= { u, at, side, cell, room: c.room });
       entry.at = at;
       entry.side = side;
       entry.cell = cell;
+      entry.room = c.room;
       if (!g.cells[i].length) g.used.push(i);
       g.cells[i].push(entry);
       g.mask[cell] |= 1 << side;
@@ -2238,15 +2247,30 @@ export class Replay {
       return best;
     };
     // Enemies within two cells (16 tiles, past anyone's sight).
-    const enemyAround = ({ at, side }) => {
-      const cx = cellOf(at.x);
-      const cy = cellOf(at.y);
+    const lookAround = ({ cell, side }) => {
+      const cx = Math.floor(cell / n);
+      const cy = cell % n;
       const others = ~(1 << side);
       for (let gx = Math.max(0, cx - 2); gx <= Math.min(n - 1, cx + 2); gx++) {
         for (let gy = Math.max(0, cy - 2); gy <= Math.min(n - 1, cy + 2); gy++) if (g.mask[gx * n + gy] & others) return true;
       }
       return false;
     };
+    g.around.fill(0); // per side and cell: 0 not looked at, 1 no, 2 yes
+    const enemyAround = (entry) => {
+      const i = entry.side * n * n + entry.cell;
+      if (!g.around[i]) g.around[i] = lookAround(entry) ? 2 : 1;
+      return g.around[i] === 2;
+    };
+    // Whoever stands, or walks up to an enemy, has that spot; the rest walk through.
+    for (const entry of everyone) {
+      const { u, at } = entry;
+      const around = enemyAround(entry);
+      if (!around && !u.targets) continue;
+      if ((at.moving || !around) && u.activityAt(now) !== 'attack') continue;
+      const end = u.path[u.path.length - 1];
+      crowd.add(u, at.moving ? end.x1 : at.x, at.moving ? end.y1 : at.y, entry.room);
+    }
     for (const ledger of this.ledgers.values()) ledger.advance(now);
     this.#attackBuildings(besiegers, now);
     for (const b of this.#firingBuildings(now)) {
@@ -2366,7 +2390,7 @@ export class Replay {
       const at = u.positionAt(now);
       const d = Math.hypot(b.x - at.x, b.y - at.y) - b.size / 2;
       if (d <= reach + 1) this.#hit(u, b, now);
-      else if (!at.moving) this.#approach(u, now, b, b.size / 2 + reach, 0);
+      if (!at.moving) this.#takeSpot(u, at, b, b.size / 2, b.size / 2 + reach, now);
     }
   }
 
@@ -2657,6 +2681,35 @@ export class Replay {
     return i;
   }
 
+  // A spot of its own to fight from: the free one nearest to where it would stop
+  // coming straight at the target, within its reach. With no room left there it
+  // waits behind the others and looks again every SPOT_WAIT_MS. Standing within
+  // reach, it only moves if someone is on its spot. `half`: the target's half side (buildings).
+  #takeSpot(u, at, to, half, stop, now, auto = false) {
+    const room = this.#combatType(u.typeAt(now)).room;
+    const dx = at.x - to.x;
+    const dy = at.y - to.y;
+    const d = Math.hypot(dx, dy);
+    const settled = !at.moving && this.crowd.free(u, at.x, at.y, room);
+    if (settled && (d <= stop + 1 || u.spotWait > now)) return;
+    const k = d > stop ? stop / d : 1;
+    // Off the target itself, and not in the water.
+    const open = (px, py, d2) => (half ? Math.max(Math.abs(px - to.x), Math.abs(py - to.y)) >= half + room : d2 >= 4 * room * room)
+      && (!u.nav || u.nav.costAt(px, py) > 0);
+    const away = (px, py) => (px - to.x) ** 2 + (py - to.y) ** 2;
+    const near = (stop + 0.9) ** 2;
+    const x = to.x + dx * k;
+    const y = to.y + dy * k;
+    let spot = this.crowd.spot(u, x, y, room, (px, py) => away(px, py) <= near && open(px, py, away(px, py)));
+    if (!spot) {
+      u.spotWait = now + SPOT_WAIT_MS;
+      if (!settled || d > stop + 3) spot = this.crowd.spot(u, x, y, room, (px, py) => open(px, py, away(px, py)));
+    }
+    if (!spot) return;
+    u.moveTo(now, spot.x, spot.y, auto);
+    this.crowd.move(u, spot.x, spot.y, room);
+  }
+
   #fight(entry, nearest, now) {
     const { u, at } = entry;
     const type = this.game?.units?.[u.typeAt(now)];
@@ -2670,8 +2723,8 @@ export class Replay {
       if (other instanceof Unit && other.removedAt > now) {
         const to = other.positionAt(now);
         const d = Math.hypot(to.x - at.x, to.y - at.y);
-        if (d > reach + 1 && d < sight * 2) this.#approach(u, now, to, reach, 0);
-        else if (d <= reach + 1) this.#hit(u, other, now);
+        if (d <= reach + 1) this.#hit(u, other, now);
+        if (d < sight * 2 && (!at.moving || d > reach + 1)) this.#takeSpot(u, at, to, 0, reach, now);
         return;
       }
       if (!(other instanceof Unit)) return; // a building: #attackBuildings
@@ -2719,12 +2772,10 @@ export class Replay {
     const d = Math.hypot(target.at.x - at.x, target.at.y - at.y);
     if (d <= reach + 1) this.#hit(u, target.u, now);
     if (stance !== 'stand') {
-      if (d > reach + 0.3) {
-        // A new way only if the target moved off from where it was going.
-        const end = u.path[u.path.length - 1];
-        const aim = Math.hypot(end.x1 - target.at.x, end.y1 - target.at.y);
-        if (!at.moving || aim > reach + 1) this.#approach(u, now, target.at, reach, 0, true);
-      } else if (at.moving) u.moveTo(now, at.x, at.y, true);
+      // A new way only if the target moved off from where it was going.
+      const end = u.path[u.path.length - 1];
+      const aim = Math.hypot(end.x1 - target.at.x, end.y1 - target.at.y);
+      if (!at.moving || aim > reach + 1) this.#takeSpot(u, at, target.at, 0, reach, now, true);
     }
     if (last?.kind === 'attack' && last.auto && last.t1 >= now) last.t1 = now + COMBAT_STEP_MS + 500;
     else {

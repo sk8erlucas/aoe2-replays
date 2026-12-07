@@ -3,6 +3,7 @@
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
 ## Hecho el 07/12/2026
+- **Unidades encimadas** ([30](./30-unidades-encimadas.md)): en las peleas cada unidad ocupa el lugar que tiene en el juego y rodea al objetivo. De las que atacan quietas, encima de otra queda el 0,4 % (antes 39 %).
 - **Bajas contadas por el juego** ([29](./29-peleas-y-bajas.md)): los cuerpos que cuenta cada `sync` dicen cuántas unidades perdió cada jugador y cuándo. Las muertes del motor siguen esa cuenta: a tiempo el 87 % (antes 33 %). Los edificios de una base arrasada también caen.
 - **Peleas** ([29](./29-peleas-y-bajas.md)): al caer su objetivo las unidades siguen con el próximo, atacar a un enemigo sin ID conocido ya no es caminar, el asedio dispara solo y cada unidad pelea a su alcance.
 - **Datos exactos en los `sync`** ([28](./28-datos-exactos-del-juego.md)): identificados cinco números más por jugador (cantidad de objetos, suma de tipos, de IDs y de posiciones, y recursos que llevan). El parser los da en `object_totals`, y `tools/measure/objects.mjs` mide el motor contra ellos.

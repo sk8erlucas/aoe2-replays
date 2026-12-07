@@ -17,6 +17,7 @@ const alive = (o, t) => (o.spawnT ?? o.t) <= t && o.removedAt > t;
 
 const bins = new Map();
 const deaths = { shown: 0, inside: 0, late: 0, never: 0 };
+const stacked = { standing: 0, on: 0 };
 const walls = { intervals: 0, exact: 0, off: 0 };
 
 for (const file of process.argv.slice(2)) {
@@ -39,6 +40,19 @@ for (const file of process.argv.slice(2)) {
     if (u.removedAt === Infinity) deaths.never++;
     else if (u.removedAt > window.to + 15_000) deaths.late++;
     else if (u.removedAt >= window.from - 15_000) deaths.inside++;
+  }
+  // Units attacking where they stand, and those on top of another one.
+  for (let t = 15 * 60_000 + 700; t < r.duration; t += 15_000) {
+    const still = r.stateAt(t).units.filter((s) => s.unit.player > 0 && !s.fading && !s.unit.positionAt(t).moving);
+    const cells = new Map();
+    const cell = (x, y) => Math.floor(x) * 1000 + Math.floor(y);
+    for (const s of still) cells.set(cell(s.x, s.y), [...(cells.get(cell(s.x, s.y)) ?? []), s]);
+    for (const s of still) {
+      if (s.unit.activityAt(t) !== 'attack') continue;
+      stacked.standing++;
+      stacked.on += [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => cells.get(cell(s.x + i, s.y + j))
+        ?.some((o) => o !== s && Math.hypot(o.x - s.x, o.y - s.y) < 0.1)));
+    }
   }
   const animal = (u) => r.objectCategory(u.typeId) === 'animal';
   const herd = r.units.filter((u) => animal(u) && HERDABLE.test(r.objectName(u.typeId)));
@@ -90,4 +104,5 @@ for (const [bin, diffs] of [...bins].sort((a, b) => a[0] - b[0])) {
 }
 const share = (n) => `${((100 * n) / Math.max(1, deaths.shown)).toFixed(1)}%`;
 console.log(`Deaths shown by the orders (${deaths.shown}): on time ${share(deaths.inside)}, late ${share(deaths.late)}, never ${share(deaths.never)}`);
+console.log(`Attacking where they stand (${stacked.standing}): ${((100 * stacked.on) / Math.max(1, stacked.standing)).toFixed(1)}% on top of another unit`);
 console.log(`Walls: ${walls.exact} of ${walls.intervals} intervals exact, ${walls.off} pieces off`);
