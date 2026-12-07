@@ -1,6 +1,7 @@
 """Game data the viewer engine uses instead of guesses (game-data.json).
 
-- units: speed, class, cost, line of sight (los, tiles), population it takes
+- units: speed, class, cost, line of sight (los, tiles), the room it takes (r,
+  tiles from its centre: two units stand r + r apart), population it takes
   (pop, only if not 1) and where each unit is trained (building, seconds);
 - buildings: footprint, build time, cost, line of sight and population room
   (pop: house 5);
@@ -131,7 +132,7 @@ def game_data(dat, game: Path):
             cost = _cost(unit.creatable.resource_costs)
             if trained and unit.id not in units:
                 units[unit.id] = {'speed': round(unit.speed, 3), 'class': unit.class_, 'los': round(unit.line_of_sight, 1),
-                                  'train': trains, **_combat(unit)}
+                                  'r': round(unit.collision_size_x, 3), 'train': trains, **_combat(unit)}
                 if cost:
                     units[unit.id]['cost'] = cost
                 if _pop(unit) != -1:
@@ -190,7 +191,8 @@ def game_data(dat, game: Path):
                 combat = _combat(unit)
                 if combat:
                     units[to] = {'speed': round(unit.speed, 3), 'class': unit.class_,
-                                 'los': round(unit.line_of_sight, 1), 'train': [], **combat}
+                                 'los': round(unit.line_of_sight, 1), 'r': round(unit.collision_size_x, 3),
+                                 'train': [], **combat}
     # Civilization bonuses: the civ's tech tree effect, and its hidden techs
     # (researched on their own, often with an age: req lists the techs they
     # wait for, ages 101-103 included). By civilization id.

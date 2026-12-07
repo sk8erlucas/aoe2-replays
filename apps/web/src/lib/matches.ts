@@ -21,9 +21,10 @@ const DAY_MS = 86400_000;
  * refreshMatch). 1: resource_totals (19/11/2026). 2: reveal_map and new map
  * objects (pineapple bushes, chickens) (21/11/2026). 3: spruce forests (trees
  * and terrain IDs past 127) (22/11/2026). 4: Shift-queued orders (`queued`)
- * and the names of tapirs and other new animals (03/12/2026).
+ * and the names of tapirs and other new animals (03/12/2026). 5: object_totals,
+ * each player's losses as the game counted them (07/12/2026).
  */
-export const MATCH_PARSER_REVISION = 4;
+export const MATCH_PARSER_REVISION = 5;
 // Longest a viewer waits for a refresh before getting the stored copy.
 const REFRESH_WAIT_MS = 20_000;
 
@@ -86,19 +87,22 @@ const refreshing = new Map<string, Promise<Uint8Array | null>>();
  * Downloads and parses a stored match again with the current parser, and
  * stores it. Null (the stored copy stays) if Microsoft can't be reached, the
  * site is busy, or it takes too long; a refresh still running then finishes
- * for the next visit. If Microsoft no longer has the replay (kept ~4 months),
- * the match is marked as refreshed so it isn't tried on every visit.
+ * for the next visit. If Microsoft no longer has the replay (kept ~4 months) or
+ * the parser can't read it, the match is marked as refreshed so it isn't tried
+ * on every visit; not if the parser was down. Refreshes take at most half of the
+ * site's hourly imports: the rest is for new matches.
  */
 async function refreshMatch(id: string, profileId: string): Promise<Uint8Array | null> {
   let job = refreshing.get(id);
   if (!job) {
+    if (!allow("refresh:all", Math.ceil(LIMITS.importsPerHourGlobal / 2), 3600_000)) return null;
     if (!allow("import:all", LIMITS.importsPerHourGlobal, 3600_000)) return null;
     job = (async () => {
       try {
         const { replay } = await downloadAny(id, profileId);
         const parsed = await parseReplay(new Blob([replay as BlobPart]));
         if (!parsed.ok) {
-          await markRevision(id);
+          if (parsed.status !== 502 && parsed.status !== 503) await markRevision(id);
           return null;
         }
         const stored = storedGame(parsed.data, parsed.raw);

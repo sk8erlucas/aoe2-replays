@@ -852,11 +852,13 @@ test('a palisade can go back where stone replaced it and was deleted', () => {
     pair(10_000, 117),
     ...[500, 501].map((id) => ({ t: 40_000, type: 'DELETE', player: 1, object_ids: [id] })),
     pair(50_000, 72),
-  ]);
+    { t: 70_000, type: 'ORDER', player: 1, object_ids: [101], target_id: 600, x: 10.5, y: 10.5 },
+  ], [{ id: 101, player: 1, type_id: 83, class_id: 70, x: 20.5, y: 20.5 }]);
   const ends = (t) => r.buildings.filter((b) => b.t === t).map((b) => b.removedAt);
   assert.deepEqual(ends(0), [18_000, 26_000]);
   assert.deepEqual(ends(10_000), [40_000, 40_000]);
   assert.deepEqual(ends(50_000), [Infinity, Infinity]);
+  assert.equal(r.buildingById.get(600)?.t, 50_000, 'a later click is on the new one');
 });
 
 test('stone left unfinished by a resignation does not replace the palisade', () => {
@@ -950,7 +952,7 @@ test('shift-queued farms are shared out, one villager each', () => {
 });
 
 // Two players on opposite teams, with game data for barracks, castles and town centers.
-function battle(timeline, { duration = 900_000, objects = [], combat = null } = {}) {
+function battle(timeline, { duration = 900_000, objects = [], combat = null, totals } = {}) {
   const gameData = {
     ...(combat ?? {}),
     units: {
@@ -990,8 +992,10 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null } = 
         41: { name: 'Huskarl', category: 'unit' }, 74: { name: 'Militia', category: 'unit' },
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
+        5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
       },
     },
+    object_totals: totals,
   }, { gameData });
 }
 
@@ -1055,6 +1059,22 @@ test('a building under assault that its owner never uses again is razed', () => 
     { t: 600_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
   ]);
   assert.equal(repaired.buildingById.get(202).removedAt, Infinity);
+});
+
+test('a wall drawn over a razed building has no gap there, over a standing one it does', () => {
+  const tiles = (attack) => {
+    const r = battle([
+      { t: 1000, type: 'BUILD', player: 1, building_id: 12, object_ids: [101], x: 20, y: 10 },
+      { t: 120_000, type: 'DE_QUEUE', player: 1, object_ids: [500], amount: 3, unit_id: 74 },
+      ...(attack ? [{ t: 300_000, type: 'ORDER', player: 1, object_ids: [601, 602, 603], target_id: 202, x: 80, y: 80 }] : []),
+      { t: 400_000, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 77, y: 80, x_end: 83, y_end: 80 },
+      { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
+    ]);
+    assert.equal(r.buildingById.get(202).removedAt < 400_000, attack);
+    return r.buildings.filter((b) => b.line).map((b) => Math.floor(b.x)).sort((a, b) => a - b);
+  };
+  assert.deepEqual(tiles(true), [77, 78, 79, 80, 81, 82, 83]);
+  assert.ok(tiles(false).length < 7 && !tiles(false).includes(80));
 });
 
 test('a foundation placed over a building means it was gone', () => {
@@ -1557,6 +1577,109 @@ test('a soldier kills an enemy villager it fights, by hit points', () => {
   assert.equal(r.unitById.get(150).removedAt, Infinity);
 });
 
+test('a soldier whose target falls goes on to the next enemy around', () => {
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 53, y: 50 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], { objects: [
+    { id: 150, player: 1, type_id: 74, x: 50, y: 50 },
+    { id: 250, player: 2, type_id: 83, x: 53, y: 50 },
+    { id: 251, player: 2, type_id: 83, x: 55, y: 52 },
+  ], combat: COMBAT });
+  const first = r.unitById.get(250);
+  const second = r.unitById.get(251);
+  assert.ok(first.killed && second.killed);
+  // 25 hp take it 14 s; no 25 s wait in between.
+  assert.ok(second.removedAt - first.removedAt < 20_000, `${first.removedAt} ${second.removedAt}`);
+});
+
+test('an order on an enemy with no known ID is an attack on what is there, not a walk past it', () => {
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 9999, x: 70, y: 50 },
+    { t: 700_000, type: 'MOVE', player: 2, object_ids: [9999], x: 80, y: 85 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+  ], { objects: [
+    { id: 150, player: 1, type_id: 74, x: 50, y: 50 },
+    { id: 250, player: 2, type_id: 83, x: 60, y: 50 },
+  ], combat: COMBAT });
+  assert.ok(r.unitById.get(250).killed, 'met on the way');
+});
+
+test('units fall when the game counted losses, and no more of them', () => {
+  const objects = [
+    { id: 150, player: 1, type_id: 74, x: 50, y: 50 },
+    { id: 250, player: 2, type_id: 83, x: 52, y: 50 },
+    { id: 251, player: 2, type_id: 83, x: 52, y: 51 },
+  ];
+  // Player 2 loses one unit at 410 s.
+  const totals = [];
+  for (let s = 20; s <= 920; s += 20) {
+    const held = s >= 410 ? Math.max(0, 300 - (s - 410)) : 0;
+    totals.push({ t: s * 1000, players: { 1: { held: 0, count: 50 }, 2: { held, count: 50 } } });
+  }
+  const r = battle([
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], { objects, combat: COMBAT, totals });
+  const fallen = [250, 251].map((id) => r.unitById.get(id)).filter((u) => u.removedAt < Infinity);
+  assert.equal(fallen.length, 1);
+  assert.ok(fallen[0].removedAt >= 400_000 && fallen[0].removedAt <= 422_000, String(fallen[0].removedAt));
+});
+
+test('buildings over what the game counted are gone, the nearest to the enemy first', () => {
+  const houses = Array.from({ length: 20 }, (_, i) => ({ id: 300 + i, player: 2, type_id: 70, x: 60 + i, y: 60 + (i % 2) * 3 }));
+  const totals = [20, 40, 60].map((s) => ({ t: s * 1000, players: { 1: { held: 0, count: 50 }, 2: { held: 0, count: s < 60 ? 50 : 10 } } }));
+  const r = battle([], { objects: [{ id: 150, player: 1, type_id: 74, x: 55, y: 60 }, ...houses], combat: COMBAT, totals });
+  const gone = houses.filter((h) => r.buildingById.get(h.id).removedAt < Infinity).map((h) => h.id);
+  // 21 houses, a villager and a town center (5) against 10, with 8 of slack.
+  assert.deepEqual(gone, Array.from({ length: 9 }, (_, i) => 300 + i));
+  assert.ok(gone.every((id) => r.buildingById.get(id).removedAt > 40_000 && r.buildingById.get(id).razedBy === 1));
+});
+
+test('a finished town center named later by its second ID is not taken as gone', () => {
+  const totals = [20, 300, 320].map((s) => ({ t: s * 1000, players: { 1: { held: 0, count: 50 }, 2: { held: 0, count: s < 320 ? 50 : 1 } } }));
+  const r = battle([
+    { t: 1000, type: 'BUILD', player: 2, building_id: 621, object_ids: [201], x: 60, y: 60 },
+    { t: 2000, type: 'ORDER', player: 2, object_ids: [201], target_id: 600, x: 60, y: 60 },
+    { t: 500_000, type: 'DE_QUEUE', player: 2, object_ids: [700], amount: 1, unit_id: 83 },
+  ], { objects: [
+    { id: 150, player: 1, type_id: 74, x: 55, y: 60 },
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 300 + i, player: 2, type_id: 70, x: 70 + i, y: 70 })),
+  ], combat: COMBAT, totals });
+  assert.equal(r.buildingById.get(700), r.buildingById.get(600));
+  assert.equal(r.buildingById.get(600).removedAt, Infinity);
+});
+
+test('ships are not in the count of losses: one left attacking still falls', () => {
+  const totals = [];
+  for (let s = 20; s <= 900; s += 20) totals.push({ t: s * 1000, players: { 1: { held: 0, count: 50 }, 2: { held: 0, count: 50 } } });
+  const r = battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 54, y: 50 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 21, x: 50, y: 50 }, { id: 250, player: 2, type_id: 21, x: 54, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 21: { speed: 1.4, class: 22, train: [], hp: 120, range: 5 } } },
+    totals,
+  });
+  const ship = r.unitById.get(150);
+  assert.ok(ship.fell && ship.removedAt < 200_000, String(ship.removedAt));
+});
+
+test('a unit with a long range is seen shooting from there', () => {
+  const r = battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 60, y: 50 },
+    { t: 300_000, type: 'MOVE', player: 2, object_ids: [250], x: 60, y: 50 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 5, x: 50, y: 50 }, { id: 250, player: 2, type_id: 83, x: 60, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 5: { speed: 1, class: 44, los: 12, train: [], hp: 40, arm: [[4, 0]], atk: [[4, 1]], reload: 3, range: 9 } } },
+  });
+  let shots = 0;
+  for (let t = 105_000; t < 109_000; t += 50) shots += r.shotsAt(r.stateAt(t)).length;
+  assert.ok(shots > 0);
+});
+
 test('a unit an order names later is still alive then, whatever the fight says', () => {
   const r = battle([
     { t: 1000, type: 'MOVE', player: 2, object_ids: [201], x: 52, y: 50 },
@@ -1794,7 +1917,7 @@ test('a building told to be attacked falls when its hit points run out, not befo
     buildings: { 70: { size: 2, buildTime: 25, class: 3, hp: 550, arm: [[4, 7], [11, 0]] } },
   };
   const house = (timeline) => battle(timeline, { objects, combat });
-  // A house: 550 hit points. The ram: 125 a hit every 5 s, 75 a 3 s combat step: 8 steps from 12 s.
+  // A house: 550 hit points. The ram: 125 a hit every 5 s, 50 a 2 s combat step: 11 steps from 12 s.
   const r = house([
     { t: 10_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
     { t: 600_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
@@ -1802,7 +1925,7 @@ test('a building told to be attacked falls when its hit points run out, not befo
   const b = r.buildingById.get(202);
   assert.ok(b.hp <= 0, 'brought down by its hit points');
   assert.ok(b.razed, 'razed');
-  assert.equal(b.removedAt, 33_000);
+  assert.equal(b.removedAt, 32_000);
   assert.equal(b.razedBy, 1);
   const named = house([
     { t: 10_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
@@ -1829,9 +1952,9 @@ test('a ram Shift-sent to a second house goes on to it once the first falls', ()
   const r = run(true);
   const first = r.buildingById.get(202);
   const second = r.buildingById.get(203);
-  assert.equal(first.removedAt, 33_000); // as with a single order
-  // 550 hit points take the ram 8 combat steps (24 s) once there.
-  assert.ok(second.razed && second.removedAt > first.removedAt + 24_000, String(second.removedAt));
+  assert.equal(first.removedAt, 32_000); // as with a single order
+  // 550 hit points take the ram 11 combat steps (22 s) once there.
+  assert.ok(second.razed && second.removedAt > first.removedAt + 22_000, String(second.removedAt));
   // Without Shift the second order replaces the first: that house stands.
   // Without Shift the second order replaces the first: that house goes first.
   const plain = run(false);
@@ -1862,7 +1985,7 @@ test('a castle told to shoot at a building takes its hit points until it falls, 
       82: { size: 4, buildTime: 200, class: 3, hp: 4800, arm: [[4, 8], [3, 11]], atk: [[3, 11]], reload: 2 },
     },
   };
-  // 4 a hit (11 - 7), 3 arrows every 2 s: 18 a 3 s combat step, so 31 steps from 300 s.
+  // 4 a hit (11 - 7), 3 arrows every 2 s: 12 a 2 s combat step, so 46 steps from 302 s.
   const r = battle([
     { t: 300_000, type: 'ORDER', player: 1, object_ids: [110], target_id: 203, x: 76, y: 74 },
     { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
@@ -1870,7 +1993,7 @@ test('a castle told to shoot at a building takes its hit points until it falls, 
   const house = r.buildingById.get(203);
   assert.ok(house.razed, 'razed');
   assert.equal(house.razedBy, 1);
-  assert.equal(house.removedAt, 393_000);
+  assert.equal(house.removedAt, 392_000);
   const during = [];
   for (let t = 360_000; t < 362_000; t += 100) during.push(...r.shotsAt(r.stateAt(t)));
   assert.ok(during.some((s) => s.x1 === 76 && s.y1 === 74), 'arrows still fly at it after 25 s');
