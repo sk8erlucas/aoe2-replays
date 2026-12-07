@@ -1857,20 +1857,28 @@ export class Replay {
     return around.some((b) => {
       if (Math.abs(b.x - cx) >= b.size / 2 || Math.abs(b.y - cy) >= b.size / 2) return false;
       if (b.size <= 1 && WALL_NAME.test(this.objectName(b.typeId))) {
-        return b.player === e.player && b.typeId === e.building_id && !this.#stoneCameAndWent(b, e.t);
+        return b.player === e.player && b.typeId === e.building_id && !this.#retireUnderStone(b, e.t);
       }
       return !/Gate/.test(this.objectName(b.typeId));
     });
   }
 
   // A palisade replaced by stone that was gone by `t`: the tile is free again.
-  // The palisade itself is only removed at the end (#settleWalls).
-  #stoneCameAndWent(palisade, t) {
-    return this.wallLines.some((line) => line.player === palisade.player && line.t >= palisade.t && line.placed.some((b) => {
-      const done = b.startT + b.buildTime;
-      return b.typeId !== palisade.typeId && b.x === palisade.x && b.y === palisade.y
-        && b.removedAt <= t && done < b.removedAt && done <= line.stoppedAt;
-    }));
+  // It goes now, so that later clicks there are on the new one; the rest go at
+  // the end (#settleWalls). False if it still stands.
+  #retireUnderStone(palisade, t) {
+    for (const line of this.wallLines) {
+      if (line.player !== palisade.player || line.t < palisade.t) continue;
+      for (const b of line.placed) {
+        const done = b.startT + b.buildTime;
+        if (b.typeId === palisade.typeId || b.x !== palisade.x || b.y !== palisade.y) continue;
+        if (b.removedAt > t || done >= b.removedAt || done > line.stoppedAt) continue;
+        palisade.removedAt = done;
+        palisade.replaced = true;
+        return true;
+      }
+    }
+    return false;
   }
 
   #leaveWall(id, t) {
