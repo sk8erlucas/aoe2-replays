@@ -533,6 +533,7 @@ export class Replay {
     this.#estimateFalls();
     this.#estimateRazed();
     this.#clearBuiltOver();
+    this.#fillWallGaps();
     this.#applyResigns();
     this.#enforcePopulationLimit();
     this.#dropUnaffordable();
@@ -1868,7 +1869,12 @@ export class Replay {
     const [y0, y1] = [Math.min(...tiles.map((p) => p.y)), Math.max(...tiles.map((p) => p.y)) + 1];
     const around = this.buildings.filter((b) => b.t <= e.t && b.removedAt > e.t
       && b.x + b.size / 2 > x0 && b.x - b.size / 2 < x1 && b.y + b.size / 2 > y0 && b.y - b.size / 2 < y1);
-    const free = tiles.filter((tile) => !this.#wallBlocked(tile, e, around));
+    const gaps = []; // tiles only a building is in the way of (see #fillWallGaps)
+    const free = tiles.filter((tile) => {
+      const by = this.#wallBlockers(tile, e, around);
+      if (by?.length) gaps.push({ tile, by });
+      return !by;
+    });
     const builders = ids
       .map((id) => (this.dry ? this.unitById.get(id) : this.#resolveUnit(id, e.player, e.t, 'villager')))
       .filter((u) => u && u.removedAt > e.t);
@@ -1889,7 +1895,7 @@ export class Replay {
     });
     const entry = { t: e.t, player: e.player, kind: 'build', name: this.objectName(e.building_id), segments: placed.length };
     this.log.push(entry);
-    const line = { player: e.player, t: e.t, placed, order, entry, builders: new Set(), stoppedAt: Infinity };
+    const line = { player: e.player, t: e.t, placed, order, gaps, entry, builders: new Set(), stoppedAt: Infinity };
     for (const b of placed) b.line = line;
     for (const u of builders) {
       if (u.id == null) continue;
@@ -1903,20 +1909,43 @@ export class Replay {
   // The game puts no wall piece on a tile with a resource, a building or the
   // same wall of that player. Stone goes over a palisade, and other players'
   // walls don't count (measured: tasks/done/28-datos-exactos-del-juego.md).
-  // `around`: the buildings standing near the wall. One razed by an assault is
-  // still there: that is estimated later (#estimateRazed).
-  #wallBlocked({ x, y }, e, around) {
+  // `around`: the buildings standing near the wall. Null if the tile is free,
+  // else the buildings on it: none if it is a resource or the same wall.
+  #wallBlockers({ x, y }, e, around) {
     const cx = x + 0.5;
     const cy = y + 0.5;
     const cell = this.resourceGrid.get(this.#cellKey(cx, cy)) ?? [];
-    if (cell.some((r) => r.remaining > 0 && Math.floor(r.x) === x && Math.floor(r.y) === y)) return true;
-    return around.some((b) => {
-      if (Math.abs(b.x - cx) >= b.size / 2 || Math.abs(b.y - cy) >= b.size / 2) return false;
+    if (cell.some((r) => r.remaining > 0 && Math.floor(r.x) === x && Math.floor(r.y) === y)) return [];
+    const by = [];
+    for (const b of around) {
+      if (Math.abs(b.x - cx) >= b.size / 2 || Math.abs(b.y - cy) >= b.size / 2) continue;
       if (b.size <= 1 && WALL_NAME.test(this.objectName(b.typeId))) {
-        return b.player === e.player && b.typeId === e.building_id && !this.#retireUnderStone(b, e.t);
+        if (b.player === e.player && b.typeId === e.building_id && !this.#retireUnderStone(b, e.t)) return [];
+      } else if (!/Gate/.test(this.objectName(b.typeId))) by.push(b);
+    }
+    return by.length ? by : null;
+  }
+
+  // Walls drawn over a building that, as it turned out later (#estimateRazed,
+  // #clearBuiltOver), had fallen by then: the missing pieces go up along with
+  // the one next to them. They get no ID.
+  #fillWallGaps() {
+    for (const line of this.wallLines) {
+      const built = [...line.placed];
+      for (const { tile, by } of line.gaps) {
+        if (by.some((b) => b.removedAt > line.t)) continue;
+        const x = tile.x + 0.5;
+        const y = tile.y + 0.5;
+        const next = built.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a));
+        if (next.removedAt < Infinity && next.removedAt <= next.startT) continue; // only planned, then deleted
+        const b = this.#addBuilding({ player: line.player, typeId: next.typeId, x, y, t: line.t, buildTime: next.buildTime });
+        b.startT = next.startT;
+        if (next.pausedAt != null) b.pausedAt = next.pausedAt;
+        b.line = line;
+        line.placed.push(b);
+        line.entry.segments++;
       }
-      return !/Gate/.test(this.objectName(b.typeId));
-    });
+    }
   }
 
   // A palisade replaced by stone that was gone by `t`: the tile is free again.

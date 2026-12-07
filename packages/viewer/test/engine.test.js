@@ -1060,6 +1060,22 @@ test('a building under assault that its owner never uses again is razed', () => 
   assert.equal(repaired.buildingById.get(202).removedAt, Infinity);
 });
 
+test('a wall drawn over a razed building has no gap there, over a standing one it does', () => {
+  const tiles = (attack) => {
+    const r = battle([
+      { t: 1000, type: 'BUILD', player: 1, building_id: 12, object_ids: [101], x: 20, y: 10 },
+      { t: 120_000, type: 'DE_QUEUE', player: 1, object_ids: [500], amount: 3, unit_id: 74 },
+      ...(attack ? [{ t: 300_000, type: 'ORDER', player: 1, object_ids: [601, 602, 603], target_id: 202, x: 80, y: 80 }] : []),
+      { t: 400_000, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 77, y: 80, x_end: 83, y_end: 80 },
+      { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
+    ]);
+    assert.equal(r.buildingById.get(202).removedAt < 400_000, attack);
+    return r.buildings.filter((b) => b.line).map((b) => Math.floor(b.x)).sort((a, b) => a - b);
+  };
+  assert.deepEqual(tiles(true), [77, 78, 79, 80, 81, 82, 83]);
+  assert.ok(tiles(false).length < 7 && !tiles(false).includes(80));
+});
+
 test('a foundation placed over a building means it was gone', () => {
   const r = battle([
     { t: 300_000, type: 'BUILD', player: 2, building_id: 12, object_ids: [201], x: 80.5, y: 80.5 },
