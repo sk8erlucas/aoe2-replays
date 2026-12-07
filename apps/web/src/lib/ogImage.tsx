@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
+import { MINIMAP_SIZE } from "@/lib/minimap";
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
@@ -41,8 +42,10 @@ type Card = {
   subtitle: string | null;
   /** Players grouped in teams (matches), or a single list. */
   teams: OgPlayer[][];
-  /** Lines of label: value (player ratings). */
-  stats: Array<{ label: string; value: string }>;
+  /** Boxes with lines of label: value (a player's ratings and civilizations). */
+  stats: Array<Array<{ label: string; value: string }>>;
+  /** The match's minimap (MINIMAP_SIZE), as a data URL. */
+  minimap?: string | null;
   winLabel: string;
   lossLabel: string;
 };
@@ -73,9 +76,17 @@ export async function ogImage(card: Card) {
           <span style={{ marginLeft: "auto", fontSize: 24, color: "#d39a5f", letterSpacing: 1 }}>{clip(card.kicker, 48)}</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", flex: 1, padding: "34px 48px 30px" }}>
-          <div style={{ fontSize: 64, fontWeight: 700, color: BRONZE_DARK, lineHeight: 1.1 }}>{clip(card.title, 34)}</div>
-          {card.subtitle && <div style={{ fontSize: 30, color: INK_SOFT, marginTop: 8 }}>{clip(card.subtitle, 70)}</div>}
-          <div style={{ display: "flex", gap: 28, marginTop: 28, flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
+            <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+              <div style={{ fontSize: card.minimap && card.title.length > 18 ? 46 : 64, fontWeight: 700, color: BRONZE_DARK, lineHeight: 1.1 }}>
+                {clip(card.title, 34)}
+              </div>
+              {card.subtitle && <div style={{ fontSize: 30, color: INK_SOFT, marginTop: 8 }}>{clip(card.subtitle, card.minimap ? 40 : 70)}</div>}
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- next/og draws plain <img> */}
+            {card.minimap && <img src={card.minimap} width={MINIMAP_SIZE.width} height={MINIMAP_SIZE.height} alt="" />}
+          </div>
+          <div style={{ display: "flex", gap: 28, marginTop: card.minimap ? 16 : 28, flex: 1 }}>
             {card.teams.map((team, i) => (
               <div
                 key={i}
@@ -106,8 +117,9 @@ export async function ogImage(card: Card) {
                 ))}
               </div>
             ))}
-            {card.stats.length > 0 && (
+            {card.stats.map((lines, i) => (
               <div
+                key={i}
                 style={{
                   display: "flex",
                   flexDirection: "column",
@@ -119,14 +131,14 @@ export async function ogImage(card: Card) {
                   borderRadius: 6,
                 }}
               >
-                {card.stats.slice(0, 5).map((s) => (
+                {lines.slice(0, 5).map((s) => (
                   <div key={s.label} style={{ display: "flex", fontSize: 30 }}>
-                    <span style={{ color: INK_SOFT }}>{clip(s.label, 26)}</span>
+                    <span style={{ color: INK_SOFT }}>{clip(s.label, card.stats.length > 1 ? 20 : 26)}</span>
                     <span style={{ marginLeft: "auto", fontWeight: 700 }}>{s.value}</span>
                   </div>
                 ))}
               </div>
-            )}
+            ))}
           </div>
         </div>
       </div>

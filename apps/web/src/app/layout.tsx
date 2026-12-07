@@ -90,6 +90,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <LegalNotice />
               <p>
                 {t.footer.project} <a href={REPO_URL}>{t.footer.source}</a> · <Link href="/guides">{t.guides.title}</Link> ·{" "}
+                <Link href="/maps">{t.catalog.mapsTitle}</Link> · <Link href="/civs">{t.catalog.civsTitle}</Link> ·{" "}
                 <Link href="/privacy">{t.footer.privacy}</Link>
               </p>
             </footer>

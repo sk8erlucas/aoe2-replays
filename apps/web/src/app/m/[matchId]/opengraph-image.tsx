@@ -1,6 +1,6 @@
-import { formatTime } from "@aoe2-replays/viewer";
+import { PLAYER_COLORS, formatTime } from "@aoe2-replays/viewer";
 import { getMatch } from "@/lib/aoe2companion";
-import { findMatch } from "@/lib/matches";
+import { findMatch, matchMinimap } from "@/lib/matches";
 import { matchIdOf } from "@/lib/matchSlug";
 import { OG_SIZE, ogImage, type OgPlayer } from "@/lib/ogImage";
 import { serverMessages } from "@/lib/pageMeta";
@@ -11,7 +11,7 @@ export const alt = "AoE2 Replays";
 
 type Props = { params: Promise<{ matchId: string }> };
 
-type Stored = { name?: string; team_id?: number; civilization?: string | null };
+type Stored = { name?: string; color_id?: number | null; team_id?: number; civilization?: string | null };
 
 /** Teams, ratings and results from aoe2companion; map and duration from the stored match. */
 export default async function Image({ params }: Props) {
@@ -35,7 +35,7 @@ export default async function Image({ params }: Props) {
     const byTeam = new Map<number, OgPlayer[]>();
     for (const p of (stored?.players as Stored[] | undefined) ?? []) {
       const list = byTeam.get(p.team_id ?? 0) ?? [];
-      list.push({ name: p.name ?? "?", detail: p.civilization ?? null, color: null, won: null });
+      list.push({ name: p.name ?? "?", detail: p.civilization ?? null, color: PLAYER_COLORS[p.color_id ?? -1] ?? null, won: null });
       byTeam.set(p.team_id ?? 0, list);
     }
     teams = [...byTeam.values()];
@@ -50,6 +50,7 @@ export default async function Image({ params }: Props) {
     // More than two teams don't fit side by side: one list.
     teams: teams.length > 2 ? [teams.flat()] : teams,
     stats: [],
+    minimap: stored ? await matchMinimap(stored.id) : null,
     winLabel: t.profile.win,
     lossLabel: t.profile.loss,
   });

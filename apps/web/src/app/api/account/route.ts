@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { apiError, readJson, withErrors } from "@/lib/http";
 import { verifyPassword } from "@/lib/password";
 import { allow } from "@/lib/ratelimit";
-import { isMatchId } from "@/lib/validate";
+import { isHiddenProfile, isMatchId } from "@/lib/validate";
 
 export async function GET() {
   return withErrors(async () => {
@@ -38,6 +38,8 @@ export async function PATCH(request: Request) {
 
     const profileId = String(body.profileId);
     if (!isMatchId(profileId)) return apiError(400, "bad_request", "Invalid profile id.");
+    // Links aren't verified: without this, linking would be a way to follow a hidden player.
+    if (isHiddenProfile(profileId)) return apiError(404, "not_found", "Player not found.");
     if (!allow(`account:${userId}`, 60, 60_000)) return apiError(429, "rate_limited", "Too many changes. Try again later.");
     let name: string;
     try {

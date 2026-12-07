@@ -2,8 +2,9 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
-import { clientIp } from "@/lib/clientIp";
+import { clientIp, limitAddress } from "@/lib/clientIp";
 import { db } from "@/lib/db";
+import { allow } from "@/lib/ratelimit";
 import { envInt, isManageToken, isReplayId } from "@/lib/validate";
 
 const TTL_DAYS = envInt("REPLAY_TTL_DAYS", 30);
@@ -20,7 +21,7 @@ export function hashIp(request: Request): string | null {
   const ip = clientIp(request.headers);
   if (!ip) return null;
   const secret = process.env.IP_HASH_SECRET ?? "dev-only-secret";
-  return createHmac("sha256", secret).update(ip).digest("hex");
+  return createHmac("sha256", secret).update(limitAddress(ip)).digest("hex");
 }
 
 export async function uploadsLastHour(ipHash: string): Promise<number> {
@@ -43,6 +44,15 @@ export function accountFull(count: number) {
 
 export function uploadLimitReached(count: number) {
   return UPLOADS_PER_HOUR > 0 && count >= UPLOADS_PER_HOUR;
+}
+
+// Stored replays are counted in the database, after parsing: files that fail, or
+// many sent at once, would never reach that limit and still cost a parse each.
+const TRIES_PER_UPLOAD = 3;
+
+/** Counts one attempt to upload, whatever comes of it. False when there were too many. */
+export function allowUploadTry(ipHash: string | null): boolean {
+  return ipHash == null || allow(`upload:${ipHash}`, UPLOADS_PER_HOUR * TRIES_PER_UPLOAD, 3600_000);
 }
 
 export async function deleteExpired() {

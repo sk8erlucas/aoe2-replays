@@ -5,13 +5,13 @@ Guía para agentes de código (Claude Code, Codex, Copilot, etc.) que trabajan e
 ## Qué es
 AoE2 Replays: subís un replay de Age of Empires II: DE (`.aoe2record`), se convierte a JSON y se reproduce en un mapa en el navegador. Proyecto de fans, open source (MIT), no afiliado a Microsoft.
 
-Contexto y decisiones: [`docs/CONTEXT.md`](docs/CONTEXT.md), [`docs/DECISIONS.md`](docs/DECISIONS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Tareas: [`tasks/`](tasks/), empezando por [`tasks/PENDIENTES.md`](tasks/PENDIENTES.md). Los planes terminados van a [`tasks/done/`](tasks/done/) (por ejemplo `tasks/done/00-preparacion.md`) y no se tocan más; lo que surja después va a un plan nuevo o a `PENDIENTES.md`. Lo que falta mirar a mano va a [`tasks/PRUEBAS.md`](tasks/PRUEBAS.md), y lo hecho en cada sesión a [`tasks/done/HISTORIAL.md`](tasks/done/HISTORIAL.md).
+Contexto y decisiones: [`docs/CONTEXT.md`](docs/CONTEXT.md), [`docs/DECISIONS.md`](docs/DECISIONS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Tareas: [`tasks/`](tasks/), empezando por [`tasks/PENDIENTES.md`](tasks/PENDIENTES.md). Los planes terminados van a [`tasks/done/`](tasks/done/) (por ejemplo `tasks/done/00-preparacion.md`) y no se tocan más; lo que surja después va a un plan nuevo o a `PENDIENTES.md`. Lo hecho en cada sesión va a [`tasks/done/HISTORIAL.md`](tasks/done/HISTORIAL.md).
 
 ## Estructura (monorepo)
 | Carpeta | Qué es | Stack |
 |---|---|---|
 | `services/parser` | `.aoe2record` → JSON. CLI y API HTTP sin estado | Python 3.11+, FastAPI, `mgz` |
-| `apps/web` | Web: portada, subida (`/r/<id>`), búsqueda de jugadores (`/p/<id>`), partidas online (`/m/<id>-<mapa>-<equipos>`), visor para insertar en otros sitios (`/embed/m/<id>`), guías (`/guides`), visor y análisis | Next.js 16 (App Router), TypeScript, Prisma 7, Postgres |
+| `apps/web` | Web: portada, subida (`/r/<id>`), búsqueda de jugadores (`/p/<id>`), partidas online (`/m/<id>-<mapa>-<equipos>`), visor para insertar en otros sitios (`/embed/m/<id>`), guías (`/guides`), partidas guardadas por mapa y civilización (`/maps`, `/civs`), visor y análisis | Next.js 16 (App Router), TypeScript, Prisma 7, Postgres |
 | `packages/viewer` | Motor de reproducción y análisis (sin DOM) y render en canvas | JavaScript ESM + `index.d.ts` |
 | `packages/shared` | Tipos TypeScript del contrato JSON del parser | Solo tipos |
 | `apps/viewer` | Prototipo estático del visor para depurar, sin build | HTML + JS |

@@ -159,7 +159,16 @@ test("profiles hidden at their player's request", async () => {
   const env = { HIDDEN_PROFILES: "123, 456 789" };
   assert.ok(isHiddenProfile("123", env));
   assert.ok(isHiddenProfile(789, env));
+  assert.ok(isHiddenProfile("000123", env), "leading zeros don't get around it");
   assert.equal(isHiddenProfile("12", env), false);
   assert.equal(isHiddenProfile(null, env), false);
   assert.equal(isHiddenProfile("123", {}), false);
+});
+
+test("a flood of addresses doesn't reset the limits already reached", () => {
+  const now = 5_000_000;
+  for (let i = 0; i < 5; i++) allow("flooded", 5, 60_000, now);
+  for (let i = 0; i < 50_000; i++) allow(`flood:${i}`, 5, 60_000, now);
+  assert.equal(allow("flooded", 5, 60_000, now), false);
+  assert.equal(allow("flooded", 5, 60_000, now + 60_000), true);
 });

@@ -30,3 +30,27 @@ export function clientIp(headers: Headers): string | null {
   const visitor = headers.get("cf-connecting-ip")?.trim() ?? "";
   return isIP(visitor) ? visitor : proxy;
 }
+
+/**
+ * The address the limits count. A home connection or a cheap server gets a
+ * whole IPv6 /64 (2^64 addresses), so counting each one would be no limit at
+ * all: IPv6 counts by /64. IPv4 written as IPv6 counts as the IPv4 it is.
+ */
+export function limitAddress(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  let host: string;
+  try {
+    host = new URL(`http://[${ip}]`).hostname.slice(1, -1); // canonical form, always hexadecimal
+  } catch {
+    return ip; // with a zone ("fe80::1%eth0"): never a visitor from the internet
+  }
+  const [head, tail] = host.split("::").map((part) => (part ? part.split(":") : []));
+  const groups = tail ? [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail] : head;
+  if (groups.slice(0, 5).every((g) => g === "0") && groups[5] === "ffff") {
+    return groups
+      .slice(6)
+      .flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255])
+      .join(".");
+  }
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
