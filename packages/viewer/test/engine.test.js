@@ -852,11 +852,13 @@ test('a palisade can go back where stone replaced it and was deleted', () => {
     pair(10_000, 117),
     ...[500, 501].map((id) => ({ t: 40_000, type: 'DELETE', player: 1, object_ids: [id] })),
     pair(50_000, 72),
-  ]);
+    { t: 70_000, type: 'ORDER', player: 1, object_ids: [101], target_id: 600, x: 10.5, y: 10.5 },
+  ], [{ id: 101, player: 1, type_id: 83, class_id: 70, x: 20.5, y: 20.5 }]);
   const ends = (t) => r.buildings.filter((b) => b.t === t).map((b) => b.removedAt);
   assert.deepEqual(ends(0), [18_000, 26_000]);
   assert.deepEqual(ends(10_000), [40_000, 40_000]);
   assert.deepEqual(ends(50_000), [Infinity, Infinity]);
+  assert.equal(r.buildingById.get(600)?.t, 50_000, 'a later click is on the new one');
 });
 
 test('stone left unfinished by a resignation does not replace the palisade', () => {
