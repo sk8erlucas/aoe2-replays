@@ -11,7 +11,7 @@ python -m venv .venv
 .venv/Scripts/python -m pytest
 ```
 
-Desde código: `aoe2_parser.parse_replay(data: bytes) -> dict`. Lanza `UnsupportedVersion` o `CorruptReplay` (ambas `ReplayError`, con un `code` estable). `parse_replay_json(data)` devuelve el JSON ya serializado y además rechaza `NaN` e `Infinity`; es lo que usa la API.
+Desde código: `aoe2_parser.parse_replay(data: bytes) -> dict`. Lanza `UnsupportedVersion` o `CorruptReplay` (ambas `ReplayError`, con un `code` estable). Si no alcanza la memoria sale `MemoryError` tal cual, no un `ReplayError`: el archivo puede estar bien. La CLI muestra los dos como `error [code]: mensaje` y termina con 1. `parse_replay_json(data)` devuelve el JSON ya serializado y además rechaza `NaN` e `Infinity`; es lo que usa la API.
 
 Errores de `POST /parse`, siempre como `{ "error": { "code", "message" } }`: 400 y 422 (archivo inválido, o `memory_limit`: leerlo pasa el tope de memoria del worker, `PARSER_WORKER_MEMORY_MB`), 413 (`too_large`), 500 (`parser_error`), 503 (`parser_unavailable`: murió un worker y el pool se reinició, se puede reintentar) y 504 (`timeout`).
 

@@ -21,6 +21,9 @@ def main():
     except ReplayError as e:
         print(f'error [{e.code}]: {e.message}', file=sys.stderr)
         sys.exit(1)
+    except MemoryError:
+        print('error [memory_limit]: reading the replay takes too much memory', file=sys.stderr)
+        sys.exit(1)
 
     text = json.dumps(
         result, ensure_ascii=False, indent=2 if args.pretty else None, separators=None if args.pretty else (',', ':')
