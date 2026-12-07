@@ -16,6 +16,7 @@ Contexto y decisiones: [`docs/CONTEXT.md`](docs/CONTEXT.md), [`docs/DECISIONS.md
 | `packages/shared` | Tipos TypeScript del contrato JSON del parser | Solo tipos |
 | `apps/viewer` | Prototipo estático del visor para depurar, sin build | HTML + JS |
 | `tools/sprites` | Extrae los gráficos del juego a atlas WebP + `manifest.json` (`apps/web/public/sprites`); requiere el juego instalado | Python, numpy, Pillow, genieutils-py |
+| `tools/measure` | Mide el motor del visor contra lo que contó el juego (`object_totals`); correrlo antes y después de tocar el motor | Node |
 | `fixtures` | Replays de prueba, **fuera de git** | |
 
 Flujos:

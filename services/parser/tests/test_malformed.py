@@ -91,7 +91,7 @@ def test_chat_with_odd_fields_keeps_the_message(monkeypatch):
 @pytest.mark.parametrize('duration', [-1, parse.MAX_DURATION_MS + 1, 2**40])
 def test_match_clock_out_of_range(monkeypatch, duration):
     monkeypatch.setattr(parse, '_parse_header', lambda _: {})
-    monkeypatch.setattr(parse, '_parse_body', lambda *_: (duration, [], [], [], None))
+    monkeypatch.setattr(parse, '_parse_body', lambda *_: (duration, [], [], [], None, []))
     with pytest.raises(CorruptReplay, match='clock'):
         parse.parse_replay(struct.pack('<II', 9, 0) + b'\0')
 
