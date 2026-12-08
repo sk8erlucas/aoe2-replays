@@ -84,6 +84,33 @@ def test_rejects_truncated():
         parse_replay(SAMPLE.read_bytes()[:50_000])
 
 
+def test_objects_carry_their_look_and_amount(sample):
+    objects = sample['initial_objects']
+    looks = {}
+    for o in objects:
+        looks.setdefault(o['type_id'], set()).add(o['variant'])
+    # As many as frames their graphics have: lush bamboo 16, gold mine 7.
+    assert looks[1984] == set(range(16))
+    assert looks[66] == set(range(7))
+    assert {o['amount'] for o in objects if o['type_id'] == 66} == {800}
+    assert not any('amount' in o for o in objects if o['type_id'] == 1984)
+
+
+def test_dead_trees_are_left_out(sample):
+    trees = [(o['x'], o['y']) for o in sample['initial_objects'] if o['type_id'] == 1984]
+    assert len(trees) == len(set(trees))
+
+
+def test_recorder_camera_and_ratings(sample):
+    game = sample['game']
+    assert game['recorded_by'] == 8
+    start = game['players'][7]['start']
+    assert sample['camera'][0] == {'t': 104, **start}  # it opens on their town center
+    assert all(a['t'] < b['t'] for a, b in zip(sample['camera'], sample['camera'][1:], strict=False))
+    assert len(sample['camera']) < 100
+    assert {'leaderboard_id': 3, 'rating': 995, 'rank': None} in game['players'][2]['ratings']
+
+
 def test_names_and_legend(sample):
     assert sample['game']['players'][0]['civilization'] == 'Khmer'
     assert sample['map']['name'] == 'Black Forest'
@@ -171,7 +198,8 @@ def test_shift_queued_orders():
     queued = [e for e in orders if e.get('queued')]
     assert 0 < len(queued) < len(orders) * 0.3
     assert all(e['queued'] is True for e in queued)
-    assert not any('queued' in e for e in timeline if e['type'] not in ('MOVE', 'ORDER', 'BUILD'))
+    other = [e for e in timeline if 'queued' in e and e['type'] not in ('MOVE', 'ORDER', 'BUILD', 'WALL')]
+    assert all(e['type'] == 'SPECIAL' and e['order_id'] == 5 for e in other)
     last_build = {}
     after_build = 0
     for e in timeline:

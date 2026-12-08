@@ -2,6 +2,7 @@
 
 import io
 import json
+import math
 import struct
 
 from mgz import fast
@@ -103,21 +104,75 @@ def _map(header):
     }
 
 
+DEAD = 7  # object state
+WOOD, STONE = 1, 2
+RESOURCES = {0, WOOD, STONE, 3}  # food, wood, stone, gold
+TREE_WOOD = 100
+
+
 def _initial_objects(header):
     objects = []
     for p in header['players']:
         for o in p.get('objects', []):
-            objects.append(
-                {
-                    'id': o['instance_id'],
-                    'player': p['number'],
-                    'type_id': o['object_id'],
-                    'class_id': o['class_id'],
-                    'x': o['position']['x'],
-                    'y': o['position']['y'],
-                }
-            )
+            # Leftovers of the map's generation: trees already dead under the living ones.
+            if o['state'] == DEAD:
+                continue
+            item = {
+                'id': o['instance_id'],
+                'player': p['number'],
+                'type_id': o['object_id'],
+                'class_id': o['class_id'],
+                'x': o['position']['x'],
+                'y': o['position']['y'],
+                'variant': o['facet'],
+            }
+            amount = o['amount']
+            # Nearly every tree has the same wood: left out, as there are thousands.
+            usual = o['resource_id'] == WOOD and amount == TREE_WOOD
+            if o['resource_id'] in RESOURCES and 0 < amount < 1e6 and not usual:
+                item['amount'] = round(amount, 1)
+            objects.append(item)
     return objects
+
+
+# The recorder's camera: at most one point every CAMERA_STEP_MS, and only when it
+# moved CAMERA_STEP tiles (the file has one per game step, about 100,000 a match).
+CAMERA_STEP_MS = 250
+CAMERA_STEP = 1
+
+
+class _Camera:
+    def __init__(self):
+        self.points = []
+
+    def add(self, t, x, y):
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return
+        if self.points:
+            last = self.points[-1]
+            if t - last['t'] < CAMERA_STEP_MS or math.hypot(x - last['x'], y - last['y']) < CAMERA_STEP:
+                return
+        self.points.append({'t': t, 'x': round(x, 1), 'y': round(y, 1)})
+
+
+def _recorded_by(header, players):
+    owner = header['metadata'].get('owner_id')
+    return owner if any(p['number'] == owner for p in players) else None
+
+
+def _ratings(postgame):
+    """player number -> [{leaderboard_id, rating, rank}], from the end of the file."""
+    out = {}
+    for board in (postgame or {}).get('leaderboards', []):
+        for p in board['players']:
+            # Players count from 0 here. Rank -1: not ranked yet, or inactive.
+            entry = {
+                'leaderboard_id': board['id'],
+                'rating': p['rating'],
+                'rank': p['rank'] if p['rank'] > 0 else None,
+            }
+            out.setdefault(p['number'] + 1, []).append(entry)
+    return out
 
 
 def _event(t, action_type, payload):
@@ -160,6 +215,7 @@ def _parse_body(data, offset):
         raise CorruptReplay(f'could not parse body start: {e}') from e
     t = 0
     timeline, chat, totals, objects = [], [], [], []
+    camera = _Camera()
     postgame = None
     while True:
         try:
@@ -196,9 +252,11 @@ def _parse_body(data, offset):
                     'message': msg.get('message', ''),
                 }
             )
+        elif op_type is fast.Operation.VIEWLOCK:
+            camera.add(t, *payload)
         elif op_type is fast.Operation.POSTGAME:
             postgame = payload
-    return t, timeline, chat, totals, postgame, objects
+    return t, timeline, chat, totals, postgame, objects, camera.points
 
 
 def _legend(map_, objects, timeline):
@@ -223,13 +281,17 @@ def parse_replay(data: bytes) -> dict:
         raise CorruptReplay('header length points outside the file')
 
     header = _parse_header(data)
-    duration, timeline, chat, resource_totals, postgame, object_totals = _parse_body(data, header_len)
+    duration, timeline, chat, resource_totals, postgame, object_totals, camera = _parse_body(data, header_len)
     if not 0 <= duration <= MAX_DURATION_MS:
         raise CorruptReplay(f'match clock out of range: {duration}')
     de = header['de']
     save = header['save_version']
     map_ = _map(header)
     objects = _initial_objects(header)
+    players = _players(header)
+    ratings = _ratings(postgame)
+    for p in players:
+        p['ratings'] = ratings.get(p['number'], [])
 
     return {
         'schema_version': SCHEMA_VERSION,
@@ -247,7 +309,8 @@ def parse_replay(data: bytes) -> dict:
             'multiplayer': de['multiplayer'],
             'reveal_map': REVEAL_MAP.get(header['lobby'].get('reveal_map_id')),
             'world_time_ms': postgame.get('world_time') if postgame else None,
-            'players': _players(header),
+            'recorded_by': _recorded_by(header, players),
+            'players': players,
         },
         'map': map_,
         'initial_objects': objects,
@@ -255,6 +318,7 @@ def parse_replay(data: bytes) -> dict:
         'chat': chat,
         'resource_totals': resource_totals,
         'object_totals': object_totals,
+        'camera': camera,
         'legend': _legend(map_, objects, timeline),
     }
 

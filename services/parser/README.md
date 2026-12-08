@@ -27,6 +27,10 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
 - **Acciones**: [`vendor/mgz_actions.py`](src/aoe2_parser/vendor/mgz_actions.py) corrige `mgz.fast.actions` (también marcado `aoe2-replays patch`):
   - 68.9: `SPECIAL` y `UNGARRISON` tienen un byte más antes de los IDs (29 y 21) que lo que lee `mgz`, así que los IDs salían corridos un byte (28824 como 7378944). Se leen desde el final. Los replays guardados antes de este arreglo los traen mal; el visor los corrige al cargarlos.
   - `MOVE` y `ORDER` dicen si la orden se encoló con Shift: el segundo de los 6 bytes que `mgz` saltea después de `selected` vale 1. Sale como `"queued": true` (solo cuando lo está). `BUILD` lo trae en el byte 26 (el primero después del ID del edificio y un `short`): vale 1 en el 95 % de las construcciones que un grupo recibe a menos de 3 s de otra. Comprobado en 68.9: casi todas las órdenes así a aldeanos que acaban de recibir un `BUILD` van a un árbol, una mina o una oveja al lado del edificio, como "construir y después recolectar". El primero de esos bytes también vale 1 a veces (en pocos `MOVE`): sin identificar.
+  - Lo que `mgz` saltea o lee mal, comprobado en 10 partidas de 68.9 ([32](../../tasks/done/32-datos-sin-leer.md)): `UNGARRISON` con `target_id` saca solo esa unidad (`back_to_work: true` si vuelve a su trabajo); `BUILD` de una casa dice cuál de sus 3 dibujos tiene (`variant`); `DE_MULTI_GATHERPOINT` (punto de reunión de varios edificios), `DE_107_A` (aldeanos a refugiarse) y `DE_107_B` (un edificio; no se sabe qué hace) traen sus `object_ids`; el objeto de `DE_TRANSFORM` es el segundo número. `WALL` y la orden de guarecerse (`SPECIAL` 5) también dicen si se dieron con Shift.
+  - `SPECIAL` según `order_id`: 1 y 2 pliegan y despliegan trabuquetes, 4 saca de la cola, 5 guarece, 8 manda a depositar lo que llevan los aldeanos.
+- **Objetos del mapa**: `variant` es el cuadro de su gráfico: qué árbol, mina o planta es de las de su tipo, o hacia dónde mira una unidad o un animal (de 16). Los que el header marca como muertos (estado 7: de 100 a 200 árboles por partida, encimados sobre uno vivo) no se incluyen.
+- **Cámara**: el replay guarda dónde miraba quien grabó en cada paso (`VIEWLOCK`, unas 100 000 veces por partida). `camera` deja un punto cada vez que se movió una casilla o más, con 250 ms entre puntos como mínimo. El zoom no está.
 - **Terreno**: "Water, Shallow" (el río de Highland) es `water`: no se cruza a pie, a diferencia de "Shallows". Antes del 18/11/2026 salía como `shallows`; el visor decide por el nombre, así que los replays guardados se ven igual.
 - **Selección**: una orden sin `object_ids` es para la selección anterior del jugador. Las órdenes a unidades (`MOVE`, `ORDER`...) usan la última selección de unidades: un `DE_QUEUE`, `RESEARCH` o `GATHER_POINT` en el medio no la cambia (medido: ~120 órdenes por partida caen después de uno de esos).
 - Civilización, color y equipo salen de la sección DE (en la sección de jugadores del header esos campos no son confiables en 68.9). Posiciones iniciales y objetos salen de la sección de jugadores.
@@ -43,11 +47,15 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
     "population_limit": 200, "victory_type_id": 1, "starting_age_id": 0,
     "treaty_length": 0, "multiplayer": true,
     "reveal_map": "explored",       // normal | explored | all_visible | no_fog; null si no se encuentra (opcional)
+    "recorded_by": 8,               // jugador que grabó; null si no se sabe (opcional)
     "players": [{ "number": 1, "name": "…", "profile_id": 123, "civilization_id": 28, "civilization": "Khmer",
-                  "color_id": 1, "team_id": 2, "is_ai": false, "start": { "x": 121, "y": 22 } }]
+                  "color_id": 1, "team_id": 2, "is_ai": false, "start": { "x": 121, "y": 22 },
+                  // ELO en las tablas del juego (3: 1v1, 4: equipos), del final del archivo. Opcional.
+                  "ratings": [{ "leaderboard_id": 3, "rating": 995, "rank": null }] }]
   },
   "map": { "id": 12, "name": "Black Forest", "size": 220, "terrain": [/* size*size */], "elevation": [/* size*size */] },
-  "initial_objects": [{ "id": 31035, "player": 1, "type_id": 109, "class_id": 80, "x": 121, "y": 22 }],
+  "initial_objects": [{ "id": 31035, "player": 1, "type_id": 109, "class_id": 80, "x": 121, "y": 22,
+                         "variant": 7 }],  // y "amount": comida, madera, piedra u oro que tiene; falta si no tiene, o en árboles con los 100 de siempre
   "timeline": [{ "t": 3187, "type": "RESEARCH", "player": 1, "technology_id": 22, "object_ids": [31035] }],
   "chat": [{ "t": 31454, "player": 3, "channel": 0, "message": "gg" }],
   // Recursos en reserva de cada jugador (comida + madera + oro + piedra) según el juego, cada ~17 s.
@@ -63,6 +71,8 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
     "id_sum": 406801,               // suma de sus id
     "position_sum": 235900          // suma de x + y, por 100
   } } }],
+  // Dónde estaba centrada la cámara de quien grabó. Opcional.
+  "camera": [{ "t": 104, "x": 98, "y": 201 }],
   // Solo los IDs que aparecen en esta partida. name puede ser null si aocref no lo conoce.
   "legend": {
     "terrain": { "113": { "name": null, "category": "forest" } },
@@ -72,7 +82,7 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
 }
 ```
 
-`terrain` y `elevation`: el tile (x, y) está en el índice `y * size + x`. Los IDs de terreno pasan de 127 ("Forest, Spruce" es 131): hasta el 22/11/2026 salían negativos (−125) porque `mgz` los leía con signo; el visor corrige los replays guardados antes. `reveal_map` es la opción "Revelar mapa" de la sala: con `explored` el terreno se ve desde el inicio pero la niebla de guerra sigue ocultando al enemigo. En el save 68.9 `mgz` lee la sala en un lugar equivocado; el parche la busca cerca del final del header por el tamaño del mapa y la población. `resource_totals` sale de los `sync` de DE (`total_res` de `mgz.fast`): es el número que tenía el juego, no una estimación; no viene separado por recurso. `object_totals` sale de los mismos `sync` ([`vendor/mgz_sync.py`](src/aoe2_parser/vendor/mgz_sync.py)); comprobado en 68.9 con jugadores que todavía no se movieron, donde las sumas dan exactas con los objetos del header (el centro urbano cuenta 5 de sus 6 partes: falta la 890). `color_id` es base 0 (0 azul … 7 naranja). Categorías de terreno: `grass forest water deep_water shallows sand road snow farm rock`; de objetos: `tree gold stone berries relic animal unit building decoration`. Los nombres salen de `aocref` (instalado, no copiado: no tiene licencia publicada); las categorías y los overrides para IDs nuevos están en [`reference.py`](src/aoe2_parser/reference.py). Los campos de cada evento del `timeline` dependen del `type` (los que da `mgz.fast`, con `player_id` renombrado a `player`). `MOVE`, `ORDER` y `BUILD` llevan además `queued: true` si se dieron con Shift (opcional: los replays parseados antes del 03/12/2026 no lo traen).
+`terrain` y `elevation`: el tile (x, y) está en el índice `y * size + x`. Los IDs de terreno pasan de 127 ("Forest, Spruce" es 131): hasta el 22/11/2026 salían negativos (−125) porque `mgz` los leía con signo; el visor corrige los replays guardados antes. `reveal_map` es la opción "Revelar mapa" de la sala: con `explored` el terreno se ve desde el inicio pero la niebla de guerra sigue ocultando al enemigo. En el save 68.9 `mgz` lee la sala en un lugar equivocado; el parche la busca cerca del final del header por el tamaño del mapa y la población. `resource_totals` sale de los `sync` de DE (`total_res` de `mgz.fast`): es el número que tenía el juego, no una estimación; no viene separado por recurso. `object_totals` sale de los mismos `sync` ([`vendor/mgz_sync.py`](src/aoe2_parser/vendor/mgz_sync.py)); comprobado en 68.9 con jugadores que todavía no se movieron, donde las sumas dan exactas con los objetos del header (el centro urbano cuenta 5 de sus 6 partes: falta la 890). `color_id` es base 0 (0 azul … 7 naranja). Categorías de terreno: `grass forest water deep_water shallows sand road snow farm rock`; de objetos: `tree gold stone berries relic animal unit building decoration`. Los nombres salen de `aocref` (instalado, no copiado: no tiene licencia publicada); las categorías y los overrides para IDs nuevos están en [`reference.py`](src/aoe2_parser/reference.py). Los campos de cada evento del `timeline` dependen del `type` (los que da `mgz.fast`, con `player_id` renombrado a `player`). `MOVE`, `ORDER` y `BUILD` llevan además `queued: true` si se dieron con Shift (opcional: los replays parseados antes del 03/12/2026 no lo traen). `variant`, `amount`, `recorded_by`, `ratings`, `camera` y `back_to_work` están desde el 08/12/2026.
 
 ## Pendiente
 
