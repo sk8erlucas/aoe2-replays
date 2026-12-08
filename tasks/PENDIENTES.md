@@ -27,11 +27,11 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ## Automático (se puede avanzar sin vos)
 
 ### Motor del visor (estimaciones)
-- [ ] **Usar `object_totals` en el motor** ([28](./done/28-datos-exactos-del-juego.md)): cuando entre dos `sync` nace o muere un solo objeto, la resta de `id_sum` da su ID exacto. La de `type_sum` da su tipo solo si ningún otro objeto cambió de tipo en el medio (un aldeano cambia al cambiar de oficio). Sirve para vincular IDs y para el oficio de los aldeanos. Las bajas ya se usan ([29](./done/29-peleas-y-bajas.md)).
-- [ ] **Medir posiciones** con `position_sum` (100 × suma de x + y) y separar los proyectiles de la cantidad en las peleas ([28](./done/28-datos-exactos-del-juego.md)).
+- [ ] **`object_totals`, lo que falta** ([32](./done/32-datos-sin-leer.md)): los nacimientos de a uno ya fechan los IDs. Queda usar los intervalos con dos o más, vincular edificios por su ID exacto y el oficio de los aldeanos (`type_sum`).
+- [ ] **Posiciones**: `tools/measure` ya las compara con `position_sum`. Lo peor es pasado el minuto 40 (4,6 casillas típicas). Falta separar los proyectiles de la cantidad en las peleas ([28](./done/28-datos-exactos-del-juego.md), [32](./done/32-datos-sin-leer.md)).
 - [ ] **Peleas**: responder al que pega desde lejos, juntarse antes de atacar; conversiones de monjes, Química y Balística, altura; barcos ([25](./done/25-bosques-flechas-y-soldados.md), [29](./done/29-peleas-y-bajas.md), [30](./done/30-unidades-encimadas.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
-- [ ] `SPECIAL` con `order_id` 8 (grupos de aldeanos, sin objetivo) y 1 (militares): sin identificar ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
+- [ ] Órdenes identificadas que el motor todavía no muestra: el viaje a depositar (`SPECIAL` 8), el trabuquete que se pliega y despliega (`SPECIAL` 1 y 2), formaciones, exploración automática, puertas trabadas (`GATE`) y murallas encoladas con Shift. `DE_107_B`: sin identificar (3 casos) ([32](./done/32-datos-sin-leer.md)).
 - [ ] Colas con Shift: lo que se encola después de recolectar o pelear contra unidades se descarta (recolectar no termina en el motor), y el primer byte de los 6 que saltea `mgz` en `MOVE` (vale 1 en pocos casos) está sin identificar. Una cola que el jugador corta con otra orden deja cimientos sin constructor, que se levantan solos como antes.
 - [ ] Curación, lo que falta: que el monje camine hasta el herido y el costo de reparar.
 - [ ] Recorridos, lo que falta: viajes a depositar que rodeen edificios, minas y arbustos como obstáculos, postes de las puertas en diagonal ([31](./done/31-edificios-y-resultados.md)).
@@ -41,6 +41,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] Costo del motor (~2-10 s en partidas largas de 8, medido el 08/12/2026): si molesta en celulares, armar la partida en un Web Worker ([16](./done/16-animales-ids-y-video.md)).
 
 ### Visores y análisis
+- [ ] Mostrar el ELO de cada jugador en los replays subidos: el parser ya lo da (`ratings`). Falta saber si es el de antes o el de después de la partida ([32](./done/32-datos-sin-leer.md)).
 - [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte) ([18](./done/18-visores-de-partida.md)).
 - [ ] Más estadísticas por jugador: build orders y APM promedio (piden bajar y procesar sus replays) ([09](./done/09-partidas-online.md)).
 - [ ] Páginas por mapa y por civilización (`/maps`, `/civs`), lo que falta: build orders comunes ([10](./done/10-seo-y-redes.md)).
