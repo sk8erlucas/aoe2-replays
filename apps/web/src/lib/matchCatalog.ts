@@ -2,19 +2,28 @@
 // Players' names never get here. Pure, so it is testable.
 import { matchPath, nameSlug, teamSizes } from "./matchSlug.ts";
 
-export type CatalogRow = { id: string; mapName: string | null; durationMs: number; players: unknown };
+export type CatalogRow = { id: string; mapName: string | null; durationMs: number; players: unknown; results?: unknown };
 export type CatalogMatch = { id: string; path: string; map: string | null; size: string | null; durationMs: number; civs: string[] };
-export type Count = { slug: string; name: string; games: number };
+export type FeaturedMatch = CatalogMatch & { rating: number };
+/** `won` of the `decided` matches: those with a known result and the civilization on one side only. */
+export type Count = { slug: string; name: string; games: number; won: number; decided: number };
 export type Group = Count & {
   medianMs: number;
   /** The other side, most played first: civilizations on a map, maps of a civilization. */
   played: Count[];
   latest: CatalogMatch[];
 };
-export type Catalog = { maps: Group[]; civs: Group[] };
+export type Catalog = { maps: Group[]; civs: Group[]; featured: FeaturedMatch[] };
 
 /** Groups with fewer matches say too little for a search engine. */
 export const MIN_INDEXED = 3;
+/** With fewer decided matches a win rate is mostly luck. */
+export const MIN_DECIDED = 5;
+// Featured: the best rated of the latest matches, leaving out early resignations.
+const FEATURED = 6;
+const FEATURED_FROM = 500;
+const FEATURED_MIN_RATING = 1500;
+const FEATURED_MIN_MS = 10 * 60_000;
 const TOP = 10;
 const LATEST = 20;
 
@@ -24,23 +33,51 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 }
 
+/** Share of wins, 0 to 100, or null with too few decided matches. */
+export function winRate({ won, decided }: Pick<Count, "won" | "decided">): number | null {
+  return decided >= MIN_DECIDED ? Math.round((won / decided) * 100) : null;
+}
+
+type Result = { won: boolean; rating: number | null };
+
+/** Stored results by profile id. */
+function readResults(value: unknown): Map<number, Result> {
+  const out = new Map<number, Result>();
+  for (const r of Array.isArray(value) ? (value as Array<Record<string, unknown> | null>) : []) {
+    if (typeof r?.profile_id !== "number" || typeof r.won !== "boolean") continue;
+    out.set(r.profile_id, { won: r.won, rating: typeof r.rating === "number" ? r.rating : null });
+  }
+  return out;
+}
+
+/** Did the side with this civilization win? Null if both had it or it isn't known. */
+type Won = boolean | null;
+
+function tally(count: Pick<Count, "won" | "decided">, won: Won) {
+  if (won == null) return;
+  count.decided++;
+  if (won) count.won++;
+}
+
 const byGames = (a: Count, b: Count) => b.games - a.games || a.name.localeCompare(b.name);
 
 class Grouping {
-  #groups = new Map<string, { name: string; matches: CatalogMatch[]; played: Map<string, Count> }>();
+  #groups = new Map<string, { name: string; matches: CatalogMatch[]; played: Map<string, Count>; won: number; decided: number }>();
 
   /** A match counts once per group and per name, however many players picked the same civilization. */
-  add(name: string | null, match: CatalogMatch, others: Array<string | null>) {
+  add(name: string | null, match: CatalogMatch, others: Array<{ name: string | null; won: Won }>, won: Won = null) {
     const slug = nameSlug(name);
     if (!name || !slug) return;
     let group = this.#groups.get(slug);
-    if (!group) this.#groups.set(slug, (group = { name, matches: [], played: new Map() }));
+    if (!group) this.#groups.set(slug, (group = { name, matches: [], played: new Map(), won: 0, decided: 0 }));
     group.matches.push(match);
+    tally(group, won);
     for (const other of others) {
-      const otherSlug = nameSlug(other);
-      if (!other || !otherSlug) continue;
-      const count = group.played.get(otherSlug) ?? { slug: otherSlug, name: other, games: 0 };
+      const otherSlug = nameSlug(other.name);
+      if (!other.name || !otherSlug) continue;
+      const count = group.played.get(otherSlug) ?? { slug: otherSlug, name: other.name, games: 0, won: 0, decided: 0 };
       count.games++;
+      tally(count, other.won);
       group.played.set(otherSlug, count);
     }
   }
@@ -51,6 +88,8 @@ class Grouping {
         slug,
         name: g.name,
         games: g.matches.length,
+        won: g.won,
+        decided: g.decided,
         medianMs: median(g.matches.map((m) => m.durationMs)),
         played: [...g.played.values()].sort(byGames).slice(0, TOP),
         latest: g.matches.slice(0, LATEST),
@@ -63,10 +102,22 @@ class Grouping {
 export function buildCatalog(rows: CatalogRow[]): Catalog {
   const maps = new Grouping();
   const civs = new Grouping();
-  for (const row of rows) {
-    const picks = (Array.isArray(row.players) ? row.players : [])
-      .map((p) => (p as { civilization?: unknown } | null)?.civilization)
-      .filter((c): c is string => typeof c === "string" && c !== "");
+  const rated: FeaturedMatch[] = [];
+  for (const [i, row] of rows.entries()) {
+    const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown } | null>;
+    const results = readResults(row.results);
+    const picks: string[] = [];
+    const wonWith = new Map<string, Won>();
+    const ratings: number[] = [];
+    for (const p of players) {
+      const result = results.get(Number(p?.profile_id ?? NaN));
+      if (result?.rating != null) ratings.push(result.rating);
+      const civ = p?.civilization;
+      if (typeof civ !== "string" || civ === "") continue;
+      picks.push(civ);
+      const won = result?.won ?? null;
+      wonWith.set(civ, wonWith.has(civ) && wonWith.get(civ) !== won ? null : won);
+    }
     const match: CatalogMatch = {
       id: row.id,
       path: matchPath(row.id, row.mapName, row.players),
@@ -75,9 +126,14 @@ export function buildCatalog(rows: CatalogRow[]): Catalog {
       durationMs: row.durationMs,
       civs: picks,
     };
-    const different = [...new Set(picks)];
-    maps.add(row.mapName, match, different);
-    for (const civ of different) civs.add(civ, match, [row.mapName]);
+    maps.add(row.mapName, match, [...wonWith].map(([name, won]) => ({ name, won })));
+    for (const [civ, won] of wonWith) civs.add(civ, match, [{ name: row.mapName, won }], won);
+    // Everyone's rating is known: one strong player doesn't make the match.
+    if (i < FEATURED_FROM && row.durationMs >= FEATURED_MIN_MS && ratings.length > 1 && ratings.length === players.length) {
+      const rating = Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length);
+      if (rating >= FEATURED_MIN_RATING) rated.push({ ...match, rating });
+    }
   }
-  return { maps: maps.list(), civs: civs.list() };
+  const featured = rated.sort((a, b) => b.rating - a.rating).slice(0, FEATURED);
+  return { maps: maps.list(), civs: civs.list(), featured };
 }

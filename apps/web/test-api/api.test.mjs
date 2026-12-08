@@ -9,6 +9,8 @@ import { HIDDEN, LIMITS, parsedReplay, startSite } from "./server.mjs";
 const MATCH = "516586396";
 const STALE_MATCH = "400000001";
 const OLD_PARSER_MATCH = "516586397";
+/** Stored with results and high ratings, for the home page. */
+const RATED_MATCHES = ["516586401", "516586402", "516586403"];
 const EXPIRED = "expired-replay-id-0000";
 const PASSWORD = "correct horse battery";
 const ANOTHER_SITE = "https://evil.example";
@@ -30,6 +32,11 @@ before(async () => {
   site = await startSite(async (sql) => {
     await insertMatch(sql, MATCH, new Date());
     await insertMatch(sql, OLD_PARSER_MATCH, new Date(), 0);
+    for (const [i, id] of RATED_MATCHES.entries()) {
+      await insertMatch(sql, id, new Date());
+      const results = [1001, 1002].map((profile_id, k) => ({ profile_id, won: k === 0, rating: 2000 + 100 * i }));
+      await sql.query("UPDATE matches SET results = $2 WHERE id = $1", [id, JSON.stringify(results)]);
+    }
     await insertMatch(sql, STALE_MATCH, new Date(Date.now() - 91 * 86400_000));
     await sql.query(
       `INSERT INTO replays (id, manage_token_hash, is_public, expires_at, schema_version, game_version, save_version,
@@ -676,6 +683,27 @@ test("matches by map and by civilization: lists, pages without player names, and
   }
   for (const path of ["/maps/nothing", "/civs/nothing", "/maps/__proto__"]) expect(await b.call("GET", path), 404);
   assert.ok((await get("/sitemap.xml")).includes("/maps</loc>"));
+});
+
+test("the home page features the best rated matches, without player names", async () => {
+  const html = expect(await browser().call("GET", "/", { headers: { "accept-language": "en" } }), 200).bytes.toString();
+  assert.ok(html.includes("Featured matches"));
+  const at = [...RATED_MATCHES].reverse().map((id) => html.indexOf(`/m/${id}-black-forest-1v1`));
+  assert.ok(at.every((i) => i > 0) && at[0] < at[1] && at[1] < at[2], "best rated first");
+  assert.ok(html.includes("average ELO 2200"));
+  assert.ok(!html.includes("Player 1"));
+});
+
+test("who won is stored when a match is opened, once it is decided", async () => {
+  const stored = async () => (await site.sql.query("SELECT results FROM matches WHERE id = $1", [OLD_PARSER_MATCH])).rows[0].results;
+  const open = () => browser().call("GET", `/m/${OLD_PARSER_MATCH}-black-forest-1v1`);
+  assert.equal(await stored(), null);
+  const team = (profileId, won) => ({ teamId: won ? 1 : 2, players: [{ profileId, name: "?", won, rating: 1200 }] });
+  site.upstream.matches.push({ matchId: Number(OLD_PARSER_MATCH), teams: [team(1001, true), team(1002, false)] });
+  expect(await open(), 200);
+  // Stored after answering.
+  for (let i = 0; i < 50 && !(await stored()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await stored(), [{ profile_id: 1001, won: true, rating: 1200 }, { profile_id: 1002, won: false, rating: 1200 }]);
 });
 
 test("link previews are images, for a stored match and for an unknown one", async () => {

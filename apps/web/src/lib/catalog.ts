@@ -12,7 +12,7 @@ async function load(): Promise<Catalog> {
     await db().match.findMany({
       orderBy: { importedAt: "desc" },
       take: MAX_MATCHES,
-      select: { id: true, mapName: true, durationMs: true, players: true },
+      select: { id: true, mapName: true, durationMs: true, players: true, results: true },
     }),
   );
 }

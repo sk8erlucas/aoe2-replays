@@ -5,12 +5,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatTime } from "@aoe2-replays/viewer";
 import { matchCatalog } from "@/lib/catalog";
-import { MIN_INDEXED, type Count } from "@/lib/matchCatalog";
+import { MIN_DECIDED, MIN_INDEXED, winRate, type Count } from "@/lib/matchCatalog";
 import { pageMeta, serverMessages } from "@/lib/pageMeta";
 
 export type CatalogKind = "maps" | "civs";
 
 const other = (kind: CatalogKind): CatalogKind => (kind === "maps" ? "civs" : "maps");
+const percent = (c: Count) => {
+  const rate = winRate(c);
+  return rate == null ? "—" : `${rate}%`;
+};
 const minutes = (ms: number) => Math.max(1, Math.round(ms / 60_000));
 
 async function groupOf(kind: CatalogKind, slug: string) {
@@ -50,6 +54,7 @@ export async function CatalogListPage({ kind }: { kind: CatalogKind }) {
                   <tr>
                     <th scope="col">{kind === "maps" ? t.profile.maps : t.profile.civs}</th>
                     <th scope="col">{t.profile.games}</th>
+                    {kind === "civs" && <th scope="col">{t.profile.winRate}</th>}
                     <th scope="col">{c.median}</th>
                   </tr>
                 </thead>
@@ -60,13 +65,16 @@ export async function CatalogListPage({ kind }: { kind: CatalogKind }) {
                         <Link href={`/${kind}/${g.slug}`}>{g.name}</Link>
                       </th>
                       <td>{g.games}</td>
+                      {kind === "civs" && <td>{percent(g)}</td>}
                       <td>{formatTime(g.medianMs)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="catalog-note">{c.sample}</p>
+            <p className="catalog-note">
+              {c.sample} {kind === "civs" && c.winRateNote(MIN_DECIDED)}
+            </p>
           </>
         ) : (
           <p className="catalog-note">{groups ? c.empty : c.unavailable}</p>
@@ -79,7 +87,7 @@ export async function CatalogListPage({ kind }: { kind: CatalogKind }) {
   );
 }
 
-function PlayedTable({ kind, label, rows, games }: { kind: CatalogKind; label: string; rows: Count[]; games: string }) {
+function PlayedTable({ kind, label, rows, games, wins }: { kind: CatalogKind; label: string; rows: Count[]; games: string; wins: string }) {
   return (
     <div className="table-scroll catalog-table">
       <table className="stats ratings">
@@ -87,6 +95,7 @@ function PlayedTable({ kind, label, rows, games }: { kind: CatalogKind; label: s
           <tr>
             <th scope="col">{label}</th>
             <th scope="col">{games}</th>
+            <th scope="col">{wins}</th>
           </tr>
         </thead>
         <tbody>
@@ -96,6 +105,7 @@ function PlayedTable({ kind, label, rows, games }: { kind: CatalogKind; label: s
                 <Link href={`/${kind}/${r.slug}`}>{r.name}</Link>
               </th>
               <td>{r.games}</td>
+              <td>{percent(r)}</td>
             </tr>
           ))}
         </tbody>
@@ -124,6 +134,7 @@ export async function CatalogGroupPage({ kind, slug }: { kind: CatalogKind; slug
               label={kind === "maps" ? t.profile.civs : t.profile.maps}
               rows={group.played}
               games={t.profile.games}
+              wins={t.profile.winRate}
             />
           </section>
         )}
@@ -140,7 +151,9 @@ export async function CatalogGroupPage({ kind, slug }: { kind: CatalogKind; slug
             ))}
           </ul>
         </section>
-        <p className="catalog-note">{c.sample}</p>
+        <p className="catalog-note">
+          {c.sample} {c.winRateNote(MIN_DECIDED)}
+        </p>
         <p className="guide-back">
           <Link href={`/${kind}`}>{kind === "maps" ? c.mapsTitle : c.civsTitle}</Link>
         </p>

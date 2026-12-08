@@ -100,6 +100,9 @@ const es = {
     uploadTitle: "Subí tu replay",
     ownedTitle: "Tus replays en este navegador",
     watchedTitle: "Partidas de los que seguís",
+    featuredTitle: "Partidas destacadas",
+    featuredLead: "Las de ELO más alto entre las últimas que se abrieron acá.",
+    featuredRating: (rating: number) => `ELO promedio ${rating}`,
     featuresTitle: "Qué podés hacer",
     features: {
       close: {
@@ -262,6 +265,8 @@ const es = {
     civsPlayed: "Civilizaciones más jugadas",
     mapsPlayed: "Mapas más jugados",
     sample: "Son solo las partidas que alguien abrió acá: no representan a todas las que se juegan.",
+    winRateNote: (min: number) =>
+      `El % de victorias cuenta las partidas con resultado conocido y la civilización en un solo bando; con menos de ${min} no se muestra.`,
     empty: "Todavía no hay partidas guardadas. Buscá un jugador y abrí una.",
     unavailable: "No pudimos leer las partidas. Probá de nuevo en un rato.",
   },
@@ -899,6 +904,9 @@ const en: Messages = {
     uploadTitle: "Upload your replay",
     ownedTitle: "Your replays in this browser",
     watchedTitle: "From the players you follow",
+    featuredTitle: "Featured matches",
+    featuredLead: "The highest rated among the latest ones opened here.",
+    featuredRating: (rating: number) => `average ELO ${rating}`,
     featuresTitle: "What you can do",
     features: {
       close: {
@@ -1061,6 +1069,8 @@ const en: Messages = {
     civsPlayed: "Most played civilizations",
     mapsPlayed: "Most played maps",
     sample: "These are only the matches someone opened here: they don't represent every match played.",
+    winRateNote: (min: number) =>
+      `Win rates count matches with a known result and the civilization on one side only; with fewer than ${min} they aren't shown.`,
     empty: "No matches stored yet. Search for a player and open one.",
     unavailable: "We couldn't read the matches. Try again in a while.",
   },

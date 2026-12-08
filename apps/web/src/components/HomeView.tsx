@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { formatTime } from "@aoe2-replays/viewer";
 import { DemoVideo } from "@/components/DemoVideo";
 import { OverlayShowcase } from "@/components/OverlayShowcase";
@@ -16,7 +16,7 @@ import { listOwned, rememberOwned, type OwnedReplay } from "@/lib/owned";
 
 const ROMAN = ["I", "II", "III"];
 
-export default function Home() {
+export function HomeView({ featured }: { featured: ReactNode }) {
   const router = useRouter();
   const { t, locale } = useI18n();
   const h = t.home;
@@ -70,6 +70,8 @@ export default function Home() {
           ))}
         </ol>
       </section>
+
+      {featured}
 
       <section className="section container narrow" id="upload">
         <h2 className="section-title">{h.uploadTitle}</h2>
