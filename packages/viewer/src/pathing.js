@@ -391,21 +391,21 @@ class MinHeap {
   }
 
   pop() {
-    const top = this.items[0];
-    const item = this.items[--this.size];
-    const key = this.keys[this.size];
+    const { items, keys } = this;
+    const size = --this.size;
+    const top = items[0];
+    const item = items[size];
+    const key = keys[size];
     let i = 0;
-    for (;;) {
-      let c = 2 * i + 1;
-      if (c >= this.size) break;
-      if (c + 1 < this.size && this.keys[c + 1] < this.keys[c]) c++;
-      if (this.keys[c] >= key) break;
-      this.items[i] = this.items[c];
-      this.keys[i] = this.keys[c];
+    for (let c = 1; c < size; c = 2 * i + 1) {
+      if (c + 1 < size && keys[c + 1] < keys[c]) c++;
+      if (keys[c] >= key) break;
+      items[i] = items[c];
+      keys[i] = keys[c];
       i = c;
     }
-    this.items[i] = item;
-    this.keys[i] = key;
+    items[i] = item;
+    keys[i] = key;
     return top;
   }
 }

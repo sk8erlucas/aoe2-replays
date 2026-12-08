@@ -41,7 +41,7 @@ function el(tag, props = {}, children = []) {
 }
 
 async function load(data) {
-  replay = new Replay(toGameOrientation(data), { gameData: await gameDataReady });
+  replay = await Replay.build(toGameOrientation(data), { gameData: await gameDataReady });
   renderer = new Renderer(els.canvas, replay);
   renderer.resize();
   const first = replay.latestFocus(0) ?? replay.focusOf(replay.players[0]?.number ?? 1, 0);

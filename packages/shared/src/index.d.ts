@@ -16,7 +16,7 @@ export interface Player {
   team_id: number;
   is_ai: boolean;
   start: Point | null;
-  /** Ratings in the game's leaderboards (3: 1v1 random map, 4: team random map), from the end of the file. Optional: older replays lack it. */
+  /** Ratings before the match in the game's leaderboards (3: 1v1 random map, 4: team random map), from the end of the file. Optional: older replays lack it. */
   ratings?: { leaderboard_id: number; rating: number; rank: number | null }[];
 }
 
