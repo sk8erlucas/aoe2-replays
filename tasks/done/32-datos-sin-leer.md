@@ -32,16 +32,16 @@ Se revisaron byte a byte las operaciones, las acciones y los objetos del header 
 
 | | Antes | Ahora |
 |---|---|---|
-| IDs en la unidad que salió a menos de 10 s de su creación | 58,7 % | 87,7 % |
-| Posición media, minutos 10 a 20 (casillas de error típico) | 0,81 | 0,74 |
-| Posición media, minutos 20 a 30 | 0,96 | 1,00 |
-| Posición media, minutos 30 a 40 | 1,50 | 1,44 |
-| Posición media, desde el minuto 40 | 5,47 | 4,57 |
-| Muertes a tiempo | 86,8 % | 87,1 % |
+| IDs en la unidad que salió a menos de 10 s de su creación | 58,7 % | 88,9 % |
+| Posición media, minutos 10 a 20 (casillas de error típico) | 0,81 | 0,73 |
+| Posición media, minutos 20 a 30 | 0,96 | 0,99 |
+| Posición media, minutos 30 a 40 | 1,50 | 1,48 |
+| Posición media, desde el minuto 40 | 5,47 | 4,50 |
+| Muertes a tiempo | 86,8 % | 87,5 % |
 | Muertes que el motor nunca tiene | 2,8 % | 3,1 % |
-| Aldeanos que llevan su carga, a través de un edificio | 0,92 % | 1,17 % |
+| Aldeanos que llevan su carga, a través de un edificio | 0,92 % | 1,21 % |
 
-Las unidades que atacan quietas suben un 48 % (de 41 776 a 61 686 muestras). Viene de los nacimientos: sin ellos vuelve a lo de antes. No hay un dato del juego para compararlo directamente; la posición media desde el minuto 40, que es donde más se pelea, mejora.
+Las unidades que atacan quietas suben un 52 % (de 41 776 a 63 615 muestras). Viene de los nacimientos: sin ellos vuelve a lo de antes. No hay un dato del juego para compararlo directamente; la posición media desde el minuto 40, que es donde más se pelea, mejora.
 
 ## Sin comprobar
 - Que la dirección inicial de unidades y animales use el mismo orden que los cuadros del gráfico.

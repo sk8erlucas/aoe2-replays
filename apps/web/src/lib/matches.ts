@@ -28,6 +28,10 @@ const DAY_MS = 86400_000;
  * buildings and units let out one by one (08/12/2026).
  */
 export const MATCH_PARSER_REVISION = 6;
+// While a new version goes out, the parser can still be the old one: what it gives
+// doesn't count as this revision. Update it with the revision: something every
+// replay has since then.
+const isCurrent = (data: ReplayData) => data.camera != null;
 // Longest a viewer waits for a refresh before getting the stored copy.
 const REFRESH_WAIT_MS = 20_000;
 
@@ -108,6 +112,7 @@ async function refreshMatch(id: string, profileId: string): Promise<Uint8Array |
           if (parsed.status !== 502 && parsed.status !== 503) await markRevision(id);
           return null;
         }
+        if (!isCurrent(parsed.data)) return null; // tried again on another visit
         const stored = storedGame(parsed.data, parsed.raw);
         await db().match.update({ where: { id }, data: { ...stored, parserRevision: MATCH_PARSER_REVISION } });
         return stored.data;
@@ -243,7 +248,12 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
     if (!parsed.ok) throw new ImportError(parsed.status, parsed.code, parsed.message);
     await db().match.upsert({
       where: { id: matchId },
-      create: { id: matchId, sourceProfileId: source, parserRevision: MATCH_PARSER_REVISION, ...storedGame(parsed.data, parsed.raw) },
+      create: {
+        id: matchId,
+        sourceProfileId: source,
+        parserRevision: isCurrent(parsed.data) ? MATCH_PARSER_REVISION : MATCH_PARSER_REVISION - 1,
+        ...storedGame(parsed.data, parsed.raw),
+      },
       update: {},
     });
     void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});

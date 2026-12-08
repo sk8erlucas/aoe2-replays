@@ -860,20 +860,21 @@ export class Replay {
   // trained and that is still unbound; if there is none, spawn it at their start.
   // `want` ('villager' or 'military', from the kind of order) picks among them
   // first, so an army sent to attack does not take over the newest villagers.
-  #resolveUnit(id, player, t, want = null) {
+  // `among`: units it has to be one of, if any of them is still unbound.
+  #resolveUnit(id, player, t, want = null, among = []) {
     const known = this.unitById.get(id);
     if (known) return known;
     if (this.buildingById.has(id) || this.laterBuildings?.has(id)) return null;
     want = this.idWants?.get(id) ?? want;
+    const free = among.filter((u) => u.id == null && u.player === player && u.removedAt > t);
     const planned = this.trainedByKey.get(this.plannedIds.get(id));
-    if (planned && planned.id == null && planned.player === player) return this.#bind(planned, id, t);
+    if (planned && planned.id == null && planned.player === player && (!free.length || free.includes(planned))) return this.#bind(planned, id, t);
     // Prefer the unit trained when this ID was created (IDs grow in creation
     // order), then one already out of its building, then the kind the order wants.
     const [from, to] = this.#idWindow(id);
     const gap = (u) => (u.spawnT < from ? from - u.spawnT : u.spawnT > to ? u.spawnT - to : 0);
     const kindMiss = (u) => (want && this.#kindOf(u) !== want ? 1 : 0);
-    const unbound = this.units
-      .filter((u) => u.id == null && u.player === player && u.removedAt > t)
+    const unbound = (free.length ? free : this.units.filter((u) => u.id == null && u.player === player && u.removedAt > t))
       .sort((a, b) => kindMiss(a) - kindMiss(b) || Math.round((gap(a) - gap(b)) / 5000)
         || (a.spawnT > t) - (b.spawnT > t) || a.spawnT - b.spawnT);
     if (unbound[0]) return this.#bind(unbound[0], id, t);
@@ -1065,7 +1066,8 @@ export class Replay {
         continue;
       } else if (e.type === 'BACK_TO_WORK' || e.type === 'UNGARRISON') {
         // Clicked on one unit inside: only that one comes out.
-        const one = e.type === 'UNGARRISON' && e.target_id >= 0 ? this.#resolveUnit(e.target_id, e.player, e.t) : null;
+        const inside = ids.flatMap((id) => [...(this.buildingById.get(id)?.garrisoned ?? [])]);
+        const one = e.type === 'UNGARRISON' && e.target_id >= 0 ? this.#resolveUnit(e.target_id, e.player, e.t, null, inside) : null;
         for (const id of ids) {
           const b = this.buildingById.get(id);
           if (b && b.player === e.player) this.#ungarrison(b, e.t, e.type === 'BACK_TO_WORK' || !!e.back_to_work, one);
@@ -1487,7 +1489,13 @@ export class Replay {
   #garrison(units, building, t) {
     let i = 0;
     for (const unit of units) {
-      if (!unit || unit.player !== building.player || unit.removedAt <= t || unit.garrison) continue;
+      if (!unit || unit.player !== building.player || unit.removedAt <= t) continue;
+      if (unit.garrison) {
+        // Sent there again. Another building: it was out, as with any order (or its building fell).
+        const { building: old } = unit.garrison;
+        if (old === building) continue;
+        this.#outside(unit, Math.min(t, old.removedAt));
+      }
       const resume = { resource: this.gatherers.get(unit) ?? null, kind: unit.activityAt(t), farm: unit.farm ?? null };
       if (unit.id != null) this.#leaveWall(unit.id, t);
       this.#stopGathering(unit, t);
@@ -1566,7 +1574,7 @@ export class Replay {
   // The villagers a town bell sends inside: the nearest ones of its player.
   #bellVillagers(tc, t) {
     return this.units
-      .filter((u) => u.player === tc.player && u.spawnT <= t && u.removedAt > t && !u.garrison && this.#isVillager(u))
+      .filter((u) => u.player === tc.player && u.spawnT <= t && u.removedAt > t && !(u.garrison?.building.removedAt > t) && this.#isVillager(u))
       .map((u) => {
         const at = u.positionAt(t);
         return { u, d: Math.hypot(at.x - tc.x, at.y - tc.y) };
@@ -1791,12 +1799,14 @@ export class Replay {
     }
     const item = groups[slot]?.items.at(-1);
     if (!item) return;
-    const shift = item.t1 - Math.max(item.t0, t);
+    let next = Math.max(item.t0, t);
     building.queue.splice(building.queue.indexOf(item), 1);
     for (const q of building.queue) {
       if (q.t0 < item.t1 - 1) continue;
-      q.t0 -= shift;
-      q.t1 -= shift;
+      const length = q.length ?? q.t1 - q.t0;
+      q.t0 = next;
+      // Still when its ID says it came out, if it does.
+      q.t1 = next = q.unit ? this.#trainedAt(q.unit.key, next + length, t) : next + length;
       if (q.unit) {
         q.unit.spawnT = q.unit.path[0].t0 = q.t1;
         const exit = this.exits.find((x) => x.unit === q.unit);
@@ -1806,7 +1816,7 @@ export class Replay {
         q.research.t1 = q.t1;
       }
     }
-    if (building.queueEnd >= item.t1 - 1) building.queueEnd -= shift;
+    if (building.queueEnd >= item.t1 - 1) building.queueEnd = next;
     if (item.unit) {
       const u = item.unit;
       u.dequeued = true;
@@ -2009,7 +2019,7 @@ export class Replay {
       unit.queuedType = e.unit_id;
       this.trainedByKey.set(unit.key, unit);
       this.exits.push({ unit, t: building.queueEnd, building });
-      (building.queue ??= []).push({ kind: `u${e.unit_id}`, t0: start, t1: building.queueEnd, unit });
+      (building.queue ??= []).push({ kind: `u${e.unit_id}`, t0: start, t1: building.queueEnd, length: trainTime, unit });
     }
   }
 
@@ -3118,6 +3128,9 @@ export class Replay {
       let idleFrom;
       if (last) idleFrom = last.t1;
       else idleFrom = u.arrivalT();
+      // Inside a building it isn't idle.
+      const inside = u.hidden[u.hidden.length - 1];
+      if (inside) idleFrom = Math.max(idleFrom, Math.min(inside.t1, u.garrison?.building.removedAt ?? Infinity));
       if (idleFrom >= this.duration) continue;
       u.removedAt = Math.max(u.spawnT, idleFrom);
       u.fell = true; // fades out

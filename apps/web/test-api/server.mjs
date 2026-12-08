@@ -23,6 +23,7 @@ export function parsedReplay({ map = "Black Forest" } = {}) {
     game: { game_version: "VER 9.4", save_version: 68.9, duration_ms: 1_800_000, players: [player(1, 1), player(2, 2)] },
     map: { id: 1, name: map, size: 120 },
     timeline: [],
+    camera: [],
   };
 }
 
@@ -35,7 +36,7 @@ async function freePort() {
   return port;
 }
 
-/** Any upload parses to the same match, unless the file says BROKEN, or DOWN (the parser is restarting). */
+/** Any upload parses to the same match, unless the file says BROKEN, DOWN (the parser is restarting) or OUTDATED (it is still the previous version). */
 function fakeParser() {
   return createServer(async (req, res) => {
     const chunks = [];
@@ -48,7 +49,7 @@ function fakeParser() {
       return;
     }
     res.writeHead(broken ? 422 : 200, { "content-type": "application/json" });
-    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : parsedReplay()));
+    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : { ...parsedReplay(), ...(file.includes("OUTDATED") && { camera: undefined }) }));
   });
 }
 

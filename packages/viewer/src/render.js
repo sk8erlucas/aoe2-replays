@@ -601,6 +601,7 @@ export class Renderer {
   setFollow(mode) {
     this.follow = mode;
     this.autoFocus = null;
+    this.recorderAt = null;
   }
 
   zoomAt(sx, sy, factor) {
@@ -656,7 +657,9 @@ export class Renderer {
       if (f) {
         this.#aim(f.x, f.y);
         // It jumps where the recorder's did, rather than flying over the map.
-        if (Math.hypot(this.target.u - this.cam.u, this.target.v - this.cam.v) > CAMERA_JUMP) {
+        const last = this.recorderAt;
+        this.recorderAt = f;
+        if (last && Math.hypot(f.x - last.x, f.y - last.y) > CAMERA_JUMP) {
           this.cam.u = this.target.u;
           this.cam.v = this.target.v;
         }
@@ -726,9 +729,9 @@ export class Renderer {
       if (gone && r.category !== 'tree') continue;
       items.push({ depth: r.x + r.y, draw: () => (gone ? this.#drawStump(r) : this.#drawResource(r, detail)) });
     }
-    if (detail && this.sprites) {
+    if (detail) {
       for (const d of this.replay.decorations) {
-        if (inView(d.x, d.y) && (this.q.rubble || this.#isCliff(d))) items.push({ depth: d.x + d.y, draw: () => this.#spriteResource(d) });
+        if (inView(d.x, d.y) && (this.q.rubble || this.#isCliff(d))) items.push({ depth: d.x + d.y, draw: () => this.#drawDecoration(d) });
       }
     }
     for (const it of state.buildings) {
@@ -932,6 +935,24 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // Only cliffs have a shape of their own: units walk around them. The rest are
+  // plants, and markers the game doesn't show either.
+  #drawDecoration(d) {
+    if ((this.sprites && this.#spriteResource(d)) || !this.#isCliff(d)) return;
+    const { ctx } = this;
+    const size = this.replay.game?.solid?.[d.type_id] ?? [2, 2];
+    const [w, h] = this.replay.data.map.turned ? [size[1], size[0]] : size;
+    const z = this.heightAt(d.x, d.y);
+    const ring = (k, up) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => this.toScreen(d.x + (i * w * k) / 2, d.y + (j * h * k) / 2, z + up));
+    for (const [points, color] of [[ring(1, 0), '#5d5850'], [ring(0.7, 0.5), '#8b857a']]) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   #isCliff(o) {

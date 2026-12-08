@@ -73,6 +73,41 @@ test('a gather point on the building itself keeps what it trains inside', () => 
   const trained = r.units.find((u) => u.key);
   assert.ok(trained.hiddenAt(trained.spawnT + 5000));
   assert.ok(!trained.hiddenAt(91_000));
+  assert.ok(trained.removedAt >= 90_000, 'nobody orders it, but it is not idle inside');
+});
+
+test('the town bell also calls those whose building fell', () => {
+  const r = new Replay(data([
+    { t: 0, ...GARRISON, target_id: 200, object_ids: [101] },
+    { t: 30_000, type: 'DELETE', player: 1, object_ids: [200] },
+    { t: 40_000, type: 'TOWN_BELL', player: 1, building_id: 100, mode: 1, object_ids: [] },
+  ], [{ id: 200, player: 1, type_id: 79, class_id: 80, x: 16, y: 10 }, villager(101, 13, 10)]));
+  assert.ok(inside(r, 101, 29_000));
+  assert.ok(!inside(r, 101, 35_000));
+  assert.ok(inside(r, 101, 100_000));
+});
+
+test('letting out a unit never named before picks one that is inside', () => {
+  const r = new Replay(data([
+    { t: 0, type: 'DE_QUEUE', player: 1, unit_id: 83, amount: 1, object_ids: [200] },
+    { t: 0, type: 'GATHER_POINT', player: 1, target_id: 100, x: 10, y: 10, object_ids: [100] },
+    { t: 1000, type: 'DE_QUEUE', player: 1, unit_id: 83, amount: 1, object_ids: [100] },
+    { t: 90_000, type: 'UNGARRISON', player: 1, target_id: 500, x: -1, y: -1, object_ids: [100] },
+  ], [{ id: 200, player: 1, type_id: 109, class_id: 80, x: 25, y: 10 }]));
+  const out = r.unitById.get(500);
+  assert.ok(out.hiddenAt(89_000));
+  assert.ok(!out.hiddenAt(91_000));
+});
+
+test('after its building falls, a villager can take shelter in another', () => {
+  const r = new Replay(data([
+    { t: 0, ...GARRISON, object_ids: [101] },
+    { t: 30_000, type: 'DELETE', player: 1, object_ids: [100] },
+    { t: 40_000, type: 'DE_107_A', player: 1, object_ids: [101] },
+  ], [{ id: 200, player: 1, type_id: 79, class_id: 80, x: 16, y: 10 }, villager(101, 13, 10)]));
+  assert.ok(inside(r, 101, 29_000));
+  assert.ok(!inside(r, 101, 35_000));
+  assert.ok(inside(r, 101, 100_000));
 });
 
 test('a gather point set for several buildings counts for each', () => {
@@ -161,4 +196,14 @@ test('a trained unit comes out when its ID was created', () => {
   const late = when({ object_totals: totals([[60_000, 450], [70_000, 500]]) });
   assert.ok(late >= 60_000 && late <= 70_000, `${late}`);
   assert.ok(when({}) < 60_000);
+});
+
+test('it still does when the one before it in the queue is cancelled', () => {
+  const r = new Replay(data([
+    { t: 0, type: 'DE_QUEUE', player: 1, unit_id: 83, amount: 2, object_ids: [100] },
+    { t: 10_000, type: 'SPECIAL', player: 1, order_id: 4, slot_id: 0, target_id: -1, object_ids: [100] },
+    move(80_000, 500), move(100_000, 900),
+  ], [], { object_totals: totals([[30_000, 450], [40_000, 500]]) }));
+  const { spawnT } = r.unitById.get(500);
+  assert.ok(spawnT >= 30_000 && spawnT <= 40_000, `${spawnT}`);
 });
