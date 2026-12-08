@@ -64,6 +64,7 @@ const STRINGS = {
     ungarrison: 'desguarnece',
     special: 'habilidad especial',
     dequeue: 'saca una unidad o investigación de la cola',
+    dequeueSeveral: 'saca hasta 5 unidades iguales de la cola',
   },
   en: {
     title: '# Age of Empires II: Definitive Edition match',
@@ -119,6 +120,7 @@ const STRINGS = {
     ungarrison: 'ungarrisons',
     special: 'special ability',
     dequeue: 'takes a unit or research out of the queue',
+    dequeueSeveral: 'takes up to 5 units of a kind out of the queue',
   },
 };
 
@@ -148,7 +150,9 @@ function describe(S, data, e) {
     case 'SELL': return S.sell;
     case 'BUY': return S.buy;
     case 'UNGARRISON': return `${S.ungarrison}${count}`;
-    case 'SPECIAL': return (e.order_id & 255) === 4 ? S.dequeue : `${S.special}${count}`;
+    case 'SPECIAL':
+      if (e.order_id === 4) return S.dequeue;
+      return e.order_id === 260 ? S.dequeueSeveral : `${S.special}${count}`; // 260: with Shift
     default: return NOISE.has(e.type) ? null : `${e.type.toLowerCase()}${count}${at}`;
   }
 }

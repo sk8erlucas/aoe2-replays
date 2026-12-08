@@ -43,6 +43,14 @@ test('full version adds every command but skips noise', () => {
   assert.doesNotMatch(text, /J2 game/);
 });
 
+test('taking out of a queue: one, or up to 5 with Shift', () => {
+  const cancel = (t, order_id) => ({ t, type: 'SPECIAL', player: 1, order_id, slot_id: 0, target_id: -1, object_ids: [1] });
+  const timeline = [...data.timeline, cancel(510_000, 4), cancel(520_000, 260)];
+  const { text } = buildAiContext({ ...data, timeline }, { full: true });
+  assert.match(text, /8:30 J1 saca una unidad o investigación de la cola/);
+  assert.match(text, /8:40 J1 saca hasta 5 unidades iguales de la cola/);
+});
+
 const LONG = new URL('../../../fixtures/sample.json', import.meta.url);
 
 test('sample replay context stays small', { skip: !existsSync(LONG) && 'missing fixtures/sample.json' }, () => {

@@ -28,12 +28,12 @@ No hizo falta un Web Worker: habría que copiar el resultado entero entre hilos 
 
 | | Antes | Ahora |
 |---|---|---|
-| Muertes a tiempo | 87,5 % | 88,3 % |
-| Muertes que el motor nunca tiene | 3,1 % | 3,3 % |
+| Muertes a tiempo | 87,5 % | 88,2 % |
+| Muertes que el motor nunca tiene | 3,1 % | 3,2 % |
 | IDs a menos de 10 s de su creación | 88,9 % | 89,0 % |
 | Posición media, minutos 10 a 20 (casillas de error típico) | 0,73 | 0,71 |
-| Posición media, minutos 20 a 30 | 0,99 | 0,97 |
-| Posición media, desde el minuto 40 | 4,50 | 4,47 |
+| Posición media, minutos 20 a 30 | 0,99 | 0,98 |
+| Posición media, desde el minuto 40 | 4,50 | 4,48 |
 | Aldeanos con carga a través de un edificio | 1,21 % | 1,26 % |
 
 ## Probado y descartado

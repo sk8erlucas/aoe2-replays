@@ -40,8 +40,10 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-async function load(data) {
-  replay = await Replay.build(toGameOrientation(data), { gameData: await gameDataReady });
+async function load(data, signal) {
+  const built = await Replay.build(toGameOrientation(data), { gameData: await gameDataReady, signal });
+  signal.throwIfAborted();
+  replay = built;
   renderer = new Renderer(els.canvas, replay);
   renderer.resize();
   const first = replay.latestFocus(0) ?? replay.focusOf(replay.players[0]?.number ?? 1, 0);
@@ -191,20 +193,35 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Opening another replay drops the one still loading.
+let loading = null;
+function startLoading() {
+  loading?.abort();
+  loading = new AbortController();
+  return loading.signal;
+}
+
+/** Whether it got to show it. */
 async function loadFromUrl(url) {
+  const signal = startLoading();
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await load(await res.json());
+    await load(await res.json(), signal);
+    return true;
   } catch (err) {
+    if (signal.aborted) return false;
     els.info.textContent = `No se pudo cargar ${url} (${err.message}). Abrí un JSON generado por el parser.`;
+    return false;
   }
 }
 
 async function loadFromFile(file) {
+  const signal = startLoading();
   try {
-    await load(JSON.parse(await file.text()));
+    await load(JSON.parse(await file.text()), signal);
   } catch (err) {
+    if (signal.aborted) return;
     els.info.textContent = `Archivo inválido: ${err.message}`;
   }
 }
@@ -261,7 +278,7 @@ window.addEventListener('drop', (e) => {
 
 // ?src=<json url>&t=<seconds> open a given replay at a given moment.
 const params = new URLSearchParams(location.search);
-loadFromUrl(params.get('src') ?? DEFAULT_SRC).then(() => {
-  if (params.has('t')) seek(Number(params.get('t')) * 1000);
+loadFromUrl(params.get('src') ?? DEFAULT_SRC).then((shown) => {
+  if (shown && params.has('t')) seek(Number(params.get('t')) * 1000);
 });
 requestAnimationFrame(frame);

@@ -1116,9 +1116,13 @@ export class Replay {
         for (const id of ids) {
           const b = this.buildingById.get(id);
           if (!b || b.player !== e.player) continue;
-          // With Shift, several of the same.
+          // With Shift, several of the same; once it empties the queue, what came out before stays.
+          const waiting = () => !!b.queue?.some((q) => q.t1 > e.t);
+          const stuck = !waiting();
           const kind = this.#dequeue(b, e.slot_id ?? 0, e.t);
-          for (let i = 1; kind && e.order_id & SPECIAL_SHIFT && i < SHIFT_AMOUNT; i++) if (!this.#dequeue(b, e.slot_id ?? 0, e.t, kind)) break;
+          for (let i = 1; kind && e.order_id & SPECIAL_SHIFT && i < SHIFT_AMOUNT && (stuck || waiting()); i++) {
+            if (!this.#dequeue(b, e.slot_id ?? 0, e.t, kind)) break;
+          }
         }
         continue;
       }
@@ -1894,9 +1898,10 @@ export class Replay {
   // last item out. Measured: slot 1 three times after queuing 4 villagers gives
   // back 150 food (only slots 0 and 1 show up in real matches). The rest of the queue
   // moves up by the time that item would have taken, its cost comes back (see
-  // economy.js) and the unit never comes out. With nothing
-  // left in the queue, the player was housed and what the engine let out was still
-  // in: the last one goes, if no order ever names it. Returns the kind of item taken out (only `kind`, if given), or null.
+  // economy.js) and the unit never comes out. With nothing left
+  // in the queue, the player was housed and what the engine let out was still in:
+  // the last one goes, if no order ever names it. Returns the kind of item taken
+  // out (only `kind`, if given), or null.
   #dequeue(building, slot, t, kind = null) {
     const groups = [];
     for (const q of building.queue ?? []) {

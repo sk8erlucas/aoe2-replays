@@ -1376,6 +1376,23 @@ test('with Shift, 5 of the same go at once', () => {
   assert.equal(r.researches.length, 1);
 });
 
+test('with Shift, units that came out before the queue was emptied stay', () => {
+  const r = townCenter([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 4 },
+    { t: 80_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 260, slot_id: 0, target_id: -1 },
+  ]);
+  assert.deepEqual(r.units.filter((u) => u.key).map((u) => u.spawnT), [26_000, 51_000, 76_000]);
+  assert.equal(r.cancelled.length, 1);
+});
+
+test('with Shift on a queue the engine had already emptied, several were still waiting', () => {
+  const r = townCenter([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 2 },
+    { t: 60_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 260, slot_id: 0, target_id: -1 },
+  ]);
+  assert.equal(r.units.filter((u) => u.key).length, 0);
+});
+
 test('taken out of a queue the engine had already emptied: it was still waiting in there', () => {
   const r = townCenter([
     { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 2 },
