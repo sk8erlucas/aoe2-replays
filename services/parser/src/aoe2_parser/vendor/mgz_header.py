@@ -58,6 +58,12 @@ def hd_string(data):
 def parse_object(data, offset):
     """Parse an object."""
     class_id, object_id, instance_id, pos_x, pos_y = struct.unpack_from('<bxH14xIxff', data, offset)
+    # aoe2-replays patch: hit points, state (7: dead, kept only until its remains
+    # are gone), the frame of its graphic (which tree of its kind, or where a unit
+    # faces) and the resource it holds (-1: none).
+    hitpoints, state = struct.unpack_from('<fB', data, offset + 10)
+    facet, = struct.unpack_from('<B', data, offset + 22)
+    resource_id, amount = struct.unpack_from('<hf', data, offset + 43)
     return dict(
         class_id=class_id,
         object_id=object_id,
@@ -65,7 +71,12 @@ def parse_object(data, offset):
         position=dict(
             x=pos_x,
             y=pos_y
-        )
+        ),
+        hitpoints=hitpoints,
+        state=state,
+        facet=facet,
+        resource_id=resource_id,
+        amount=amount
     )
 
 

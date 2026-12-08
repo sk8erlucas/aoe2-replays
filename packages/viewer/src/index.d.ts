@@ -228,10 +228,14 @@ export class Replay {
    */
   shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; ball: boolean }>;
   logUntil(t: number): LogEntry[];
+  /** Where the recorder's camera was at t (exact), or null if the replay lacks it. */
+  cameraAt(t: number): { x: number; y: number } | null;
+  /** Flares showing at t, p of the way through; with `seenBy`, only the ones that player got. */
+  flaresAt(t: number, seenBy?: number | null): Array<{ player: number; x: number; y: number; p: number }>;
 }
 
-/** Camera mode: null = free, 'auto' = follow the action, number = follow that player. */
-export type FollowMode = null | 'auto' | number;
+/** Camera mode: null = free, 'auto' = follow the action, 'recorder' = where the recorder was looking, number = follow that player. */
+export type FollowMode = null | 'auto' | 'recorder' | number;
 
 export type HealthBarMode = 'damaged' | 'all' | 'off';
 export const HEALTH_BAR_MODES: HealthBarMode[];

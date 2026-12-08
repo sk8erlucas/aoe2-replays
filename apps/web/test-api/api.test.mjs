@@ -474,6 +474,9 @@ test("the embedded viewer gets the stored match; only the match page tries to do
   const stale = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
   assert.equal(tried(), true);
   assert.equal(stale.headers.get("cache-control"), "no-store", "the parser was down: tried again next time");
+  site.upstream.replays.set(`${OLD_PARSER_MATCH}:1001`, "OUTDATED");
+  const outdated = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
+  assert.equal(outdated.headers.get("cache-control"), "no-store", "the parser wasn't updated yet: tried again next time");
   site.upstream.replays.set(`${OLD_PARSER_MATCH}:1001`, "replay");
   const fresh = expect(await b.call("GET", `/api/matches/${OLD_PARSER_MATCH}/data`), 200);
   assert.match(fresh.headers.get("cache-control"), /max-age/);
@@ -637,6 +640,14 @@ test("downloading a match: from any player's copy, stored once, and watched by a
   assert.deepEqual(JSON.parse(gunzipSync(data.bytes).toString()), parsedReplay());
   const { rows } = await site.sql.query("SELECT source_profile_id FROM matches WHERE id = $1", [id]);
   assert.deepEqual(rows, [{ source_profile_id: b }]);
+
+  // Read by a parser not updated yet: shown, and read again on a later visit.
+  const early = played([a, a]);
+  site.upstream.replays.set(`${early}:${a}`, "OUTDATED");
+  assert.ok((await download(visitor, early, a)).status < 300);
+  site.upstream.replays.set(`${early}:${a}`, "replay");
+  const again = expect(await browser().call("GET", `/api/matches/${early}/data`), 200);
+  assert.deepEqual(JSON.parse(gunzipSync(again.bytes).toString()), parsedReplay());
 });
 
 test("a match that can't be downloaded says why, stores nothing and counts for the limit", async () => {

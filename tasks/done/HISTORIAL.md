@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 08/12/2026 (segunda tanda)
+- **Datos del replay que no se leían** ([32](./32-datos-sin-leer.md)): el dibujo exacto de cada árbol, mina y casa, la cámara de quien grabó, los ELO, los puntos de reunión de varios edificios, los aldeanos que se refugian y las unidades que salen de a una de un edificio. De 100 a 200 árboles fantasma por partida ya no están.
+- **En el visor**: acantilados, plantas y tocones del juego, bengalas en el mapa y el minimapa, y la cámara "Lo que miraba…", también para el video.
+- **IDs mejor vinculados**: los nacimientos que contó el juego dicen cuándo se creó cada unidad. A menos de 10 s del momento real, el 88 % (antes 59 %).
+
 ## Hecho el 08/12/2026
 - **Edificios como obstáculos** ([31](./31-edificios-y-resultados.md)): las unidades rodean edificios y acantilados, las puertas abren solo para su bando y los árboles talados abren paso. Caminando a través de un edificio queda el 0,7 % (antes 12,7 %).
 - **% de victorias** por civilización y por mapa, y **partidas destacadas** de ELO alto en la portada ([31](./31-edificios-y-resultados.md)). El resultado de cada partida se guarda al abrirla.

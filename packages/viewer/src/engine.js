@@ -55,6 +55,7 @@ import { NavGrid } from './pathing.js';
 import { stockTimeline } from './economy.js';
 import { NOT_ACTIONS } from './analysis.js';
 import { Crowd, DEFAULT_ROOM } from './crowd.js';
+import { exactBirths } from './births.js';
 import { LossLedger, lossIntervals, placeDeaths } from './losses.js';
 
 // How far a villager sent to a taken farm looks for a free one (tiles). Estimated.
@@ -72,8 +73,10 @@ const MOVING_COMMANDS = new Set(['MOVE', 'ORDER', 'BUILD', 'WALL', 'GATHER_POINT
 // market trade or a building's queue doesn't stop villagers working.
 const KEEPS_WORKING = new Set([
   'GAME', 'DE_TRANSFORM', 'DE_QUEUE', 'RESEARCH', 'GATHER_POINT', 'DE_MULTI_GATHERPOINT', 'STANCE', 'FORMATION',
-  'FLARE', 'SELL', 'BUY', 'DE_TRIBUTE', 'RESIGN', 'UNGARRISON', 'DE_107_A',
-  // Its other orders are unknown; garrisoning (order 5) is handled on its own.
+  'FLARE', 'SELL', 'BUY', 'DE_TRIBUTE', 'RESIGN', 'UNGARRISON', 'DE_107_A', 'DE_107_B',
+  // Garrisoning (order 5) is handled on its own. The others: 1 and 2 pack and
+  // unpack trebuchets, 4 takes out of a queue, 8 has villagers bring in what they
+  // carry (they go back to work by themselves).
   'SPECIAL', 'TOWN_BELL', 'BACK_TO_WORK',
 ]);
 // SPECIAL with this order_id and an own building as target: garrison in it.
@@ -88,6 +91,13 @@ const QUEUE_LIMIT = 15;
 // far (tiles) into the town center. Estimated.
 const BELL_CAPACITY = 15;
 const BELL_RADIUS = 20;
+// Where villagers told to take shelter (DE_107_A) go: the nearest of these.
+// The recorder's camera: points closer in time than this are one movement, and a
+// longer step than this (tiles) is a jump (a hotkey, a click on the minimap).
+const CAMERA_GLIDE_MS = 600;
+export const CAMERA_JUMP = 12;
+const FLARE_MS = 8000; // how long a flare shows (estimated)
+const SHELTERS = /^(Town Center|Castle|Watch Tower|Guard Tower|Keep|Krepost|Donjon|Fortified Tower)$/;
 // Commands whose selection is units (not a building being told to train or rally).
 // Only soldiers get these (stances, attack-move, patrol).
 const MILITARY_ORDERS = new Set(['STANCE', 'DE_ATTACK_MOVE', 'PATROL']);
@@ -117,9 +127,17 @@ const UNIT_COMMANDS = new Set(['MOVE', 'ORDER', 'BUILD', 'WALL', 'REPAIR', 'PATR
 const BIND_SLACK_MS = 30_000;
 // Beyond this gap between an ID's creation and a unit's training end, a pair is as bad as it gets.
 const BIND_DRIFT_MS = 300_000;
+// Inside the window an ID was created in, how much its end counts against the rest
+// (new units usually get an order soon). Measured best with tools/measure.
+const CREATED_LATE = 0.2;
+// An ID that says a unit came out further than this from the estimate is probably another unit's.
+const SPAWN_SHIFT_MS = 300_000;
+// SPECIAL orders only trebuchets get: pack and unpack.
+const TREBUCHET_ORDERS = new Set([1, 2]);
+const TREBUCHET = /Trebuchet/;
 // Commands given to buildings: a later unit order without IDs is for the units
 // selected before (a MOVE can't be for a barracks; its gather point is GATHER_POINT).
-const BUILDING_COMMANDS = new Set(['DE_QUEUE', 'RESEARCH', 'GATHER_POINT', 'DE_MULTI_GATHERPOINT', 'BUY', 'SELL', 'DE_TRANSFORM']);
+const BUILDING_COMMANDS = new Set(['DE_QUEUE', 'RESEARCH', 'GATHER_POINT', 'DE_MULTI_GATHERPOINT', 'BUY', 'SELL', 'DE_TRANSFORM', 'DE_107_B']);
 const GATHER_STEP_MS = 1000;
 const OBSTACLE_STEP_MS = 2000; // how often buildings that went up or fell are looked for
 const GRID_CELL = 4; // tiles per spatial-grid cell for resource lookups
@@ -381,6 +399,7 @@ export class Unit {
 const SAME_BUILDING = { 621: 109, 109: 621 };
 const TC_FOUNDATION = 621;
 const TOWN_CENTER = 109;
+const HOUSE = 70;
 // Population room of a town center (the game's data; 109 is not among the buildings villagers place).
 const TOWN_CENTER_POP = 5;
 // How close a unit told to follow or guard stays to its target (tiles). Estimated.
@@ -456,7 +475,7 @@ export class Replay {
    */
   // `deathEvidence: false` leaves out the deaths the orders show (to measure
   // the rest against them).
-  constructor(data, { gameData = null, dry = false, deathEvidence = true } = {}) {
+  constructor(data, { gameData = null, dry = false, deathEvidence = true, births = exactBirths } = {}) {
     fixTerrainIds(data);
     this.data = data;
     this.game = gameData;
@@ -476,6 +495,7 @@ export class Replay {
     this.focusPoints = [];
     this.resourceById = new Map();
     this.resourceGrid = new Map();
+    this.decorations = []; // plants, stumps, cliffs: only drawn
     this.gatherers = new Map(); // unit -> resource or animal food being gathered
     this.animalFood = new Map(); // animal unit -> { animal, kind, remaining, depletedAt }
     this.exits = []; // trained units about to leave their building: { unit, t, building }
@@ -524,7 +544,8 @@ export class Replay {
     if (dry) this.plannedIds = new Map();
     else {
       const run = new Replay(data, { gameData, dry: true });
-      this.plannedIds = Replay.#planIds(run);
+      this.plannedIds = Replay.#planIds(run, births(data));
+      this.createdIn = run.createdIn; // unknown ID -> [from, to] it was created in
       this.plannedKeys = new Map([...this.plannedIds].map(([id, key]) => [key, id]));
       this.idWants = run.idWants; // what all of an unknown ID's orders say it is
       // IDs that turn out to be buildings (a castle given an order before its
@@ -544,6 +565,8 @@ export class Replay {
     this.#enforcePopulationLimit();
     this.#dropUnaffordable();
     this.#razeMissing();
+    // Whoever was still inside a building that fell is out.
+    for (const b of this.buildings) for (const h of b.inside ?? []) h.t1 = Math.max(h.t0, Math.min(h.t1, b.removedAt));
   }
 
   objectName(typeId) {
@@ -697,16 +720,21 @@ export class Replay {
       if (HIDDEN_OBJECT_TYPES.has(o.type_id) || gates.posts.has(o)) continue;
       const category = this.objectCategory(o.type_id);
       if (category === 'unit' || category === 'animal') {
-        this.#addUnit(new Unit({ id: o.id, player: o.player, typeId: o.type_id, x: o.x, y: o.y }));
+        const unit = this.#addUnit(new Unit({ id: o.id, player: o.player, typeId: o.type_id, x: o.x, y: o.y }));
+        unit.variant = o.variant; // where it faces, of 16
+        unit.amount = o.amount;
       } else if (category === 'building') {
         const look = gates.drawAs.get(o);
         const b = this.#addBuilding({ id: o.id, player: o.player, typeId: o.type_id, x: o.x, y: o.y, t: 0, buildTime: 0 });
+        if (o.type_id === HOUSE) b.variant = o.variant;
         if (look) {
           b.drawAs = look;
           b.size = this.game?.buildings?.[look]?.size || b.size;
         }
-      } else if (category !== 'decoration') {
-        const r = { ...o, category, remaining: this.game?.gaia?.[o.type_id] ?? RESOURCE_AMOUNTS[category] ?? Infinity, depletedAt: Infinity };
+      } else if (category === 'decoration') {
+        this.decorations.push(o);
+      } else {
+        const r = { ...o, category, remaining: o.amount ?? this.game?.gaia?.[o.type_id] ?? RESOURCE_AMOUNTS[category] ?? Infinity, depletedAt: Infinity };
         this.resources.push(r);
         this.resourceById.set(o.id, r);
         const key = this.#cellKey(o.x, o.y);
@@ -832,20 +860,21 @@ export class Replay {
   // trained and that is still unbound; if there is none, spawn it at their start.
   // `want` ('villager' or 'military', from the kind of order) picks among them
   // first, so an army sent to attack does not take over the newest villagers.
-  #resolveUnit(id, player, t, want = null) {
+  // `among`: units it has to be one of, if any of them is still unbound.
+  #resolveUnit(id, player, t, want = null, among = []) {
     const known = this.unitById.get(id);
     if (known) return known;
     if (this.buildingById.has(id) || this.laterBuildings?.has(id)) return null;
     want = this.idWants?.get(id) ?? want;
+    const free = among.filter((u) => u.id == null && u.player === player && u.removedAt > t);
     const planned = this.trainedByKey.get(this.plannedIds.get(id));
-    if (planned && planned.id == null && planned.player === player) return this.#bind(planned, id, t);
+    if (planned && planned.id == null && planned.player === player && (!free.length || free.includes(planned))) return this.#bind(planned, id, t);
     // Prefer the unit trained when this ID was created (IDs grow in creation
     // order), then one already out of its building, then the kind the order wants.
     const [from, to] = this.#idWindow(id);
     const gap = (u) => (u.spawnT < from ? from - u.spawnT : u.spawnT > to ? u.spawnT - to : 0);
     const kindMiss = (u) => (want && this.#kindOf(u) !== want ? 1 : 0);
-    const unbound = this.units
-      .filter((u) => u.id == null && u.player === player && u.removedAt > t)
+    const unbound = (free.length ? free : this.units.filter((u) => u.id == null && u.player === player && u.removedAt > t))
       .sort((a, b) => kindMiss(a) - kindMiss(b) || Math.round((gap(a) - gap(b)) / 5000)
         || (a.spawnT > t) - (b.spawnT > t) || a.spawnT - b.spawnT);
     if (unbound[0]) return this.#bind(unbound[0], id, t);
@@ -874,7 +903,7 @@ export class Replay {
    * ID can't be a unit that came out well after its first command, nor a
    * villager if the order was an attack). Returns id -> trained unit key.
    */
-  static #planIds(dry) {
+  static #planIds(dry, births) {
     const seen = new Map(); // unknown id -> { t, player, want }
     const groups = []; // object_ids of plain moves to 3 or more units
     // Who commands each ID: an order on an ID an enemy commands is an attack,
@@ -883,8 +912,10 @@ export class Replay {
     for (const e of dry.data.timeline) {
       for (const id of e.object_ids ?? []) if (!owner.has(id)) owner.set(id, e.player);
     }
+    const trebuchets = new Set();
     const attacks = (e) => e.type === 'ORDER' && owner.has(e.target_id) && dry.#enemies(e.player, owner.get(e.target_id));
     for (const e of dry.data.timeline) {
+      if (e.type === 'SPECIAL' && TREBUCHET_ORDERS.has(e.order_id)) for (const id of e.object_ids ?? []) trebuchets.add(id);
       if (!UNIT_COMMANDS.has(e.type) && e.type !== 'STANCE') continue;
       // Over all its orders: one villager order (gather, build) makes it a
       // villager, one to trade a trade cart; otherwise attacks, attack-moves,
@@ -914,9 +945,25 @@ export class Replay {
     // When each ID was created, roughly: no later than the first order to any
     // higher ID (of any player), and new units usually get an order soon.
     dry.idWants = new Map([...seen.values()].filter((x) => x.want).map((x) => [x.id, x.want]));
+    // The births the game counted (births.js) narrow that down from both sides.
     const all = [...seen.values()].sort((a, b) => b.id - a.id);
+    dry.createdIn = new Map();
+    const queued = new Set(dry.data.timeline.filter((e) => e.type === 'DE_QUEUE').map((e) => `${e.player}:${e.unit_id}`));
     let soonest = Infinity;
-    for (const x of all) x.created = soonest = Math.min(soonest, x.t);
+    let k = births.length - 1;
+    for (const x of all) {
+      for (; k >= 0 && births[k].id >= x.id; k--) soonest = Math.min(soonest, births[k].to);
+      x.created = soonest = Math.min(soonest, x.t);
+    }
+    let earliest = 0;
+    k = 0;
+    for (let i = all.length - 1; i >= 0; i--) {
+      const x = all[i];
+      for (; k < births.length && births[k].id <= x.id; k++) earliest = Math.max(earliest, births[k].from);
+      dry.createdIn.set(x.id, [Math.min(earliest, x.created), x.created]);
+      const born = births[k - 1];
+      if (born?.id === x.id && queued.has(`${x.player}:${born.type}`)) x.type = born.type;
+    }
 
     const plan = new Map();
     for (const p of dry.players) {
@@ -932,7 +979,11 @@ export class Replay {
         const u = units[j];
         if (u.spawnT > id.t + BIND_SLACK_MS) return 0;
         if (id.want && dry.#kindOf(u) !== id.want) return 0;
-        return 2 - Math.min(Math.abs(id.created - u.spawnT), BIND_DRIFT_MS) / BIND_DRIFT_MS;
+        if (id.type != null && u.queuedType !== id.type) return 0;
+        if (trebuchets.has(id.id) && !TREBUCHET.test(dry.objectName(u.typeId))) return 0;
+        const [from, to] = dry.createdIn.get(id.id);
+        const off = Math.max(0, from - u.spawnT, u.spawnT - to) + CREATED_LATE * Math.abs(id.created - u.spawnT);
+        return 2 - Math.min(off, BIND_DRIFT_MS) / BIND_DRIFT_MS;
       };
       // Best order-keeping matching: score[i][j] over the first i ids and j units.
       const score = new Float32Array((n + 1) * (m + 1));
@@ -997,6 +1048,7 @@ export class Replay {
       if (e.queued && (e.type === 'MOVE' || e.type === 'ORDER')) ids = this.#holdQueued(e, ids);
 
       if (e.type === 'SPECIAL' && e.order_id === GARRISON_ORDER) {
+        if (e.queued) ids = this.#holdQueued(e, ids);
         const building = this.buildingById.get(e.target_id);
         if (building && building.player === e.player) {
           this.#garrison(ids.map((id) => this.unitById.get(id)), building, e.t);
@@ -1009,10 +1061,16 @@ export class Replay {
           else this.#ungarrison(tc, e.t, true);
         }
         continue;
+      } else if (e.type === 'DE_107_A' && e.object_ids?.length) {
+        this.#takeShelter(ids.map((id) => this.#resolveUnit(id, e.player, e.t, 'villager')), e);
+        continue;
       } else if (e.type === 'BACK_TO_WORK' || e.type === 'UNGARRISON') {
+        // Clicked on one unit inside: only that one comes out.
+        const inside = ids.flatMap((id) => [...(this.buildingById.get(id)?.garrisoned ?? [])]);
+        const one = e.type === 'UNGARRISON' && e.target_id >= 0 ? this.#resolveUnit(e.target_id, e.player, e.t, null, inside) : null;
         for (const id of ids) {
           const b = this.buildingById.get(id);
-          if (b && b.player === e.player) this.#ungarrison(b, e.t, e.type === 'BACK_TO_WORK');
+          if (b && b.player === e.player) this.#ungarrison(b, e.t, e.type === 'BACK_TO_WORK' || !!e.back_to_work, one);
         }
         continue;
       }
@@ -1032,6 +1090,7 @@ export class Replay {
         this.#leaveWall(id, e.t);
         const unit = this.unitById.get(id);
         if (unit) {
+          if (unit.garrison && unit.player === e.player) this.#outside(unit, e.t);
           this.#stopGathering(unit, e.t);
           unit.lastOrderT = e.t;
           this.repairers.delete(unit);
@@ -1044,7 +1103,7 @@ export class Replay {
           if (unit.activities[unit.activities.length - 1]?.auto) unit.stopActivity(e.t);
         }
       }
-      if (e.type === 'GATHER_POINT') {
+      if (e.type === 'GATHER_POINT' || e.type === 'DE_MULTI_GATHERPOINT') {
         for (const id of ids) {
           const building = this.buildingById.get(id);
           if (!building) continue;
@@ -1159,6 +1218,11 @@ export class Replay {
   // clicked, engage what was clicked (#engage), or walk there; builders of
   // `built` then build it.
   #command(unit, e, i, built = null) {
+    if (e.type === 'SPECIAL') { // garrison, after what it was building
+      const into = this.buildingById.get(e.target_id);
+      if (into && into.removedAt > e.t) this.#garrison([unit], into, e.t);
+      return;
+    }
     const target = e.type === 'ORDER' ? this.resourceById.get(e.target_id) : null;
     if (target) {
       unit.moveTo(e.t, target.x, target.y);
@@ -1225,6 +1289,7 @@ export class Replay {
         this.#command(unit, e, 0, built);
         return false;
       }
+      if (e.type === 'SPECIAL') return true;
       const target = unit.activityAt(e.t) === 'attack' ? unit.targets?.[unit.targets.length - 1]?.target : null;
       if (target && !(target instanceof Unit) && target.removedAt > e.t && this.game?.buildings?.[target.typeId]?.hp) {
         (unit.attackQueue ??= []).push(e);
@@ -1424,33 +1489,70 @@ export class Replay {
   #garrison(units, building, t) {
     let i = 0;
     for (const unit of units) {
-      if (!unit || unit.player !== building.player || unit.removedAt <= t || unit.garrison) continue;
+      if (!unit || unit.player !== building.player || unit.removedAt <= t) continue;
+      if (unit.garrison) {
+        // Sent there again. Another building: it was out, as with any order (or its building fell).
+        const { building: old } = unit.garrison;
+        if (old === building) continue;
+        this.#outside(unit, Math.min(t, old.removedAt));
+      }
       const resume = { resource: this.gatherers.get(unit) ?? null, kind: unit.activityAt(t), farm: unit.farm ?? null };
       if (unit.id != null) this.#leaveWall(unit.id, t);
       this.#stopGathering(unit, t);
       unit.lastOrderT = t;
       this.#approach(unit, t, building, building.size / 2, i++);
-      const inside = { t0: unit.arrivalT(), t1: Infinity, unit };
-      unit.hidden.push(inside);
-      (building.inside ??= []).push(inside); // for its arrows (#arrows)
-      unit.garrison = { building, resume };
-      (building.garrisoned ??= new Set()).add(unit);
+      this.#enter(unit, building, unit.arrivalT(), resume);
     }
   }
 
+  #enter(unit, building, t, resume) {
+    const inside = { t0: t, t1: Infinity, unit };
+    unit.hidden.push(inside);
+    (building.inside ??= []).push(inside); // for its arrows (#arrows)
+    unit.garrison = { building, resume };
+    (building.garrisoned ??= new Set()).add(unit);
+  }
+
+  // Units inside can't be selected: one that gets an order is out (or was told
+  // something else on its way in). Where it was going in, it walks from.
+  #outside(unit, t) {
+    const inside = unit.hidden[unit.hidden.length - 1];
+    if (inside) inside.t1 = Math.max(inside.t0, t);
+    unit.garrison.building.garrisoned?.delete(unit);
+    const { resume } = unit.garrison;
+    unit.garrison = null;
+    return { out: Math.max(t, inside?.t0 ?? t), resume };
+  }
+
+  // Villagers sent to the nearest building that takes them in, each to its own.
+  #takeShelter(villagers, e) {
+    const places = this.buildings.filter((b) => b.player === e.player && b.removedAt > e.t && b.startT + b.buildTime <= e.t
+      && SHELTERS.test(this.objectName(b.typeId)));
+    const groups = new Map();
+    for (const u of villagers) {
+      if (!u || u.player !== e.player) continue;
+      const at = u.positionAt(e.t);
+      let best = null;
+      let bestD = Infinity;
+      for (const b of places) {
+        const d = Math.hypot(b.x - at.x, b.y - at.y);
+        if (d < bestD) [best, bestD] = [b, d];
+      }
+      if (best) groups.set(best, [...(groups.get(best) ?? []), u]);
+    }
+    for (const [b, units] of groups) this.#garrison(units, b, e.t);
+  }
+
   // Everyone inside comes out: back to their work (gathering, farming), or to the
-  // building's gather point when just ungarrisoned.
-  #ungarrison(building, t, backToWork) {
+  // building's gather point when just ungarrisoned. With `one`, only that unit.
+  #ungarrison(building, t, backToWork, one = null) {
     if (!building.garrisoned?.size) return;
     let i = 0;
-    for (const unit of building.garrisoned) {
-      const inside = unit.hidden[unit.hidden.length - 1];
-      if (inside) inside.t1 = Math.max(inside.t0, t);
-      const { resource, kind, farm } = unit.garrison.resume;
-      unit.garrison = null;
+    for (const unit of [...building.garrisoned]) {
+      if (one && unit !== one) continue;
+      const { out, resume: { resource, kind, farm } } = this.#outside(unit, t);
       unit.lastOrderT = t;
       if (unit.removedAt <= t) continue;
-      const out = Math.max(t, inside?.t0 ?? t);
       if (backToWork && resource && (resource.remaining ?? 1) > 0 && !(resource.animal && resource.animal.removedAt <= out)) {
         const to = resource.animal ? resource.animal.positionAt(out) : resource;
         unit.moveTo(out, to.x, to.y);
@@ -1461,19 +1563,18 @@ export class Replay {
         this.#farm(unit, farm, out);
       } else {
         const rally = this.rallyAt(building, t);
-        if (rally) {
+        if (rally && this.buildingById.get(building.rally?.targetId) !== building) {
           const [ox, oy] = formationOffset(i++);
           unit.moveTo(out, rally.x + ox, rally.y + oy);
         }
       }
     }
-    building.garrisoned.clear();
   }
 
   // The villagers a town bell sends inside: the nearest ones of its player.
   #bellVillagers(tc, t) {
     return this.units
-      .filter((u) => u.player === tc.player && u.spawnT <= t && u.removedAt > t && !u.garrison && this.#isVillager(u))
+      .filter((u) => u.player === tc.player && u.spawnT <= t && u.removedAt > t && !(u.garrison?.building.removedAt > t) && this.#isVillager(u))
       .map((u) => {
         const at = u.positionAt(t);
         return { u, d: Math.hypot(at.x - tc.x, at.y - tc.y) };
@@ -1508,7 +1609,7 @@ export class Replay {
         // (only to one already hunted, see #huntedNear).
         retarget: !DANGEROUS_ANIMALS.test(name),
         name: known ?? name,
-        remaining: this.game?.gaia?.[animal.typeId] ?? (known ? ANIMAL_FOOD[known] : DEFAULT_ANIMAL_FOOD),
+        remaining: animal.amount ?? this.game?.gaia?.[animal.typeId] ?? (known ? ANIMAL_FOOD[known] : DEFAULT_ANIMAL_FOOD),
         depletedAt: Infinity,
       };
       this.animalFood.set(animal, food);
@@ -1698,12 +1799,14 @@ export class Replay {
     }
     const item = groups[slot]?.items.at(-1);
     if (!item) return;
-    const shift = item.t1 - Math.max(item.t0, t);
+    let next = Math.max(item.t0, t);
     building.queue.splice(building.queue.indexOf(item), 1);
     for (const q of building.queue) {
       if (q.t0 < item.t1 - 1) continue;
-      q.t0 -= shift;
-      q.t1 -= shift;
+      const length = q.length ?? q.t1 - q.t0;
+      q.t0 = next;
+      // Still when its ID says it came out, if it does.
+      q.t1 = next = q.unit ? this.#trainedAt(q.unit.key, next + length, t) : next + length;
       if (q.unit) {
         q.unit.spawnT = q.unit.path[0].t0 = q.t1;
         const exit = this.exits.find((x) => x.unit === q.unit);
@@ -1713,7 +1816,7 @@ export class Replay {
         q.research.t1 = q.t1;
       }
     }
-    if (building.queueEnd >= item.t1 - 1) building.queueEnd -= shift;
+    if (building.queueEnd >= item.t1 - 1) building.queueEnd = next;
     if (item.unit) {
       const u = item.unit;
       u.dequeued = true;
@@ -1904,7 +2007,7 @@ export class Replay {
       const gameTime = trains?.find(([at]) => at === building.typeId || at === SAME_BUILDING[building.typeId])?.[1];
       const trainTime = (gameTime ?? TRAIN_TIMES[name] ?? DEFAULT_TRAIN_TIME) * 1000;
       const start = Math.max(e.t, building.queueEnd);
-      building.queueEnd = start + trainTime;
+      building.queueEnd = this.#trainedAt(`${index}:${i}`, start + trainTime, e.t);
       const [ox, oy] = formationOffset(this.units.length % 12);
       const unit = this.#addUnit(new Unit({
         id: null, player: e.player, typeId: e.unit_id,
@@ -1916,8 +2019,18 @@ export class Replay {
       unit.queuedType = e.unit_id;
       this.trainedByKey.set(unit.key, unit);
       this.exits.push({ unit, t: building.queueEnd, building });
-      (building.queue ??= []).push({ kind: `u${e.unit_id}`, t0: start, t1: building.queueEnd, unit });
+      (building.queue ??= []).push({ kind: `u${e.unit_id}`, t0: start, t1: building.queueEnd, length: trainTime, unit });
     }
+  }
+
+  // When a unit comes out: the estimate, moved inside the time its ID says it was
+  // created in. What comes after it in the queue moves along (a queue that waited
+  // for houses, for instance).
+  #trainedAt(key, estimate, queuedAt) {
+    const span = this.createdIn?.get(this.plannedKeys.get(key));
+    if (!span) return estimate;
+    const t = Math.min(Math.max(estimate, span[0]), span[1]);
+    return Math.abs(t - estimate) > SPAWN_SHIFT_MS ? estimate : Math.max(queuedAt, t);
   }
 
   // A foundation of the same type the player already has right there.
@@ -1956,6 +2069,7 @@ export class Replay {
   #build(e, samePlace = null) {
     if (samePlace) return samePlace;
     const building = this.#addBuilding({ player: e.player, typeId: e.building_id, x: e.x, y: e.y, t: e.t });
+    building.variant = e.variant; // houses: which of their looks
     // A gate goes on top of the player's wall and replaces those segments (no rubble).
     if (/Gate/.test(this.objectName(e.building_id))) {
       const { reachX, reachY } = this.#footprint(building);
@@ -2961,6 +3075,11 @@ export class Replay {
     }
     const rally = building.rally;
     if (!rally || unit.lastOrderT > -Infinity || unit.removedAt <= now) return;
+    // The gather point on the building itself: it stays inside until let out.
+    if (rally.targetId >= 0 && this.buildingById.get(rally.targetId) === building) {
+      if ((building.garrisoned?.size ?? 0) < BELL_CAPACITY) this.#enter(unit, building, now, { resource: null, kind: null, farm: null });
+      return;
+    }
     const resource = this.resourceById.get(rally.targetId);
     if (resource && resource.remaining > 0) {
       unit.moveTo(now, resource.x, resource.y);
@@ -3009,6 +3128,9 @@ export class Replay {
       let idleFrom;
       if (last) idleFrom = last.t1;
       else idleFrom = u.arrivalT();
+      // Inside a building it isn't idle.
+      const inside = u.hidden[u.hidden.length - 1];
+      if (inside) idleFrom = Math.max(idleFrom, Math.min(inside.t1, u.garrison?.building.removedAt ?? Infinity));
       if (idleFrom >= this.duration) continue;
       u.removedAt = Math.max(u.spawnT, idleFrom);
       u.fell = true; // fades out
@@ -3856,6 +3978,38 @@ export class Replay {
       found = r;
     }
     return found && { x: found.x, y: found.y };
+  }
+
+  /**
+   * Where the recorder's camera was at t ({ x, y }, exact to a tile), or null if
+   * the replay doesn't have it. It glides between close points and stays put otherwise.
+   */
+  cameraAt(t) {
+    const list = this.data.camera;
+    if (!list?.length) return null;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].t <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    const a = list[Math.max(0, lo - 1)];
+    const b = list[lo];
+    if (!b || t < a.t || b.t - a.t > CAMERA_GLIDE_MS || Math.hypot(b.x - a.x, b.y - a.y) > CAMERA_JUMP) return { x: a.x, y: a.y };
+    const k = (t - a.t) / (b.t - a.t);
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  }
+
+  /**
+   * Flares showing at t: { player, x, y, p } with p how far along it is (0 to 1).
+   * With `seenBy`, only those sent to that player (or by them).
+   */
+  flaresAt(t, seenBy = null) {
+    this.flares ??= this.data.timeline.filter((e) => e.type === 'FLARE' && e.x != null);
+    return this.flares
+      .filter((e) => e.t <= t && t < e.t + FLARE_MS && (seenBy == null || e.player === seenBy || !e.targets || e.targets[seenBy]))
+      .map((e) => ({ player: e.player, x: e.x, y: e.y, p: (t - e.t) / FLARE_MS }));
   }
 
   /** Age (1 Dark .. 4 Imperial) a player is in at time t (exact with the game's notices, else estimated). */

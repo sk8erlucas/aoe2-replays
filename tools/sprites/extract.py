@@ -46,7 +46,6 @@ UNITS = [
 ]
 WALK_FRAMES = 6  # frames kept per direction of a walk cycle
 ANGLES_KEPT = 16
-TREE_VARIANTS = 4
 TASK_FRAMES = 5  # frames kept per direction of a work animation
 ATTACK_FRAMES = 5  # frames kept per direction of an attack animation
 # Every other trainable unit (unique units, elephants, ships...) gets a lighter
@@ -54,6 +53,9 @@ ATTACK_FRAMES = 5  # frames kept per direction of an attack animation
 EXTRA_ANGLE_STEP = 2
 EXTRA_WALK_FRAMES = 3
 EXTRA_ATTACK_FRAMES = 2
+HOUSE = 70
+# Map objects drawn: trees and stumps, mines, bushes, plants, cliffs, rugs, animals, relics.
+GAIA_GRAPHICS = ('n_tree', 'n_mine', 'n_forage', 'n_plant', 'n_cliff', 's_rugs', 'a_', 'u_misc_relic')
 WALL_SHAPES = 5  # wall graphics: one "angle" per shape (two diagonals, pillar, horizontal, vertical)
 # Villager jobs: role -> graphic name part. Stone miners reuse the gold miner's work animation.
 VILLAGER_ROLES = {
@@ -224,13 +226,42 @@ def group_of(stem):
     (a whole architecture in one page was ~50 MB once decoded)."""
     parts = stem.split('_')
     if parts[0] == 'b':
+        if 'house' in parts and 'rubble' not in parts:
+            return f'b-{parts[1]}-house'  # three looks per age: a small page of their own
         if 'rubble' in parts:
             return f'b-{parts[1]}-rubble'
         age = next((p for p in parts if p.startswith('age') and p[3:].isdigit()), None)
         return f'b-{parts[1]}-{age or "other"}'
-    if parts[0] in ('u', 'a') or stem.startswith('n_tree'):
+    if parts[0] in ('u', 'a') or stem.startswith(('n_tree', 'n_plant', 'n_cliff')):
         return stem.removesuffix('_x1')
     return 'gaia'
+
+
+def house_looks(col, stem):
+    """Every look of a house, in the order the replay numbers them (`variant`)."""
+    looks = [k for k in (col.add(stem, i) for i in range(3)) if k]
+    return looks or None
+
+
+def gaia_keys(dat, col):
+    """Map objects by unit id: every frame, in the order the replay numbers them
+    (`variant` in initial_objects). Animals and relics: one per direction."""
+    gaia = {}
+    for uid, unit in enumerate(dat.civs[0].units):
+        if unit is None:
+            continue
+        g = graphic(dat, unit.standing_graphic[0])
+        if not g or not g.file_name or not g.file_name.startswith(GAIA_GRAPHICS):
+            continue
+        fc, ac = max(1, g.frame_count), max(1, g.angle_count)
+        if g.file_name.startswith('a_'):
+            keys = [col.add(g.file_name, a * fc) for a in range(ac)]
+        else:
+            keys = [col.add(g.file_name, i) for i in range(1 if g.file_name.startswith('u_') else fc * ac)]
+        keys = [k for k in keys if k]
+        if keys:
+            gaia[uid] = keys
+    return gaia
 
 
 def write_manifest(out: Path, manifest: dict):
@@ -331,6 +362,8 @@ def main():
                             fc = max(1, g.frame_count)
                             shapes = [col.add(stem, a * fc) for a in range(WALL_SHAPES)]
                             key = shapes if all(shapes) else None
+                        elif bid == HOUSE:
+                            key = house_looks(col, stem)
                         else:
                             key = col.add(stem, 0)
                         if key:
@@ -406,27 +439,7 @@ def main():
             if entry:
                 villagers.setdefault(sex, {})[role] = entry
 
-    # Gaia: trees, mines, bushes, relics and animals, by unit id.
-    gaia = {}
-    for uid, unit in enumerate(dat.civs[0].units):
-        if unit is None:
-            continue
-        g = graphic(dat, unit.standing_graphic[0])
-        if not g or not g.file_name:
-            continue
-        stem = g.file_name
-        if not stem.startswith(('n_tree', 'n_mine', 'n_forage', 'a_', 'u_misc_relic')):
-            continue
-        fc, ac = max(1, g.frame_count), max(1, g.angle_count)
-        if stem.startswith('n_tree'):
-            keys = [col.add(stem, i) for i in range(min(TREE_VARIANTS, fc * ac))]
-        elif stem.startswith('a_'):
-            keys = [col.add(stem, a * fc) for a in range(ac)]
-        else:
-            keys = [col.add(stem, 0)]
-        keys = [k for k in keys if k]
-        if keys:
-            gaia[uid] = keys
+    gaia = gaia_keys(dat, col)
 
     print(f'decoding {len(col.requests)} files', flush=True)
     col.materialize()
