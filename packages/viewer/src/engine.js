@@ -2,8 +2,8 @@
 // time. No DOM here, so it can be tested in Node and reused with other renderers.
 //
 // A replay only stores player commands, so this is an approximation: units walk
-// to their target around water and woods (ships keep to the water; see
-// pathing.js), trained units appear next to the building
+// to their target around water, woods, cliffs and the buildings standing then
+// (ships keep to the water; see pathing.js and #updateObstacles), trained units appear next to the building
 // that trained them and head for its gather point, and buildings rise linearly
 // over an estimated build time.
 // Resources are consumed by villagers told to gather them, at estimated rates
@@ -121,7 +121,10 @@ const BIND_DRIFT_MS = 300_000;
 // selected before (a MOVE can't be for a barracks; its gather point is GATHER_POINT).
 const BUILDING_COMMANDS = new Set(['DE_QUEUE', 'RESEARCH', 'GATHER_POINT', 'DE_MULTI_GATHERPOINT', 'BUY', 'SELL', 'DE_TRANSFORM']);
 const GATHER_STEP_MS = 1000;
+const OBSTACLE_STEP_MS = 2000; // how often buildings that went up or fell are looked for
 const GRID_CELL = 4; // tiles per spatial-grid cell for resource lookups
+// Buildings units walk over (the game's data: they don't obstruct), or that move.
+const WALKED_OVER = /Farm|Fish Trap|Pasture|Mule Cart/;
 const GATHER_REACH = 1.5; // tiles: closer than this to a resource counts as gathering it
 
 // The ANIMAL_FOOD key in an animal's name, if any: "Wild Boar" -> "Boar", "Cow A" -> "Cow".
@@ -499,7 +502,9 @@ export class Replay {
     this.dry = dry;
 
     if (!dry) fixShiftedIds(data.timeline);
-    this.nav = dry ? null : NavGrid.fromMap(data.map, this.legend.terrain);
+    this.nav = dry ? null : this.#navGrids();
+    this.openGates = new Map(); // side -> its grid (see #landOf)
+    this.unsettled = []; // buildings that may still go up or fall (see #updateObstacles)
     // What the orders say about deaths, exactly: see #deathEvidence.
     this.evidence = dry ? null : Replay.#deathEvidence(data.timeline);
     if (this.evidence && !deathEvidence) this.evidence.fell = new Map();
@@ -547,6 +552,85 @@ export class Replay {
 
   objectCategory(typeId) {
     return this.legend.objects?.[typeId]?.category ?? 'decoration';
+  }
+
+  // The map for walking: woods where something grows (with the game's data, which
+  // says what does), and cliffs.
+  #navGrids() {
+    const { map, initial_objects: objects } = this.data;
+    const solid = this.game?.solid;
+    const grown = solid && map?.size ? new Set() : null;
+    if (grown) for (const o of objects) if (solid[o.type_id]) grown.add(Math.floor(o.y) * map.size + Math.floor(o.x));
+    const nav = NavGrid.fromMap(map, this.legend.terrain, grown?.size ? (i) => grown.has(i) : undefined);
+    if (!nav || !solid) return nav;
+    for (const o of objects) {
+      const size = /^Cliff/.test(this.objectName(o.type_id)) ? solid[o.type_id] : null;
+      if (!size) continue;
+      const [w, h] = map.turned ? [size[1], size[0]] : size;
+      nav.land.put(nav.land.tiles(o.x, o.y, w / 2, h / 2), 1);
+    }
+    return nav;
+  }
+
+  // The land as a player's side can walk it: its own gates open. Nature's animals
+  // get the map's.
+  #landOf(player) {
+    if (player <= 0) return this.nav.land;
+    const side = this.#side(player);
+    let grid = this.openGates.get(side);
+    if (!grid) this.openGates.set(side, (grid = this.nav.land.fork()));
+    return grid;
+  }
+
+  // The tiles a building keeps others out of at `now`, or null. Foundations don't
+  // until work on them starts. A finished town center can be walked under, except
+  // for a quarter of it (the game's data: its other parts don't obstruct).
+  #solidTiles(b, now) {
+    const grid = this.nav.land;
+    if (b.startT > now || b.removedAt <= now || WALKED_OVER.test(this.objectName(b.typeId))) return null;
+    if (b.typeId === TOWN_CENTER || (b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= now)) {
+      return grid.tiles(b.x + (this.data.map.turned ? -1 : 1), b.y - 1, 1, 1);
+    }
+    const { reachX, reachY } = this.#footprint(b);
+    // A diagonal gate: its middle, without the posts (which diagonal isn't known here).
+    const middle = reachX > 1 && reachY > 1 && /Gate/.test(this.objectName(b.typeId));
+    return grid.tiles(b.x, b.y, middle ? 1 : reachX, middle ? 1 : reachY);
+  }
+
+  // Buildings that went up or fell since the last time, on every side's grid.
+  // Whoever was standing where one goes up steps aside, like in the game.
+  #updateObstacles(now) {
+    if (!this.nav || now % OBSTACLE_STEP_MS) return;
+    let rising = null;
+    let gone = false;
+    for (const b of this.unsettled) {
+      const was = b.solid;
+      // Same stage as before: nothing to do.
+      const stage = b.removedAt <= now ? 3 : b.startT > now ? 0 : b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= now ? 2 : 1;
+      if (stage === b.solidStage) continue;
+      b.solidStage = stage;
+      gone ||= stage === 3;
+      b.solid = this.#solidTiles(b, now);
+      const gate = /Gate/.test(this.objectName(b.typeId));
+      const own = this.#side(b.player);
+      const change = (grid) => {
+        if (was) grid.put(was, -1);
+        if (b.solid) grid.put(b.solid, 1);
+      };
+      change(this.nav.land);
+      for (const [side, grid] of this.openGates) if (!gate || side !== own || b.player <= 0) change(grid);
+      if (b.solid && now > OBSTACLE_STEP_MS) for (const i of b.solid) (rising ??= new Set()).add(i);
+    }
+    if (gone) this.unsettled = this.unsettled.filter((b) => b.solidStage !== 3);
+    if (!rising) return;
+    const n = this.nav.land.size;
+    for (const u of this.#aliveAt(now)) {
+      if (!u.nav || u.nav === this.nav.water || (u.hidden.length && u.hiddenAt(now))) continue;
+      const at = u.positionAt(now);
+      if (at.moving || !rising.has(Math.floor(at.y) * n + Math.floor(at.x)) || u.nav.isOpen(at.x, at.y)) continue;
+      const to = u.nav.stepOut(at.x, at.y);
+      u.moveTo(now, to.x, to.y, true);
+    }
   }
 
   #anchor(id, t) {
@@ -631,7 +715,7 @@ export class Replay {
       const ship = unit.typeId != null
         && (SHIP_CLASSES.has(this.game?.units?.[unit.typeId]?.class) || SHIP_NAME.test(this.objectName(unit.typeId)));
       if (ship) unit.nav = this.nav.water;
-      else if (this.nav.land.costAt(unit.path[0].x0, unit.path[0].y0) > 0) unit.nav = this.nav.land;
+      else if (this.nav.land.costAt(unit.path[0].x0, unit.path[0].y0) > 0) unit.nav = this.#landOf(unit.player);
     }
     unit.path[0].speed = unit.speed;
     if (unit.player > 0 && this.game?.units) {
@@ -729,6 +813,7 @@ export class Replay {
       removedAt: Infinity, // deleted by its owner: leaves rubble
     };
     this.buildings.push(b);
+    if (this.nav) this.unsettled.push(b);
     if (id != null) this.buildingById.set(id, b);
     return b;
   }
@@ -1201,12 +1286,26 @@ export class Replay {
     const from = unit.positionAt(t);
     const dx = from.x - at.x;
     const dy = from.y - at.y;
+    // Buildings are square: short of their side, not of a circle inside them.
+    const half = at.size / 2;
+    const gap = at.size && stop >= half ? (k) => Math.hypot(Math.max(0, Math.abs(dx * k) - half), Math.max(0, Math.abs(dy * k) - half)) : null;
     const d = Math.hypot(dx, dy);
-    if (d <= stop) {
+    if (gap ? gap(1) <= stop - half && Math.max(Math.abs(dx), Math.abs(dy)) >= half : d <= stop) {
       unit.moveTo(t, from.x, from.y, auto);
       return;
     }
-    const k = stop / d;
+    let k = d > 0 ? stop / d : 0;
+    if (gap && d > 0) {
+      // The share of the way from its middle where the gap is what it should be.
+      let lo = 0;
+      let hi = Math.max(1, (half + stop) / Math.max(Math.abs(dx), Math.abs(dy)));
+      for (let n = 0; n < 12; n++) {
+        k = (lo + hi) / 2;
+        if (gap(k) < stop - half) lo = k;
+        else hi = k;
+      }
+      k = hi;
+    }
     const [ox, oy] = formationOffset(i);
     unit.moveTo(t, at.x + dx * k + ox * 0.4, at.y + dy * k + oy * 0.4, auto);
   }
@@ -2086,6 +2185,7 @@ export class Replay {
     while (this.simT + GATHER_STEP_MS <= to) {
       this.simT += GATHER_STEP_MS;
       const now = this.simT;
+      this.#updateObstacles(now);
       if (this.exits.length && this.exits.some((g) => g.t <= now)) {
         const ready = this.exits.filter((g) => g.t <= now);
         this.exits = this.exits.filter((g) => g.t > now);
@@ -2157,12 +2257,20 @@ export class Replay {
         if (animal) resource.eatenAt = now;
         if (resource.remaining <= 0) {
           resource.depletedAt = now;
+          if (resource.category === 'tree') this.#felled(resource);
           if (animal) animal.removedAt = Math.min(animal.removedAt, now);
         }
       }
       this.#rotCarcasses(now);
       if (!this.dry && now % COMBAT_STEP_MS === 0) this.#autoFight(now);
     }
+  }
+
+  // A tree cut down leaves its tile open.
+  #felled({ x, y }) {
+    if (!this.nav) return;
+    const i = Math.floor(y) * this.nav.land.size + Math.floor(x);
+    for (const grid of [this.nav.land, ...this.openGates.values()]) grid.clearWood(i);
   }
 
   // What a unit type is in a fight: a ship (kept out: they are on the water),
@@ -2730,9 +2838,9 @@ export class Replay {
     const settled = !at.moving && this.crowd.free(u, at.x, at.y, room);
     if (settled && (d <= stop + 1 || u.spotWait > now)) return;
     const k = d > stop ? stop / d : 1;
-    // Off the target itself, and not in the water.
+    // Off the target itself, and not in the water or another building.
     const open = (px, py, d2) => (half ? Math.max(Math.abs(px - to.x), Math.abs(py - to.y)) >= half + room : d2 >= 4 * room * room)
-      && (!u.nav || u.nav.costAt(px, py) > 0);
+      && (!u.nav || u.nav.isOpen(px, py));
     const away = (px, py) => (px - to.x) ** 2 + (py - to.y) ** 2;
     const near = (stop + 0.9) ** 2;
     const x = to.x + dx * k;
@@ -2836,6 +2944,12 @@ export class Replay {
   // now, like in the game: gathers a resource, herds or hunts an animal, helps
   // build, or waits on the ground spot. Not if its player already ordered it.
   #leaveBuilding({ unit, building }, now, i) {
+    // Where it was put can be inside the building next door.
+    const at = unit.path[0];
+    if (unit.nav && unit.path.length === 1 && !unit.nav.isOpen(at.x0, at.y0)) {
+      const { x, y } = unit.nav.stepOut(at.x0, at.y0);
+      unit.path[0] = { ...at, x0: x, y0: y, x1: x, y1: y };
+    }
     const rally = building.rally;
     if (!rally || unit.lastOrderT > -Infinity || unit.removedAt <= now) return;
     const resource = this.resourceById.get(rally.targetId);

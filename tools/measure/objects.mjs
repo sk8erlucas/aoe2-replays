@@ -15,9 +15,20 @@ const gameData = JSON.parse(readFileSync(new URL('../../apps/web/public/sprites/
 const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
 const alive = (o, t) => (o.spawnT ?? o.t) <= t && o.removedAt > t;
 
+// What a building keeps others out of, as [x0, y0, x1, y1]: farms can be walked
+// on, gates opened, and a finished town center only fills a quarter of its place
+// (the game's data; these replays are in the game's own coordinates).
+const WALKED = /Farm|Fish Trap|Pasture|Mule Cart|Gate/;
+function solidPart(r, b, t) {
+  if (WALKED.test(r.objectName(b.typeId)) || b.startT > t || b.removedAt <= t) return null;
+  if (b.typeId === 109 || (b.typeId === 621 && b.startT + b.buildTime <= t)) return [b.x, b.y - 2, b.x + 2, b.y];
+  return [b.x - b.size / 2, b.y - b.size / 2, b.x + b.size / 2, b.y + b.size / 2];
+}
+
 const bins = new Map();
 const deaths = { shown: 0, inside: 0, late: 0, never: 0 };
 const stacked = { standing: 0, on: 0 };
+const through = { standing: 0, stuck: 0, walking: 0, crossing: 0 };
 const walls = { intervals: 0, exact: 0, off: 0 };
 
 for (const file of process.argv.slice(2)) {
@@ -52,6 +63,21 @@ for (const file of process.argv.slice(2)) {
       stacked.standing++;
       stacked.on += [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => cells.get(cell(s.x + i, s.y + j))
         ?.some((o) => o !== s && Math.hypot(o.x - s.x, o.y - s.y) < 0.1)));
+    }
+  }
+  // Land units inside a building they can't be in, standing and walking.
+  for (let t = 5 * 60_000 + 700; t < r.duration; t += 15_000) {
+    const taken = new Set();
+    for (const b of r.buildings) {
+      const part = solidPart(r, b, t);
+      if (part) for (let x = Math.floor(part[0]); x < part[2]; x++) for (let y = Math.floor(part[1]); y < part[3]; y++) taken.add(x * 1000 + y);
+    }
+    for (const u of r.units) {
+      if (u.player <= 0 || !alive(u, t) || u.hiddenAt(t) || u.nav !== undefined && u.nav === r.nav?.water) continue;
+      const p = u.positionAt(t);
+      const inside = taken.has(Math.floor(p.x) * 1000 + Math.floor(p.y));
+      through[p.moving ? 'walking' : 'standing']++;
+      if (inside) through[p.moving ? 'crossing' : 'stuck']++;
     }
   }
   const animal = (u) => r.objectCategory(u.typeId) === 'animal';
@@ -105,4 +131,6 @@ for (const [bin, diffs] of [...bins].sort((a, b) => a[0] - b[0])) {
 const share = (n) => `${((100 * n) / Math.max(1, deaths.shown)).toFixed(1)}%`;
 console.log(`Deaths shown by the orders (${deaths.shown}): on time ${share(deaths.inside)}, late ${share(deaths.late)}, never ${share(deaths.never)}`);
 console.log(`Attacking where they stand (${stacked.standing}): ${((100 * stacked.on) / Math.max(1, stacked.standing)).toFixed(1)}% on top of another unit`);
+const part = (n, of) => `${((100 * n) / Math.max(1, of)).toFixed(2)}%`;
+console.log(`Inside a building: ${part(through.stuck, through.standing)} of those standing (${through.standing}), ${part(through.crossing, through.walking)} of those walking (${through.walking})`);
 console.log(`Walls: ${walls.exact} of ${walls.intervals} intervals exact, ${walls.off} pieces off`);

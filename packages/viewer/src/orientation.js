@@ -41,7 +41,7 @@ export function toGameOrientation(data) {
   return {
     ...data,
     game: { ...data.game, players: data.game.players.map((p) => (p.start ? { ...p, start: point(p.start) } : p)) },
-    map: { ...data.map, terrain: turnTiles(n, data.map.terrain), elevation: turnTiles(n, data.map.elevation) },
+    map: { ...data.map, turned: true, terrain: turnTiles(n, data.map.terrain), elevation: turnTiles(n, data.map.elevation) },
     initial_objects: data.initial_objects.map(point),
     timeline: data.timeline.map((e) => {
       if (e.x == null) return e;
