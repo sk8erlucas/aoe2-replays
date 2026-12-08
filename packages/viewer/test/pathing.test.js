@@ -118,3 +118,11 @@ test('each side has its own grid, and felled woods open', () => {
   land.clearWood(8);
   assert.equal(land.costAt(8.5, 0.5), 1);
 });
+
+test('the way out of a building does not cut across water', () => {
+  // S~G / B~B / BBB: only round through the buildings.
+  const land = new NavGrid(3, Uint8Array.from([1, 0, 1, 1, 0, 1, 1, 1, 1]));
+  land.put([3, 5, 6, 7, 8], 1);
+  const crossed = tilesOf(land.path(0.5, 0.5, 2.5, 0.5), 0.5, 0.5, 3);
+  assert.ok(!crossed.has(1) && !crossed.has(4));
+});

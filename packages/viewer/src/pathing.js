@@ -319,7 +319,8 @@ export class NavGrid {
         // Out of a building (or through a wall): what comes next is another leg, or
         // the straight line could cross any other building on the way.
         if (limit === SOLID_COST && c < SOLID_COST) {
-          next = j;
+          const p = center(cells[j], n);
+          if (this.#clear(at.x, at.y, p.x, p.y, limit)) next = j;
           break;
         }
         limit = Math.max(limit, c);

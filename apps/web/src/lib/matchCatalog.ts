@@ -104,19 +104,24 @@ export function buildCatalog(rows: CatalogRow[]): Catalog {
   const civs = new Grouping();
   const rated: FeaturedMatch[] = [];
   for (const [i, row] of rows.entries()) {
-    const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown } | null>;
+    const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown; team_id?: unknown } | null>;
     const results = readResults(row.results);
     const picks: string[] = [];
     const wonWith = new Map<string, Won>();
+    const sideOf = new Map<string, string>();
     const ratings: number[] = [];
-    for (const p of players) {
+    for (const [k, p] of players.entries()) {
       const result = results.get(Number(p?.profile_id ?? NaN));
       if (result?.rating != null) ratings.push(result.rating);
       const civ = p?.civilization;
       if (typeof civ !== "string" || civ === "") continue;
       picks.push(civ);
       const won = result?.won ?? null;
-      wonWith.set(civ, wonWith.has(civ) && wonWith.get(civ) !== won ? null : won);
+      // Team 1 (or less) is no team: each of those players is a side.
+      const side = Number(p?.team_id ?? 0) > 1 ? `team ${p?.team_id}` : `player ${k}`;
+      const again = sideOf.has(civ);
+      if (!again) sideOf.set(civ, side);
+      wonWith.set(civ, again && (sideOf.get(civ) !== side || wonWith.get(civ) !== won) ? null : won);
     }
     const match: CatalogMatch = {
       id: row.id,

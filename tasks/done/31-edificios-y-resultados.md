@@ -17,8 +17,9 @@ Cruzar un edificio cuesta 30 casillas en vez de estar prohibido (estimado): cuá
 
 | | Antes | Ahora |
 |---|---|---|
-| Unidades quietas adentro de un edificio | 8,21 % | 0,51 % |
+| Unidades quietas adentro de un edificio | 8,85 % | 0,55 % |
 | Unidades caminando a través de uno | 12,68 % | 0,67 % |
+| Aldeanos que llevan su carga, a través de uno | 1,07 % | 0,93 % |
 | Muertes a tiempo | 87,0 % | 86,7 % |
 
 El motor tarda entre un 6 % menos y un 27 % más según la partida (4 medidas; la peor, de 7,5 a 9,5 s).
@@ -30,6 +31,6 @@ El motor tarda entre un 6 % menos y un 27 % más según la partida (4 medidas; l
 - Los acantilados se probaron con una sola partida (`519012025`), sin compararlos con el juego.
 
 ## Web (08/12/2026)
-- [x] **Resultados guardados** (`matches.results`, migración `match_results`): quién ganó y su ELO, de aoe2companion, al bajar la partida o al abrirla. Las ya guardadas lo toman la próxima vez que alguien las abre.
+- [x] **Resultados guardados** (`matches.results`, migración `match_results`): quién ganó y su ELO, de aoe2companion, al bajar la partida o al abrirla; si faltaba algún dato, se completa al volver a abrirla. Las ya guardadas lo toman la próxima vez que alguien las abre.
 - [x] **% de victorias** en `/civs`, `/civs/<civ>` y `/maps/<mapa>`: solo partidas con resultado y la civilización en un solo bando; con menos de 5 no se muestra.
 - [x] **Partidas destacadas** en la portada: las 6 de mayor ELO promedio entre las últimas 500 guardadas, desde 1500, de 10 minutos o más y con el ELO de todos. Sin nombres de jugadores. Con menos de 3 no aparece la sección.

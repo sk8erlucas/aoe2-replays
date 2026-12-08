@@ -28,7 +28,7 @@ function solidPart(r, b, t) {
 const bins = new Map();
 const deaths = { shown: 0, inside: 0, late: 0, never: 0 };
 const stacked = { standing: 0, on: 0 };
-const through = { standing: 0, stuck: 0, walking: 0, crossing: 0 };
+const through = { standing: 0, stuck: 0, walking: 0, crossing: 0, carrying: 0, carried: 0 };
 const walls = { intervals: 0, exact: 0, off: 0 };
 
 for (const file of process.argv.slice(2)) {
@@ -65,19 +65,19 @@ for (const file of process.argv.slice(2)) {
         ?.some((o) => o !== s && Math.hypot(o.x - s.x, o.y - s.y) < 0.1)));
     }
   }
-  // Land units inside a building they can't be in, standing and walking.
+  // Land units drawn inside a building they can't be in: standing, walking, and
+  // villagers taking their load to a drop site (drawn in a straight line).
   for (let t = 5 * 60_000 + 700; t < r.duration; t += 15_000) {
     const taken = new Set();
     for (const b of r.buildings) {
       const part = solidPart(r, b, t);
       if (part) for (let x = Math.floor(part[0]); x < part[2]; x++) for (let y = Math.floor(part[1]); y < part[3]; y++) taken.add(x * 1000 + y);
     }
-    for (const u of r.units) {
-      if (u.player <= 0 || !alive(u, t) || u.hiddenAt(t) || u.nav !== undefined && u.nav === r.nav?.water) continue;
-      const p = u.positionAt(t);
+    for (const p of r.stateAt(t).units) {
+      if (p.unit.player <= 0 || p.fading || (p.unit.nav && p.unit.nav === r.nav?.water)) continue;
       const inside = taken.has(Math.floor(p.x) * 1000 + Math.floor(p.y));
-      through[p.moving ? 'walking' : 'standing']++;
-      if (inside) through[p.moving ? 'crossing' : 'stuck']++;
+      through[p.trip ? 'carrying' : p.moving ? 'walking' : 'standing']++;
+      if (inside) through[p.trip ? 'carried' : p.moving ? 'crossing' : 'stuck']++;
     }
   }
   const animal = (u) => r.objectCategory(u.typeId) === 'animal';
@@ -132,5 +132,5 @@ const share = (n) => `${((100 * n) / Math.max(1, deaths.shown)).toFixed(1)}%`;
 console.log(`Deaths shown by the orders (${deaths.shown}): on time ${share(deaths.inside)}, late ${share(deaths.late)}, never ${share(deaths.never)}`);
 console.log(`Attacking where they stand (${stacked.standing}): ${((100 * stacked.on) / Math.max(1, stacked.standing)).toFixed(1)}% on top of another unit`);
 const part = (n, of) => `${((100 * n) / Math.max(1, of)).toFixed(2)}%`;
-console.log(`Inside a building: ${part(through.stuck, through.standing)} of those standing (${through.standing}), ${part(through.crossing, through.walking)} of those walking (${through.walking})`);
+console.log(`Inside a building: ${part(through.stuck, through.standing)} of those standing (${through.standing}), ${part(through.crossing, through.walking)} of those walking (${through.walking}), ${part(through.carried, through.carrying)} of those taking a load (${through.carrying})`);
 console.log(`Walls: ${walls.exact} of ${walls.intervals} intervals exact, ${walls.off} pieces off`);

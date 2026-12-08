@@ -4,6 +4,15 @@ import type { MatchSummary } from "./aoe2companion";
 
 export type PlayerResult = { profile_id: number; won: boolean; rating: number | null };
 
+const known = (results: unknown) =>
+  (Array.isArray(results) ? (results as Array<Partial<PlayerResult> | null>) : []).reduce((n, r) => n + (r ? 1 : 0) + (r?.rating != null ? 1 : 0), 0);
+
+/** What to store instead of `stored`: only if it says more (players or ratings missing before). */
+export function newResults(stored: unknown, info: MatchSummary | null): PlayerResult[] | null {
+  const results = resultsOf(info);
+  return results && known(results) > known(stored) ? results : null;
+}
+
 /** Null while the match isn't decided (or nobody knows how it ended). */
 export function resultsOf(info: MatchSummary | null): PlayerResult[] | null {
   const out: PlayerResult[] = [];

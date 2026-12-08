@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildCatalog, winRate } from "../src/lib/matchCatalog.ts";
-import { resultsOf } from "../src/lib/matchResults.ts";
+import { newResults, resultsOf } from "../src/lib/matchResults.ts";
 
 const row = (id, mapName, minutes, civs) => ({
   id,
@@ -37,7 +37,7 @@ test("no player names, and matches without a usable map or civilization don't br
 /** Players 1, 2...: the odd ones win. */
 const decided = (id, civs, ratings = []) => ({
   ...row(id, "Arabia", 30, civs),
-  players: civs.map((civilization, i) => ({ name: `Secret ${i}`, civilization, team_id: i % 2, profile_id: i + 1 })),
+  players: civs.map((civilization, i) => ({ name: `Secret ${i}`, civilization, team_id: 2 + (i % 2), profile_id: i + 1 })),
   results: civs.map((_, i) => ({ profile_id: i + 1, won: i % 2 === 0, rating: ratings[i] ?? null })),
 });
 
@@ -56,6 +56,18 @@ test("win rates: only decided matches with the civilization on one side, and not
   assert.equal(winRate(civs.find((g) => g.slug === "turks")), null);
   const onMap = maps[0].played.find((c) => c.slug === "franks");
   assert.deepEqual([onMap.won, onMap.decided], [5, 6]);
+});
+
+test("win rates: the same civilization on two losing sides says nothing", () => {
+  const sides = (teams) => {
+    const match = decided("1", ["Goths", "Franks", "Franks"]);
+    match.players.forEach((p, i) => (p.team_id = teams[i]));
+    match.results.forEach((r, i) => (r.won = i === 0));
+    return buildCatalog([match]).civs.find((g) => g.slug === "franks").decided;
+  };
+  assert.equal(sides([2, 3, 4]), 0);
+  assert.equal(sides([1, 1, 1]), 0, "without teams everyone is a side");
+  assert.equal(sides([2, 3, 3]), 1);
 });
 
 test("featured: the best rated first, with everyone's rating known, and no names", () => {
@@ -79,4 +91,14 @@ test("results are kept only once a match is decided", () => {
     { profile_id: 1, won: true, rating: 1000 },
     { profile_id: 2, won: false, rating: 1000 },
   ]);
+});
+
+test("stored results are replaced only by more complete ones", () => {
+  const info = (rating) => ({ teams: [true, false].map((won, i) => ({ teamId: i, players: [{ profileId: i + 1, won, rating: i ? rating : 1000 }] })) });
+  const partial = newResults(null, info(null));
+  assert.equal(partial.length, 2);
+  assert.equal(newResults(partial, info(null)), null);
+  const full = newResults(partial, info(1100));
+  assert.equal(full[1].rating, 1100);
+  assert.equal(newResults(full, info(null)), null);
 });

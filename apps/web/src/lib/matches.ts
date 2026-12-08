@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
 import { db } from "@/lib/db";
-import { resultsOf } from "@/lib/matchResults";
+import { newResults } from "@/lib/matchResults";
 import { minimapPng } from "@/lib/minimap";
 import { MAX_UPLOAD_BYTES, parseReplay } from "@/lib/parser";
 import { storedGame } from "@/lib/replays";
@@ -137,9 +137,9 @@ async function markViewed(id: string) {
     .catch((err) => console.error("could not mark match as viewed", err));
 }
 
-/** Stores who won, once it is known. Never fails: the match is fine without it. */
-export async function rememberResults(id: string, info: MatchSummary | null) {
-  const results = resultsOf(info);
+/** Stores who won, once it is known, or what was missing in `stored`. Never fails: the match is fine without it. */
+export async function rememberResults(id: string, info: MatchSummary | null, stored: unknown = null) {
+  const results = newResults(stored, info);
   if (!results) return;
   await db()
     .match.updateMany({ where: { id }, data: { results } })

@@ -519,6 +519,7 @@ export class Replay {
       for (const [player, list] of intervals) if (list.length) this.ledgers.set(player, new LossLedger(list));
     }
     this.#loadInitialObjects();
+    this.#updateObstacles(0);
     // A dry run only trains: when each unit comes out, to match it with its ID.
     if (dry) this.plannedIds = new Map();
     else {
@@ -578,8 +579,16 @@ export class Replay {
     if (player <= 0) return this.nav.land;
     const side = this.#side(player);
     let grid = this.openGates.get(side);
-    if (!grid) this.openGates.set(side, (grid = this.nav.land.fork()));
+    if (!grid) {
+      this.openGates.set(side, (grid = this.nav.land.fork()));
+      // Its gates already standing are closed on the map's grid.
+      for (const b of this.unsettled) if (b.solid && b.player > 0 && this.#side(b.player) === side && this.#isGate(b)) grid.put(b.solid, -1);
+    }
     return grid;
+  }
+
+  #isGate(b) {
+    return /Gate/.test(this.objectName(b.typeId));
   }
 
   // The tiles a building keeps others out of at `now`, or null. Foundations don't
@@ -593,7 +602,7 @@ export class Replay {
     }
     const { reachX, reachY } = this.#footprint(b);
     // A diagonal gate: its middle, without the posts (which diagonal isn't known here).
-    const middle = reachX > 1 && reachY > 1 && /Gate/.test(this.objectName(b.typeId));
+    const middle = reachX > 1 && reachY > 1 && this.#isGate(b);
     return grid.tiles(b.x, b.y, middle ? 1 : reachX, middle ? 1 : reachY);
   }
 
@@ -611,7 +620,7 @@ export class Replay {
       b.solidStage = stage;
       gone ||= stage === 3;
       b.solid = this.#solidTiles(b, now);
-      const gate = /Gate/.test(this.objectName(b.typeId));
+      const gate = this.#isGate(b);
       const own = this.#side(b.player);
       const change = (grid) => {
         if (was) grid.put(was, -1);
@@ -619,7 +628,7 @@ export class Replay {
       };
       change(this.nav.land);
       for (const [side, grid] of this.openGates) if (!gate || side !== own || b.player <= 0) change(grid);
-      if (b.solid && now > OBSTACLE_STEP_MS) for (const i of b.solid) (rising ??= new Set()).add(i);
+      if (b.solid && now > 0) for (const i of b.solid) (rising ??= new Set()).add(i);
     }
     if (gone) this.unsettled = this.unsettled.filter((b) => b.solidStage !== 3);
     if (!rising) return;
@@ -1301,7 +1310,7 @@ export class Replay {
       let hi = Math.max(1, (half + stop) / Math.max(Math.abs(dx), Math.abs(dy)));
       for (let n = 0; n < 12; n++) {
         k = (lo + hi) / 2;
-        if (gap(k) < stop - half) lo = k;
+        if (gap(k) <= stop - half) lo = k;
         else hi = k;
       }
       k = hi;
