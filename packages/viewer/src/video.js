@@ -97,7 +97,7 @@ export async function recordVideo(replay, options) {
   r.setFixedSize(w, h);
   if (sprites) r.setSprites(sprites);
   if (terrain) await r.setTerrain(terrain);
-  placeCamera(r, camera, from, zoom, typeof follow === 'number' ? follow : 'auto');
+  placeCamera(r, camera, from, zoom, typeof follow === 'number' || follow === 'recorder' ? follow : 'auto');
   if (fog != null) r.setFog(fog);
   r.setHealthBars(healthBars);
 
@@ -168,7 +168,7 @@ export async function recordVideo(replay, options) {
   return { blob: new Blob([output.target.buffer], { type: format.mimeType }), extension: format.extension };
 }
 
-// Follows `follow` ('auto' or a player), framed as asked: the viewer's own
+// Follows `follow` ('auto', 'recorder' or a player), framed as asked: the viewer's own
 // zoom, a share of the close zoom (sized to the video's short side, so 1080p
 // frames like 720p), or the whole map (which then stays still).
 function placeCamera(r, camera, t, zoom, follow) {
@@ -181,9 +181,10 @@ function placeCamera(r, camera, t, zoom, follow) {
   const scale = zoom === 'viewer' && camera
     ? camera.target.scale * (side(r.view) / side(camera.view))
     : r.closeScale() * (VIDEO_ZOOMS[zoom] ?? VIDEO_ZOOMS.medium) * (side(r.view) / 720);
-  const f = follow === 'auto'
-    ? r.replay.latestFocus(t) ?? r.replay.focusOf(r.replay.players[0]?.number ?? 1, t)
-    : r.replay.focusOf(follow, t);
+  const f = typeof follow === 'number'
+    ? r.replay.focusOf(follow, t)
+    : (follow === 'recorder' && r.replay.cameraAt(t))
+      || (r.replay.latestFocus(t) ?? r.replay.focusOf(r.replay.players[0]?.number ?? 1, t));
   r.centerOn(f.x, f.y, { scale, instant: true });
   r.setFollow(follow);
   // Start on the action (or the player), not on a glide toward it.

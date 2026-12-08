@@ -23,9 +23,11 @@ const DAY_MS = 86400_000;
  * objects (pineapple bushes, chickens) (21/11/2026). 3: spruce forests (trees
  * and terrain IDs past 127) (22/11/2026). 4: Shift-queued orders (`queued`)
  * and the names of tapirs and other new animals (03/12/2026). 5: object_totals,
- * each player's losses as the game counted them (07/12/2026).
+ * each player's losses as the game counted them (07/12/2026). 6: the look of
+ * trees, mines and houses, the recorder's camera, gather points of several
+ * buildings and units let out one by one (08/12/2026).
  */
-export const MATCH_PARSER_REVISION = 5;
+export const MATCH_PARSER_REVISION = 6;
 // Longest a viewer waits for a refresh before getting the stored copy.
 const REFRESH_WAIT_MS = 20_000;
 

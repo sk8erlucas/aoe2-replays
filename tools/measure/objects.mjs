@@ -3,6 +3,7 @@
 // Run it before and after touching the engine. See tasks/done/28-datos-exactos-del-juego.md.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { exactBirths } from '../../packages/viewer/src/births.js';
 import { Replay } from '../../packages/viewer/src/index.js';
 
 const LAST_MS = 25 * 60_000; // later, bodies and projectiles of the fights fill the count
@@ -29,6 +30,8 @@ const bins = new Map();
 const deaths = { shown: 0, inside: 0, late: 0, never: 0 };
 const stacked = { standing: 0, on: 0 };
 const through = { standing: 0, stuck: 0, walking: 0, crossing: 0, carrying: 0, carried: 0 };
+const spots = new Map(); // 10-minute bin -> tiles between the mean x + y of a player's objects and the game's
+const born = []; // ms between when an ID was created and when the engine has its unit come out
 const walls = { intervals: 0, exact: 0, off: 0 };
 
 for (const file of process.argv.slice(2)) {
@@ -51,6 +54,14 @@ for (const file of process.argv.slice(2)) {
     if (u.removedAt === Infinity) deaths.never++;
     else if (u.removedAt > window.to + 15_000) deaths.late++;
     else if (u.removedAt >= window.from - 15_000) deaths.inside++;
+  }
+  // Births the game counted, every other one kept from the engine: does the unit
+  // it gives that ID come out when it was created?
+  const births = exactBirths(data);
+  const half = new Replay(data, { gameData, births: () => births.filter((_, i) => i % 2 === 0) });
+  for (const b of births.filter((_, i) => i % 2)) {
+    const u = half.unitById.get(b.id);
+    if (u?.key && half.ownerOfId.get(b.id) === b.player) born.push(Math.max(0, b.from - u.spawnT, u.spawnT - b.to));
   }
   // Units attacking where they stand, and those on top of another one.
   for (let t = 15 * 60_000 + 700; t < r.duration; t += 15_000) {
@@ -84,9 +95,29 @@ for (const file of process.argv.slice(2)) {
   const herd = r.units.filter((u) => animal(u) && HERDABLE.test(r.objectName(u.typeId)));
 
   for (const [i, { t, players }] of totals.entries()) {
+    const sums = new Map(); // player -> [sum of x + y, objects]
+    const add = (player, x, y, n) => {
+      const a = sums.get(player) ?? [0, 0];
+      sums.set(player, [a[0] + n * (x + y), a[1] + n]);
+    };
+    for (const b of r.buildings) {
+      if (b.player <= 0 || !alive(b, t)) continue;
+      add(b.player, b.x, b.y, b.typeId === 109 || (b.typeId === 621 && b.startT + b.buildTime <= t) ? 1 + TC_PARTS : 1);
+    }
+    for (const u of r.units) {
+      if (u.player <= 0 || !alive(u, t)) continue;
+      const at = u.positionAt(t);
+      add(u.player, at.x, at.y, 1);
+    }
     for (const [key, real] of Object.entries(players)) {
       const player = Number(key);
       if ((r.resignedAt.get(player) ?? Infinity) <= t) continue;
+
+      const mine = sums.get(player);
+      if (mine && real.count) {
+        const bin = Math.min(4, Math.floor(t / 600_000));
+        (spots.get(bin) ?? spots.set(bin, []).get(bin)).push(Math.abs(mine[0] / mine[1] - real.position_sum / 100 / real.count));
+      }
 
       if (t <= LAST_MS) {
         const buildings = r.buildings.filter((b) => b.player === player && alive(b, t));
@@ -134,3 +165,13 @@ console.log(`Attacking where they stand (${stacked.standing}): ${((100 * stacked
 const part = (n, of) => `${((100 * n) / Math.max(1, of)).toFixed(2)}%`;
 console.log(`Inside a building: ${part(through.stuck, through.standing)} of those standing (${through.standing}), ${part(through.crossing, through.walking)} of those walking (${through.walking}), ${part(through.carried, through.carrying)} of those taking a load (${through.carrying})`);
 console.log(`Walls: ${walls.exact} of ${walls.intervals} intervals exact, ${walls.off} pieces off`);
+console.log('Mean position (x + y) of the objects of a player, engine against game:');
+for (const [bin, off] of [...spots].sort((a, b) => a[0] - b[0])) {
+  off.sort((a, b) => a - b);
+  console.log(`  min ${bin * 10}${bin === 4 ? ' on' : `-${bin * 10 + 10}`}: typical ${at(off, 0.5).toFixed(2)} tiles, p90 ${at(off, 0.9).toFixed(2)}`);
+}
+born.sort((a, b) => a - b);
+if (born.length) {
+  const within = born.filter((ms) => ms <= 10_000).length;
+  console.log(`IDs on the unit trained when they were created (${born.length}, kept from the engine): ${part(within, born.length)} within 10 s, p90 ${Math.round(at(born, 0.9) / 1000)} s`);
+}

@@ -10,6 +10,7 @@
 import { ANIMAL_COLOR, PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from './palette.js';
 import { QUALITY_SETTINGS } from './quality.js';
 import { Fog, SEEN } from './fog.js';
+import { CAMERA_JUMP } from './engine.js';
 
 // How dark the fog is: never seen (black, like the game) and seen before.
 const FOG_UNSEEN = 255;
@@ -29,6 +30,9 @@ const VILLAGER_JOBS = {
 // Wall sprites have one frame per shape; which one depends on the neighbouring wall tiles.
 const WALL_SHAPE = { x: 1, y: 0, pillar: 2, horizontal: 3, vertical: 4 };
 const VILLAGER_TYPES = new Set([83, 293]);
+const HOUSE = 70;
+const MAP_ANGLES = 16; // directions the map's units face (`variant`)
+const STUMP = { tree: 809, bamboo: 1538 }; // what a felled tree leaves (object types)
 
 const CLASS_STAND_IN = {
   0: 4, // archer
@@ -593,7 +597,7 @@ export class Renderer {
     return (this.view.w < 600 ? CLOSE_TILE_PX * 0.7 : CLOSE_TILE_PX) / 2;
   }
 
-  /** null (free), 'auto', or a player number. */
+  /** null (free), 'auto', 'recorder' (where the recorder was looking), or a player number. */
   setFollow(mode) {
     this.follow = mode;
     this.autoFocus = null;
@@ -647,6 +651,16 @@ export class Renderer {
       }
       const f = this.autoFocus ?? this.replay.focusOf(this.replay.players[0]?.number, t);
       if (f) this.#aim(f.x, f.y);
+    } else if (this.follow === 'recorder') {
+      const f = this.replay.cameraAt(t);
+      if (f) {
+        this.#aim(f.x, f.y);
+        // It jumps where the recorder's did, rather than flying over the map.
+        if (Math.hypot(this.target.u - this.cam.u, this.target.v - this.cam.v) > CAMERA_JUMP) {
+          this.cam.u = this.target.u;
+          this.cam.v = this.target.v;
+        }
+      }
     } else if (typeof this.follow === 'number') {
       const f = this.replay.focusOf(this.follow, t);
       this.#aim(f.x, f.y);
@@ -712,6 +726,11 @@ export class Renderer {
       if (gone && r.category !== 'tree') continue;
       items.push({ depth: r.x + r.y, draw: () => (gone ? this.#drawStump(r) : this.#drawResource(r, detail)) });
     }
+    if (detail && this.sprites) {
+      for (const d of this.replay.decorations) {
+        if (inView(d.x, d.y) && (this.q.rubble || this.#isCliff(d))) items.push({ depth: d.x + d.y, draw: () => this.#spriteResource(d) });
+      }
+    }
     for (const it of state.buildings) {
       const bd = it.building;
       if (!inView(bd.x, bd.y) || !this.#fogShows(fog, bd.player, bd.x, bd.y, true)) continue;
@@ -756,6 +775,9 @@ export class Renderer {
     ctx.globalAlpha = 1;
     if (fog) this.#drawFog(ctx, s, w / 2 - this.cam.u * s, h / 2 - this.cam.v * s);
     this.sprites?.endFrame();
+    for (const f of this.replay.flaresAt(state.t, this.fogPlayer)) {
+      if (inView(f.x, f.y)) this.#drawFlare(ctx, ...this.toScreen(f.x, f.y), Math.max(14, s * 1.6), f);
+    }
     if (pointer) {
       const hit = this.pick(state, pointer.x, pointer.y);
       if (hit?.kind === 'building') this.#drawRally(hit.building, state);
@@ -897,6 +919,25 @@ export class Renderer {
     ctx.restore();
   }
 
+  // A player's flare: rings closing in on the spot, in their colour.
+  #drawFlare(ctx, x, y, radius, { player, p }) {
+    ctx.save();
+    ctx.strokeStyle = this.playerColor(player);
+    for (const phase of [0, 0.5]) {
+      const k = 1 - ((p * 5 + phase) % 1);
+      ctx.globalAlpha = Math.min(1, 2 * (1 - p)) * (1 - k * 0.4);
+      ctx.lineWidth = Math.max(1.5, radius / 10);
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius * k, (radius * k) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  #isCliff(o) {
+    return /^Cliff/.test(this.replay.objectName(o.type_id));
+  }
+
   #alpha(player, state, fading = 1) {
     return (state.resigned.has(player) ? 0.4 : 1) * fading;
   }
@@ -969,6 +1010,8 @@ export class Renderer {
     const { ctx } = this;
     const s = this.cam.scale;
     const [x, y] = this.toScreen(r.x, r.y);
+    const keys = this.sprites?.gaia(/Bamboo/.test(this.replay.objectName(r.type_id)) ? STUMP.bamboo : STUMP.tree);
+    if (keys?.length && this.#blit(keys[Math.floor(hash(r.id) * keys.length)], x, y, null)) return;
     ctx.fillStyle = '#4a321c';
     ctx.beginPath();
     ctx.ellipse(x, y - s * 0.06, s * 0.12, s * 0.07, 0, 0, Math.PI * 2);
@@ -1281,8 +1324,9 @@ export class Renderer {
     if (!parts) return false;
     // The sprite exists but its atlas is still downloading: draw nothing rather
     // than a placeholder box that would flash and look broken.
-    // Wall parts carry one key per shape.
-    const shape = parts.some(([key]) => Array.isArray(key)) ? this.#wallShape(b, state) : 0;
+    // Wall parts carry one key per shape, houses one per look.
+    const several = parts.some(([key]) => Array.isArray(key));
+    const shape = !several ? 0 : b.typeId === HOUSE ? b.variant ?? Math.floor(hash(b.x * 1000 + b.y) * 3) : this.#wallShape(b, state);
     const keyOf = (key) => (Array.isArray(key) ? key[shape] ?? key[0] : key);
     if (parts.some(([key]) => !this.sprites.frame(keyOf(key)))) return true;
     const color = this.playerColor(b.player);
@@ -1311,7 +1355,8 @@ export class Renderer {
       const idx = ((Math.round((a / (2 * Math.PI)) * count) % count) + count) % count;
       this.facing.set(unit, idx / count);
     }
-    return Math.round((this.facing.get(unit) ?? 0) * count) % count;
+    // Until it first moves, where the map had it facing.
+    return Math.round((this.facing.get(unit) ?? (unit.variant ?? 0) / MAP_ANGLES) * count) % count;
   }
 
   #spriteUnit(u, state) {
@@ -1374,7 +1419,8 @@ export class Renderer {
     const keys = this.sprites.gaia(r.type_id);
     if (!keys?.length) return false;
     const [sx, sy] = this.toScreen(r.x, r.y);
-    return this.#blit(keys[Math.floor(hash(r.id) * keys.length)], sx, sy, null);
+    // Its own look, as in the match; replays parsed before December 2026 don't say which.
+    return this.#blit(keys[r.variant] ?? keys[Math.floor(hash(r.id) * keys.length)], sx, sy, null);
   }
 
   // ---------- minimap ----------
@@ -1408,6 +1454,11 @@ export class Renderer {
       if (u.unit.player > 0 && this.#fogShows(fog, u.unit.player, u.x, u.y)) dot(u.x, u.y, this.playerColor(u.unit.player), 1);
     }
     if (fog) this.#drawFog(ctx, m.s, m.ox + this.size * m.s, m.oy + this.elevPad * m.s);
+
+    for (const f of this.replay.flaresAt(state.t, this.fogPlayer)) {
+      const [u, v] = this.uv(f.x, f.y);
+      this.#drawFlare(ctx, m.ox + (u + this.size) * m.s, m.oy + (v + this.elevPad) * m.s, 14, f);
+    }
 
     // Current view rectangle.
     const { w: cw, h: ch } = this.view;

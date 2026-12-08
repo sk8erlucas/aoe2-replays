@@ -15,7 +15,7 @@ import {
   type VideoZoom,
   type FeedEntry,
 } from "@aoe2-replays/viewer";
-import type { Player } from "@aoe2-replays/shared";
+import type { Player, ReplayData } from "@aoe2-replays/shared";
 import type { VideoFeed, VideoFormat, VideoTable } from "@aoe2-replays/viewer/video";
 import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
@@ -57,6 +57,11 @@ type Status =
   | { kind: "done"; url: string; fileName: string; bytes: number }
   | { kind: "error"; message: "failed" | "badRange" };
 
+/** Whose camera the replay has, or null (older replays don't). */
+export function recorderOf(data: ReplayData) {
+  return (data.camera?.length && data.game.players.find((p) => p.number === data.game.recorded_by)) || null;
+}
+
 /** "m:ss" or "h:mm:ss" to ms; null if it doesn't parse. */
 function parseClock(text: string): number | null {
   const parts = text.trim().split(":");
@@ -88,13 +93,14 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
   const [vertical, setVertical] = useState(false);
   const [music, setMusic] = useState(true);
   // Who the camera follows (never free: it would never move) and whose fog, as in the viewer when opened.
-  const [follow, setFollow] = useState<"auto" | number>("auto");
+  const [follow, setFollow] = useState<"auto" | "recorder" | number>("auto");
   const [fog, setFog] = useState<number | null>(null);
+  const recorder = recorderOf(replay.data);
   const fogHides = replay.data.game.reveal_map !== "all_visible";
   useEffect(() => {
     if (!open) return;
     const r = renderer.current;
-    setFollow(typeof r?.follow === "number" ? r.follow : "auto");
+    setFollow(r?.follow ?? "auto");
     setFog(r?.fogPlayer ?? null);
   }, [open, renderer]);
   const [withPanel, setWithPanel] = useState(panels);
@@ -295,8 +301,9 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
                 </label>
                 <label>
                   {v.follow}{" "}
-                  <select value={String(follow)} onChange={(e) => setFollow(e.target.value === "auto" ? "auto" : Number(e.target.value))}>
+                  <select value={String(follow)} onChange={(e) => setFollow(e.target.value === "auto" || e.target.value === "recorder" ? e.target.value : Number(e.target.value))}>
                     <option value="auto">{v.followAuto}</option>
+                    {recorder && <option value="recorder">{t.viewer.cameraRecorder(recorder.name)}</option>}
                     {players.map((p) => (
                       <option key={p.number} value={p.number}>
                         {p.name}

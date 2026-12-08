@@ -36,7 +36,7 @@ import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
 import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
 import { usePopup } from "@/components/usePopup";
-import { VideoExport } from "@/components/VideoExport";
+import { VideoExport, recorderOf } from "@/components/VideoExport";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PanelTab } from "@/lib/panelTable";
 
@@ -579,6 +579,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
     () => [...replay.players].sort((a, b) => a.team_id - b.team_id || a.number - b.number),
     [replay],
   );
+  const recorder = recorderOf(data);
   // Age flags over the timeline, stacked in rows where they would overlap.
   const seekTrack = useRef<HTMLDivElement>(null);
   const [trackWidth, setTrackWidth] = useState(0);
@@ -851,11 +852,12 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
             value={follow === null ? "free" : String(follow)}
             onChange={(e) => {
               const v = e.target.value;
-              setFollow(v === "free" ? null : v === "auto" ? "auto" : Number(v));
+              setFollow(v === "free" ? null : v === "auto" || v === "recorder" ? v : Number(v));
             }}
           >
             <option value="auto">{tr.viewer.cameraAuto}</option>
             <option value="free">{tr.viewer.cameraFree}</option>
+            {recorder && <option value="recorder">{tr.viewer.cameraRecorder(recorder.name)}</option>}
             {players.map((p) => (
               <option key={p.number} value={p.number}>
                 {tr.viewer.follow(p.name)}

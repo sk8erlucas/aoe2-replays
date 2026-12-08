@@ -16,6 +16,8 @@ export interface Player {
   team_id: number;
   is_ai: boolean;
   start: Point | null;
+  /** Ratings in the game's leaderboards (3: 1v1 random map, 4: team random map), from the end of the file. Optional: older replays lack it. */
+  ratings?: { leaderboard_id: number; rating: number; rank: number | null }[];
 }
 
 export interface Game {
@@ -32,6 +34,8 @@ export interface Game {
   treaty_length: number;
   multiplayer: boolean;
   players: Player[];
+  /** Number of the player whose game recorded the file. Optional: older replays lack it. */
+  recorded_by?: number | null;
   /** The lobby's reveal map setting. Optional: older replays lack it; null if not found. */
   reveal_map?: 'normal' | 'explored' | 'all_visible' | 'no_fog' | null;
 }
@@ -52,6 +56,10 @@ export interface InitialObject {
   class_id: number;
   x: number;
   y: number;
+  /** Frame of its graphic: which tree, mine or plant of its kind, or the direction (of 16) a unit or animal faces. Optional: older replays lack it. */
+  variant?: number;
+  /** Food, wood, stone or gold it holds. Absent for none, for trees with the usual 100, and in older replays. */
+  amount?: number;
 }
 
 export interface TimelineEvent {
@@ -61,8 +69,12 @@ export interface TimelineEvent {
   object_ids?: number[];
   x?: number;
   y?: number;
-  /** MOVE, ORDER and BUILD given with Shift: done after what the units were told before. Absent when not (and in replays parsed before December 2026). */
+  /** MOVE, ORDER, BUILD, WALL and SPECIAL garrison orders given with Shift: done after what the units were told before. Absent when not (and in replays parsed before December 2026). */
   queued?: boolean;
+  /** UNGARRISON of one unit (target_id): it goes back to its work. */
+  back_to_work?: boolean;
+  /** BUILD of a house: which of its looks (0 to 2). */
+  variant?: number;
   [field: string]: unknown;
 }
 
@@ -102,6 +114,8 @@ export interface ReplayData {
   resource_totals?: ResourceTotals[];
   /** What the game counted of each player's objects, every few seconds. Optional: older replays lack it. */
   object_totals?: ObjectTotals[];
+  /** Where the recorder's camera was centred, each time it moved a tile or more. Optional: older replays lack it. */
+  camera?: ({ t: number } & Point)[];
   legend: Legend;
 }
 
