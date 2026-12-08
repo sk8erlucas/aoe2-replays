@@ -23,7 +23,9 @@
   building gives those inside (heal, a second) and what a monk gives (heals, a
   second), with the effects that change the first two (Herbal Medicine...);
 - carry: what each villager task unit carries at once (hunters 35, the rest 10),
-  and buildings' class, which some of those effects target (towers).
+  and buildings' class, which some of those effects target (towers);
+- solid: the map's own objects nobody walks through (cliffs, trees, the bushes
+  of some woods): the tiles they take along x and y.
 
 Run on its own to refresh only this file (fast), or from extract.py.
 """
@@ -45,6 +47,8 @@ UPGRADE_UNIT = 3
 # has no builder of its own, but it is the one that fights and heals.
 TOWN_CENTER, TC_FOUNDATION = 109, 621
 HEAL_TASK = 105
+CLIFF_CLASS, TREE_CLASS = 34, 15
+SOLID = 2  # obstruction type of what can't be walked through
 # Resource 4 is population headroom: a building gives it, a unit takes it (negative).
 POP = 4
 # The game's resource ids -> index in our costs: [food, wood, gold, stone].
@@ -179,6 +183,8 @@ def game_data(dat, game: Path):
             carries[unit.id] = round(amount)
     carry = {unit.id: round(unit.resource_capacity) for unit in gaia
              if unit is not None and unit.class_ == VILLAGER_CLASS and unit.resource_capacity > 0}
+    solid = {unit.id: [round(unit.collision_size_x * 2), round(unit.collision_size_y * 2)] for unit in gaia
+             if unit is not None and unit.class_ in (CLIFF_CLASS, TREE_CLASS) and unit.obstruction_type == SOLID}
     names = {}
     for entry in techs.values():
         for _, to in entry.get('up', []):
@@ -215,7 +221,7 @@ def game_data(dat, game: Path):
         if bonuses:
             civs[civ_id] = bonuses
     return {'units': units, 'buildings': buildings, 'techs': techs, 'gaia': carries, 'names': names, 'civs': civs,
-            'carry': carry}
+            'carry': carry, 'solid': solid}
 
 
 def write(dat, game: Path, out: Path):

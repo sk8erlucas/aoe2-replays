@@ -367,7 +367,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 }
 
 /* Tools (sibling projects) */
-.tools .section-lead { text-align: center; color: var(--ink-soft); margin: -8px auto 28px; max-width: 620px; line-height: 1.6; }
+.section-lead { text-align: center; color: var(--ink-soft); margin: -8px auto 28px; max-width: 620px; line-height: 1.6; }
 .tool-showcase {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
@@ -1299,5 +1299,7 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 .catalog-table { margin-top: 16px; }
 .prose-page .catalog-matches { margin-top: 8px; }
 .catalog-matches li { padding: 10px 0; }
+.catalog-matches p { margin: 0; }
 .prose-page .catalog-matches p { font-size: 14px; }
+.home .catalog-matches p { font-size: 14px; }
 .prose-page .catalog-note { margin-top: 24px; font-size: 14px; }

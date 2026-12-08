@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 08/12/2026
+- **Edificios como obstáculos** ([31](./31-edificios-y-resultados.md)): las unidades rodean edificios y acantilados, las puertas abren solo para su bando y los árboles talados abren paso. Caminando a través de un edificio queda el 0,7 % (antes 12,7 %).
+- **% de victorias** por civilización y por mapa, y **partidas destacadas** de ELO alto en la portada ([31](./31-edificios-y-resultados.md)). El resultado de cada partida se guarda al abrirla.
+
 ## Hecho el 07/12/2026
 - **Unidades encimadas** ([30](./30-unidades-encimadas.md)): en las peleas cada unidad ocupa el lugar que tiene en el juego y rodea al objetivo. De las que atacan quietas, encima de otra queda el 0,4 % (antes 39 %).
 - **Bajas contadas por el juego** ([29](./29-peleas-y-bajas.md)): los cuerpos que cuenta cada `sync` dicen cuántas unidades perdió cada jugador y cuándo. Las muertes del motor siguen esa cuenta: a tiempo el 87 % (antes 33 %). Los edificios de una base arrasada también caen.

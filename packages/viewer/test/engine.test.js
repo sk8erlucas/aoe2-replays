@@ -2033,3 +2033,103 @@ test('units garrisoned in a castle add arrows to its volleys', () => {
   assert.ok(manned.unitById.get(101).hiddenAt(400_000), 'the villager is inside');
   assert.ok(arrows(manned) > arrows(alone), `${arrows(manned)} > ${arrows(alone)}`);
 });
+
+// A 40x40 field with a villager of player 1 and a soldier of player 2, both at
+// the left, and `objects` in the middle; everyone is sent to the right.
+function obstacles(objects, { timeline = [], map = {}, soldier = true } = {}) {
+  const r = replay([
+    ...timeline,
+    { t: 20000, type: 'MOVE', player: 1, object_ids: [101], x: 30.5, y: 20.5 },
+    { t: 20000, type: 'MOVE', player: 2, object_ids: [102], x: 30.5, y: 20.5 },
+  ], {
+    game: {
+      duration_ms: 120000,
+      players: [1, 2].map((number) => ({ number, name: `P${number}`, color_id: number, team_id: number + 1, start: { x: 5, y: 5 } })),
+    },
+    map: { size: 40, terrain: new Array(1600).fill(0), elevation: [], ...map },
+    initial_objects: [
+      { id: 101, player: 1, type_id: 83, class_id: 70, x: 10.5, y: 20.5 },
+      ...(soldier ? [{ id: 102, player: 2, type_id: 83, class_id: 70, x: 10.5, y: 20.5 }] : []),
+      ...objects,
+    ],
+    legend: {
+      terrain: { 0: { name: 'Grass', category: 'grass' } },
+      objects: {
+        109: { name: 'Town Center', category: 'building' },
+        83: { name: 'Villager', category: 'unit' },
+        82: { name: 'Castle', category: 'building' },
+        50: { name: 'Farm', category: 'building' },
+        117: { name: 'Stone Wall', category: 'building' },
+        487: { name: 'Gate', category: 'building' },
+      },
+      technologies: {},
+    },
+  });
+  const tiles = (id) => {
+    const out = new Set();
+    for (let t = 20000; t < 120000; t += 50) {
+      const p = r.unitById.get(id).positionAt(t);
+      out.add(`${Math.floor(p.x)},${Math.floor(p.y)}`);
+    }
+    return out;
+  };
+  return { r, tiles };
+}
+
+test('units walk around buildings, over farms and under most of a town center', () => {
+  const building = (type_id) => [{ id: 200, player: 1, type_id, class_id: 80, x: 20, y: 20 }];
+  assert.ok(!obstacles(building(82)).tiles(101).has('20,20'));
+  assert.ok(obstacles(building(50)).tiles(101).has('20,20'));
+  // Its solid quarter is at +x, -y in the game's coordinates and -x, -y once turned.
+  const solid = (map) => obstacles(building(109), { map }).r.nav.land;
+  assert.equal(solid({}).isOpen(21, 19), false);
+  assert.equal(solid({}).isOpen(19, 19), true);
+  assert.equal(solid({ turned: true }).isOpen(19, 19), false);
+  assert.equal(solid({ turned: true }).isOpen(21, 19), true);
+});
+
+test("a deleted building is no longer in the way, and gates open for their owner's side only", () => {
+  const castle = [{ id: 200, player: 1, type_id: 82, class_id: 80, x: 20, y: 20 }];
+  const timeline = [{ t: 10000, type: 'DELETE', player: 1, object_ids: [200] }];
+  assert.ok(obstacles(castle, { timeline }).tiles(101).has('20,20'));
+
+  // A wall of player 1 along y at x = 20, with a gate in the middle.
+  const wall = [];
+  for (let y = 12; y < 30; y++) if (y < 19 || y > 22) wall.push({ id: 300 + y, player: 1, type_id: 117, class_id: 80, x: 20.5, y: y + 0.5 });
+  const gate = { id: 299, player: 1, type_id: 487, class_id: 80, x: 20.5, y: 21 };
+  const { r } = obstacles([...wall, gate]);
+  assert.equal(r.unitById.get(101).nav.isOpen(20.5, 12.5), false);
+  assert.notEqual(r.unitById.get(101).nav, r.unitById.get(102).nav);
+  assert.equal(r.unitById.get(101).nav.isOpen(20.5, 21.5), true);
+  assert.equal(r.unitById.get(102).nav.isOpen(20.5, 21.5), false);
+});
+
+test('the buildings of the start are in the way from the first order', () => {
+  const castle = [{ id: 200, player: 1, type_id: 82, class_id: 80, x: 20, y: 20 }];
+  const { r } = obstacles(castle, { timeline: [{ t: 500, type: 'MOVE', player: 1, object_ids: [101], x: 30.5, y: 20.5 }] });
+  assert.ok(r.unitById.get(101).path.filter((s) => s.t0 < 20000).length > 2, 'not straight through');
+});
+
+test("a side whose first unit comes out later finds its own gate open", () => {
+  const objects = [
+    { id: 299, player: 2, type_id: 487, class_id: 80, x: 20.5, y: 21 },
+    { id: 201, player: 2, type_id: 109, class_id: 80, x: 30, y: 30 },
+  ];
+  const timeline = [{ t: 5000, type: 'DE_QUEUE', player: 2, object_ids: [201], amount: 1, unit_id: 83 }];
+  const { r } = obstacles(objects, { timeline, soldier: false });
+  const trained = r.units.find((u) => u.player === 2);
+  assert.equal(trained.nav.isOpen(20.5, 21.5), true);
+  assert.equal(r.unitById.get(101).nav.isOpen(20.5, 21.5), false);
+});
+
+test('garrisoning walks to the side of the building, not to its middle', () => {
+  const r = replay([{ t: 0, type: 'SPECIAL', order_id: 5, player: 1, object_ids: [101], target_id: 100 }], {
+    map: { size: 40, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 100, player: 1, type_id: 109, class_id: 80, x: 10, y: 10 },
+      { id: 101, player: 1, type_id: 83, class_id: 70, x: 20, y: 10 },
+    ],
+  });
+  const b = r.buildingById.get(100);
+  assert.ok(Math.abs(r.unitById.get(101).path.at(-1).x1 - (10 + b.size / 2)) < 0.01);
+});

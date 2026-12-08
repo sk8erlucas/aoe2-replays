@@ -59,3 +59,70 @@ test('woods are walked around when the way round is not much longer', () => {
   assert.ok(points.length > 1);
   assert.ok(points.every((p) => land.costAt(p.x, p.y) === 1));
 });
+
+// Every tile a walk crosses, sampled finely.
+function tilesOf(points, x, y, size) {
+  const out = new Set();
+  let at = { x, y };
+  for (const p of points) {
+    for (let k = 0; k <= 1; k += 0.005) out.add(Math.floor(at.y + (p.y - at.y) * k) * size + Math.floor(at.x + (p.x - at.x) * k));
+    at = p;
+  }
+  return out;
+}
+
+function openField(size = 20) {
+  return NavGrid.fromMap({ size, terrain: new Array(size * size).fill(0) }, { 0: { name: 'Grass', category: 'grass' } }).land;
+}
+
+test('buildings are walked around while they stand', () => {
+  const land = openField();
+  const castle = land.tiles(10, 10, 2, 2);
+  assert.equal(castle.length, 16);
+  land.path(4.5, 10.5, 16.5, 10.5); // known before it goes up
+  land.put(castle, 1);
+  const points = land.path(4.5, 10.5, 16.5, 10.5);
+  const crossed = tilesOf(points, 4.5, 10.5, 20);
+  assert.ok(castle.every((i) => !crossed.has(i)));
+  assert.deepEqual(points.at(-1), { x: 16.5, y: 10.5 });
+  // Sent onto it: next to it, on the side it comes from.
+  const beside = land.path(4.5, 10.5, 10.2, 10.3).at(-1);
+  assert.ok(land.isOpen(beside.x, beside.y));
+  assert.ok(beside.x < 8);
+  land.put(castle, -1);
+  assert.deepEqual(land.path(4.5, 10.5, 16.5, 10.5), [{ x: 16.5, y: 10.5 }]);
+});
+
+test('a diagonal wall has no gaps, its way round is taken, and an endless one is crossed', () => {
+  const land = openField();
+  const wall = [];
+  for (let i = 4; i < 16; i++) wall.push(i * 20 + i);
+  land.put(wall, 1);
+  const crossed = tilesOf(land.path(12.5, 7.5, 7.5, 12.5), 12.5, 7.5, 20);
+  assert.ok(wall.every((i) => !crossed.has(i)));
+  assert.ok([...crossed].some((i) => (i % 20 < 4 && i / 20 < 5) || (i % 20 >= 16 && i / 20 >= 15)), 'by one of its ends');
+  const closed = openField();
+  closed.put(closed.tiles(10.5, 10, 0.5, 10), 1);
+  assert.deepEqual(closed.path(5.5, 10.5, 15.5, 10.5).at(-1), { x: 15.5, y: 10.5 });
+});
+
+test('each side has its own grid, and felled woods open', () => {
+  const size = 20;
+  const terrain = new Array(size * size).fill(10);
+  const { land } = NavGrid.fromMap({ size, terrain }, { 10: { name: 'Forest', category: 'forest' } }, (i) => i !== 5);
+  assert.equal(land.costAt(5.5, 0.5), 1, 'forest floor with nothing growing');
+  const other = land.fork();
+  other.put([7], 1);
+  assert.equal(other.isOpen(7.5, 0.5), false);
+  assert.equal(land.isOpen(7.5, 0.5), true);
+  land.clearWood(8);
+  assert.equal(land.costAt(8.5, 0.5), 1);
+});
+
+test('the way out of a building does not cut across water', () => {
+  // S~G / B~B / BBB: only round through the buildings.
+  const land = new NavGrid(3, Uint8Array.from([1, 0, 1, 1, 0, 1, 1, 1, 1]));
+  land.put([3, 5, 6, 7, 8], 1);
+  const crossed = tilesOf(land.path(0.5, 0.5, 2.5, 0.5), 0.5, 0.5, 3);
+  assert.ok(!crossed.has(1) && !crossed.has(4));
+});

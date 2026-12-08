@@ -2,8 +2,9 @@
 // once per match id. Matches are public, so there is no access token.
 import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
-import { getMatch } from "@/lib/aoe2companion";
+import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
 import { db } from "@/lib/db";
+import { newResults } from "@/lib/matchResults";
 import { minimapPng } from "@/lib/minimap";
 import { MAX_UPLOAD_BYTES, parseReplay } from "@/lib/parser";
 import { storedGame } from "@/lib/replays";
@@ -136,6 +137,15 @@ async function markViewed(id: string) {
     .catch((err) => console.error("could not mark match as viewed", err));
 }
 
+/** Stores who won, once it is known, or what was missing in `stored`. Never fails: the match is fine without it. */
+export async function rememberResults(id: string, info: MatchSummary | null, stored: unknown = null) {
+  const results = newResults(stored, info);
+  if (!results) return;
+  await db()
+    .match.updateMany({ where: { id }, data: { results } })
+    .catch((err) => console.error("could not store the results of match", id, err));
+}
+
 /** Deletes matches nobody opened in MATCH_TTL_DAYS (0 keeps them forever). */
 export async function deleteStaleMatches() {
   if (MATCH_TTL_DAYS <= 0) return;
@@ -234,6 +244,7 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
       create: { id: matchId, sourceProfileId: source, parserRevision: MATCH_PARSER_REVISION, ...storedGame(parsed.data, parsed.raw) },
       update: {},
     });
+    void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});
   })();
   inFlight.set(matchId, job);
   try {

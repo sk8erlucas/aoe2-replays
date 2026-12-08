@@ -3,7 +3,7 @@
 // the viewer itself loads in the browser (MatchView).
 import { notFound, permanentRedirect } from "next/navigation";
 import { getMatch } from "@/lib/aoe2companion";
-import { findMatch } from "@/lib/matches";
+import { findMatch, rememberResults } from "@/lib/matches";
 import { matchIntro } from "@/lib/matchIntro";
 import { matchIdOf, matchPath, withQuery } from "@/lib/matchSlug";
 import { MatchPage } from "./MatchView";
@@ -25,5 +25,6 @@ export default async function Page({ params, searchParams }: Props) {
   }
   // Cached: the metadata asks for the same match.
   const info = await getMatch(Number(matchId)).catch(() => null);
+  if (match) void rememberResults(matchId, info, match.results);
   return <MatchPage matchId={matchId} intro={await matchIntro(match, info)} />;
 }
