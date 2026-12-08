@@ -166,7 +166,13 @@ export class Replay {
   /** A building's gather point at time t (exact), or null. */
   rallyAt(building: Building, t: number): { x: number; y: number } | null;
   hotspot(t: number, options?: { windowMs?: number; radius?: number }): { x: number; y: number; score: number } | null;
+  /** All at once: seconds in a long match. In a page, use `build`. */
   constructor(data: ReplayData, options?: { gameData?: GameData | null });
+  /** The same without blocking the page. `onProgress` gets the share done (0..1); aborting rejects. */
+  static build(
+    data: ReplayData,
+    options?: { gameData?: GameData | null; onProgress?: (share: number) => void; signal?: AbortSignal },
+  ): Promise<Replay>;
   game: GameData | null;
   data: ReplayData;
   duration: number;

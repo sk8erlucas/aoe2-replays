@@ -85,6 +85,17 @@ const GARRISON_ORDER = 5;
 // queue (slot_id: which icon, counting from the one in production). Measured
 // with the replay's resource totals: the cost comes back.
 const DEQUEUE_ORDER = 4;
+// Added to either when given with Shift. On a queue it takes out 5 at once:
+// 40 Huskarls queued in 9 barracks gave back some 2860 resources for 20 of these
+// orders, and one at a time would be 1560 at most.
+const SPECIAL_SHIFT = 256;
+// SPECIAL with this order_id: villagers take what they carry to the drop site, and go back to work.
+const DROP_OFF_ORDER = 8;
+const SHIFT_AMOUNT = 5;
+const specialOrder = (e) => (e.type === 'SPECIAL' ? e.order_id & ~SPECIAL_SHIFT : null);
+// A unit taken out of a queue this long after the engine had it come out was still
+// waiting (no room for more population). Estimated.
+const STUCK_MS = 120_000;
 // A building's production queue holds this many (units and researches), like in the game.
 const QUEUE_LIMIT = 15;
 // The town bell sends this many villagers (the town center holds 15) from this
@@ -135,6 +146,9 @@ const SPAWN_SHIFT_MS = 300_000;
 // SPECIAL orders only trebuchets get: pack and unpack.
 const TREBUCHET_ORDERS = new Set([1, 2]);
 const TREBUCHET = /Trebuchet/;
+// The game has it as two units: one that walks and one that shoots.
+const TREBUCHET_PACKED = 331;
+const TREBUCHET_UNPACKED = 42;
 // Commands given to buildings: a later unit order without IDs is for the units
 // selected before (a MOVE can't be for a barracks; its gather point is GATHER_POINT).
 const BUILDING_COMMANDS = new Set(['DE_QUEUE', 'RESEARCH', 'GATHER_POINT', 'DE_MULTI_GATHERPOINT', 'BUY', 'SELL', 'DE_TRANSFORM', 'DE_107_B']);
@@ -271,7 +285,7 @@ export class Unit {
     this.lastOrderT = -Infinity; // last time its player gave it any order
     this.approx = approx;
     // Each segment starts at t0 in (x0, y0) and walks to (x1, y1).
-    this.path = [{ t0: t, x0: x, y0: y, x1: x, y1: y, speed: DEFAULT_SPEED }];
+    this.path = [{ t0: t, x0: x, y0: y, x1: x, y1: y, speed: DEFAULT_SPEED, auto: false }];
     this.speed = DEFAULT_SPEED;
     // Its speed at t with its player's upgrades (Wheelbarrow, Husbandry...), set by
     // the engine when it has game data; else `speed`.
@@ -283,6 +297,39 @@ export class Unit {
     this.upgrades = [];
     // Times inside a building (garrisoned): [{ t0, t1 }], not drawn then.
     this.hidden = [];
+    // Set later, if at all. All named here, in one order: added one by one, units
+    // end up with a thousand different layouts and reading any of their fields
+    // takes the JavaScript engine several times longer.
+    this.cursor = 0; // see segmentAt
+    this.nav = undefined; // the grid it walks on
+    this.key = undefined; // trained: the queue command that did (trainedByKey)
+    this.queuedAt = undefined;
+    this.queuedType = undefined;
+    this.dequeued = undefined;
+    this.boundAt = undefined;
+    this.gridEntry = undefined; // #autoFight
+    this.crowdCell = undefined; // crowd.js
+    this.sweep = undefined;
+    this.fight = undefined;
+    this.targets = undefined;
+    this.stances = undefined;
+    this.spotWait = undefined;
+    this.attackQueue = undefined;
+    this.shiftQueue = undefined;
+    this.hp = undefined;
+    this.damage = undefined;
+    this.hitBy = undefined;
+    this.killed = undefined;
+    this.fellExact = undefined;
+    this.garrison = undefined;
+    this.farm = undefined;
+    this.placedAt = undefined;
+    this.deleted = undefined;
+    this.dropped = undefined;
+    this.stalled = undefined;
+    this.unaffordable = undefined;
+    this.variant = undefined;
+    this.amount = undefined;
   }
 
   hiddenAt(t) {
@@ -340,7 +387,7 @@ export class Unit {
   // answer and the one after it are tried first.
   segmentAt(t) {
     const path = this.path;
-    const c = this.cursor ?? 0;
+    const c = this.cursor;
     if (c < path.length && path[c].t0 <= t) {
       if (c + 1 >= path.length || path[c + 1].t0 > t) return path[c];
       if (c + 2 >= path.length || path[c + 2].t0 > t) {
@@ -382,7 +429,7 @@ export class Unit {
     let at = from;
     const speed = this.speedAt ? this.speedAt(t) : this.speed;
     for (const p of points) {
-      this.path.push({ t0, x0: at.x, y0: at.y, x1: p.x, y1: p.y, speed, ...(auto ? { auto } : null) });
+      this.path.push({ t0, x0: at.x, y0: at.y, x1: p.x, y1: p.y, speed, auto });
       t0 += (Math.hypot(p.x - at.x, p.y - at.y) / Math.max(0.1, speed)) * 1000;
       at = p;
     }
@@ -420,6 +467,11 @@ const WALL_NAME = /Wall|Gate|Palisade/;
 // the other way around). See #mapGates.
 const GATE_ALONG_X = 490;
 const GATE_ALONG_Y = 487;
+// Replay.build: the constructor leaves the simulation for later, and how long each part of it takes.
+const IN_STEPS = Symbol('in steps');
+const SLICE_MS = 24;
+// A cell of the resource grid, as one number (searches reach a little outside the map).
+const cellKey = (gx, gy) => (gx + 64) * 4096 + gy + 64;
 // Engine activity -> villager job for the panels.
 // Gathering -> the drop sites that take it (a town center takes everything).
 const DROP_OFF = {
@@ -475,7 +527,44 @@ export class Replay {
    */
   // `deathEvidence: false` leaves out the deaths the orders show (to measure
   // the rest against them).
-  constructor(data, { gameData = null, dry = false, deathEvidence = true, births = exactBirths } = {}) {
+  /** Builds it all at once, which takes seconds in a long match. In a page, use Replay.build. */
+  constructor(data, options = {}) {
+    this.#load(data, options);
+    if (options[IN_STEPS]) return;
+    const steps = this.#simulate();
+    while (!steps.next().done);
+  }
+
+  /**
+   * The same a little at a time, so that the page goes on meanwhile. `onProgress`
+   * gets the share of the match done (0..1); aborting `signal` rejects with its reason.
+   */
+  static async build(data, { onProgress, signal, ...options } = {}) {
+    signal?.throwIfAborted();
+    const replay = new Replay(data, { ...options, [IN_STEPS]: true });
+    const steps = replay.#simulate();
+    // A message rather than a timer: those wait a second each in a background tab.
+    const { port1, port2 } = new MessageChannel();
+    try {
+      for (;;) {
+        const until = performance.now() + SLICE_MS;
+        let step;
+        do step = steps.next();
+        while (!step.done && performance.now() < until);
+        if (step.done) return replay;
+        onProgress?.(replay.duration ? Math.min(1, step.value / replay.duration) : 1);
+        await new Promise((resolve) => {
+          port1.onmessage = resolve;
+          port2.postMessage(null);
+        });
+        signal?.throwIfAborted();
+      }
+    } finally {
+      port1.close();
+    }
+  }
+
+  #load(data, { gameData = null, dry = false, deathEvidence = true, births = exactBirths }) {
     fixTerrainIds(data);
     this.data = data;
     this.game = gameData;
@@ -552,17 +641,25 @@ export class Replay {
       // ID is known): never units.
       this.laterBuildings = new Set(run.buildingById.keys());
     }
-    this.#processTimeline();
-    if (dry) return;
+  }
+
+  // Plays the orders, then settles what only the whole match tells. Stops after
+  // each step, with the game time it got to.
+  *#simulate() {
+    yield* this.#processTimeline();
+    if (this.dry) return;
     this.#applyUpgrades();
     this.#settleWalls();
     this.#settleAgeUps();
     this.#estimateFalls();
+    yield this.duration;
     this.#estimateRazed();
     this.#clearBuiltOver();
     this.#fillWallGaps();
     this.#applyResigns();
+    yield this.duration;
     this.#enforcePopulationLimit();
+    yield this.duration;
     this.#dropUnaffordable();
     this.#razeMissing();
     // Whoever was still inside a building that fell is out.
@@ -737,7 +834,7 @@ export class Replay {
         const r = { ...o, category, remaining: o.amount ?? this.game?.gaia?.[o.type_id] ?? RESOURCE_AMOUNTS[category] ?? Infinity, depletedAt: Infinity };
         this.resources.push(r);
         this.resourceById.set(o.id, r);
-        const key = this.#cellKey(o.x, o.y);
+        const key = cellKey(Math.floor(o.x / GRID_CELL), Math.floor(o.y / GRID_CELL));
         if (!this.resourceGrid.has(key)) this.resourceGrid.set(key, []);
         this.resourceGrid.get(key).push(r);
       }
@@ -1009,15 +1106,23 @@ export class Replay {
     return plan;
   }
 
-  #processTimeline() {
+  *#processTimeline() {
     const selected = selectionTracker();
     for (const [index, e] of this.data.timeline.entries()) {
+      yield e.t;
       if (!this.dry) this.#advanceGathering(e.t);
       let ids = selected(e);
-      if (e.type === 'SPECIAL' && e.order_id === DEQUEUE_ORDER) {
+      if (specialOrder(e) === DEQUEUE_ORDER) {
         for (const id of ids) {
           const b = this.buildingById.get(id);
-          if (b && b.player === e.player) this.#dequeue(b, e.slot_id ?? 0, e.t);
+          if (!b || b.player !== e.player) continue;
+          // With Shift, several of the same; once it empties the queue, what came out before stays.
+          const waiting = () => !!b.queue?.some((q) => q.t1 > e.t);
+          const stuck = !waiting();
+          const kind = this.#dequeue(b, e.slot_id ?? 0, e.t);
+          for (let i = 1; kind && e.order_id & SPECIAL_SHIFT && i < SHIFT_AMOUNT && (stuck || waiting()); i++) {
+            if (!this.#dequeue(b, e.slot_id ?? 0, e.t, kind)) break;
+          }
         }
         continue;
       }
@@ -1047,13 +1152,19 @@ export class Replay {
       // Shift orders for units still building or tearing a building down: done after it.
       if (e.queued && (e.type === 'MOVE' || e.type === 'ORDER')) ids = this.#holdQueued(e, ids);
 
-      if (e.type === 'SPECIAL' && e.order_id === GARRISON_ORDER) {
+      if (specialOrder(e) === GARRISON_ORDER) {
         if (e.queued) ids = this.#holdQueued(e, ids);
         const building = this.buildingById.get(e.target_id);
         if (building && building.player === e.player) {
           this.#garrison(ids.map((id) => this.unitById.get(id)), building, e.t);
           continue;
         }
+      } else if (specialOrder(e) === DROP_OFF_ORDER) {
+        for (const id of ids) {
+          const work = this.unitById.get(id)?.activities.at(-1);
+          if (work?.t1 > e.t && DROP_OFF[work.kind]) (work.returns ??= []).push(e.t);
+        }
+        continue;
       } else if (e.type === 'TOWN_BELL') {
         const tc = this.buildingById.get(e.building_id);
         if (tc && tc.player === e.player) {
@@ -1787,8 +1898,11 @@ export class Replay {
   // last item out. Measured: slot 1 three times after queuing 4 villagers gives
   // back 150 food (only slots 0 and 1 show up in real matches). The rest of the queue
   // moves up by the time that item would have taken, its cost comes back (see
-  // economy.js) and the unit never comes out.
-  #dequeue(building, slot, t) {
+  // economy.js) and the unit never comes out. With nothing left
+  // in the queue, the player was housed and what the engine let out was still in:
+  // the last one goes, if no order ever names it. Returns the kind of item taken
+  // out (only `kind`, if given), or null.
+  #dequeue(building, slot, t, kind = null) {
     const groups = [];
     for (const q of building.queue ?? []) {
       if (q.t1 <= t) continue;
@@ -1797,8 +1911,9 @@ export class Replay {
       if (g && g.kind === q.kind && groups.length > 1) g.items.push(q);
       else groups.push({ kind: q.kind, items: [q] });
     }
-    const item = groups[slot]?.items.at(-1);
-    if (!item) return;
+    const item = groups.length ? groups[slot]?.items.at(-1) : building.queue?.findLast((q) => q.unit && q.t1 > t - STUCK_MS
+      && q.unit.id == null && !this.plannedKeys?.has(q.unit.key) && q.unit.removedAt > t);
+    if (!item || (kind && item.kind !== kind)) return null;
     let next = Math.max(item.t0, t);
     building.queue.splice(building.queue.indexOf(item), 1);
     for (const q of building.queue) {
@@ -1820,6 +1935,7 @@ export class Replay {
     if (item.unit) {
       const u = item.unit;
       u.dequeued = true;
+      u.removedAt = u.spawnT; // for whoever already had it around
       this.units.splice(this.units.indexOf(u), 1);
       this.trainedByKey.delete(u.key);
       if (u.id != null) this.unitById.delete(u.id);
@@ -1831,6 +1947,7 @@ export class Replay {
       this.cancelled.push({ player: building.player, t, at: item.research.clickedAt, techId: item.research.techId });
       this.log.push({ t, player: building.player, kind: 'dequeue', name: item.research.name });
     }
+    return item.kind;
   }
 
   // Upgrades take effect when their research is done: every unit of that player
@@ -1867,8 +1984,10 @@ export class Replay {
     let bestD = radius;
     for (let gx = cx - reach; gx <= cx + reach; gx++) {
       for (let gy = cy - reach; gy <= cy + reach; gy++) {
-        for (const r of this.resourceGrid.get(`${gx},${gy}`) ?? []) {
-          if (!kinds.includes(r.category) || r.remaining <= 0) continue;
+        const cell = this.resourceGrid.get(cellKey(gx, gy));
+        if (!cell) continue;
+        for (const r of cell) {
+          if (r.remaining <= 0 || !kinds.includes(r.category)) continue;
           const d = Math.hypot(r.x - x, r.y - y);
           if (d < bestD) {
             best = r;
@@ -1918,6 +2037,7 @@ export class Replay {
     let best = 0.5;
     for (const b of this.buildings) {
       if (b.id != null || b.t > e.t || b.removedAt <= e.t) continue;
+      if (Math.max(Math.abs(b.x - e.x), Math.abs(b.y - e.y)) - b.size / 2 > best) continue; // too far whatever its shape
       const { reachX, reachY } = this.#footprint(b);
       const out = Math.max(Math.abs(b.x - e.x) - reachX, Math.abs(b.y - e.y) - reachY);
       if (out < best || (!hit && out === best)) {
@@ -2144,7 +2264,7 @@ export class Replay {
   #wallBlockers({ x, y }, e, around) {
     const cx = x + 0.5;
     const cy = y + 0.5;
-    const cell = this.resourceGrid.get(this.#cellKey(cx, cy)) ?? [];
+    const cell = this.resourceGrid.get(cellKey(Math.floor(cx / GRID_CELL), Math.floor(cy / GRID_CELL))) ?? [];
     if (cell.some((r) => r.remaining > 0 && Math.floor(r.x) === x && Math.floor(r.y) === y)) return [];
     const by = [];
     for (const b of around) {
@@ -2286,10 +2406,6 @@ export class Replay {
       const finished = b.pausedAt != null ? Infinity : b.startT + b.buildTime;
       if (b.removedAt < finished) b.replaced = true;
     }
-  }
-
-  #cellKey(x, y) {
-    return `${Math.floor(x / GRID_CELL)},${Math.floor(y / GRID_CELL)}`;
   }
 
   #stopGathering(unit, t) {
@@ -3275,7 +3391,7 @@ export class Replay {
       const keys = [];
       const r = b.size / 2;
       for (let cx = Math.floor((b.x - r) / GRID_CELL); cx <= Math.floor((b.x + r) / GRID_CELL); cx++) {
-        for (let cy = Math.floor((b.y - r) / GRID_CELL); cy <= Math.floor((b.y + r) / GRID_CELL); cy++) keys.push(`${cx},${cy}`);
+        for (let cy = Math.floor((b.y - r) / GRID_CELL); cy <= Math.floor((b.y + r) / GRID_CELL); cy++) keys.push(cellKey(cx, cy));
       }
       return keys;
     };
@@ -3341,7 +3457,8 @@ export class Replay {
     for (const p of this.players) {
       const mine = this.units.filter((u) => u.player === p.number);
       const room = this.#roomOf(p, limit);
-      const takes = (u) => this.#popOf(u);
+      const pop = new Map(mine.map((u) => [u, this.#popOf(u)]));
+      const takes = (u) => pop.get(u);
       const usedAt = (t, but) => {
         let n = 0;
         for (const u of mine) if (u !== but && u.spawnT <= t && u.removedAt > t) n += takes(u);
@@ -3520,8 +3637,8 @@ export class Replay {
   // A gatherer standing at its resource walks its loads to the nearest drop site
   // and back, like in the game: work until it carries a load, walk there, walk
   // back. Only how it looks (position, walking, heading); the estimate of what is
-  // gathered already counts those walks. Null when it isn't gathering or is next
-  // to the drop site.
+  // gathered already counts those walks. Told to bring in what it has, it goes
+  // then. Null when it isn't gathering or is next to the drop site.
   #tripAt(u, at, t) {
     const a = u.activities.length ? this.#activityRecord(u, t) : null;
     if (!a || !DROP_OFF[a.kind] || u.hidden.length && u.hiddenAt(t)) return null;
@@ -3539,7 +3656,10 @@ export class Replay {
     const speed = this.attributeAt(u.player, type, 'speed', t) ?? u.speed;
     const work = (carry / rate) * 1000;
     const walk = (walkTiles / Math.max(0.1, speed)) * 1000;
-    const phase = (t - a.t0) % (work + 2 * walk);
+    const round = work + 2 * walk;
+    let from = a.t0;
+    for (const r of a.returns ?? []) if (r <= t && (r - from) % round < work) from = r - work;
+    const phase = (t - from) % round;
     if (phase < work) return null;
     const out = phase < work + walk;
     const k = out ? (phase - work) / walk : 1 - (phase - work - walk) / walk;
@@ -3579,6 +3699,13 @@ export class Replay {
     return best;
   }
 
+  // A trebuchet unpacks to shoot and stays so until it moves.
+  #unpacked(u, at, t) {
+    if (u.typeId !== TREBUCHET_PACKED || at.moving) return false;
+    const since = u.segmentAt(t).t0;
+    return u.activities.some((a) => a.kind === 'attack' && a.t0 <= t && a.t1 > since);
+  }
+
   stateAt(t) {
     const units = [];
     for (const u of this.units) {
@@ -3592,7 +3719,7 @@ export class Replay {
       }
       if (u.hidden.length && u.hiddenAt(t)) continue; // inside a building
       const at = u.positionAt(t);
-      units.push({ unit: u, typeId: u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) });
+      units.push({ unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) });
     }
     const buildings = [];
     const ruins = [];

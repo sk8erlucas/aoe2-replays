@@ -423,6 +423,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 
 .message-page { max-width: 640px; margin: 0 auto; padding: 56px 16px; text-align: center; }
 .message-page h1 { text-transform: uppercase; }
+.viewer-progress { width: min(320px, 100%); accent-color: var(--bronze-light); }
 .match-intro-players { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; }
 
 /* Language switch */

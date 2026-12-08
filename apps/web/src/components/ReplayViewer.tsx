@@ -39,6 +39,7 @@ import { usePopup } from "@/components/usePopup";
 import { VideoExport, recorderOf } from "@/components/VideoExport";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PanelTab } from "@/lib/panelTable";
+import { replayRating } from "@/lib/replayRating";
 
 const SPEEDS = [1, 2, 4, 8, 16];
 // Range thumb width (px, see .controls .seek), min gap between flags in a row, rows before overlapping.
@@ -150,32 +151,45 @@ type ViewerProps = {
 
 export function ReplayViewer(props: ViewerProps) {
   const { t } = useI18n();
-  // undefined while loading; null if unavailable (the engine then uses its estimates).
-  const [gameData, setGameData] = useState<GameData | null | undefined>(undefined);
+  const { data } = props;
+  const [built, setBuilt] = useState<{ data: ReplayData; replay: Replay } | null>(null);
+  const [percent, setPercent] = useState(0);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  // A long match takes seconds to simulate: in parts, so the page stays alive.
   useEffect(() => {
-    let alive = true;
-    loadGameData().then((g) => {
-      if (alive) setGameData(g);
+    const stop = new AbortController();
+    (async () => {
+      // Null if unavailable: the engine then uses its estimates.
+      const gameData = await loadGameData();
+      // The engine and renderer get the map turned to the game's orientation; panels keep the original.
+      const replay = await Replay.build(toGameOrientation(data), {
+        gameData,
+        signal: stop.signal,
+        onProgress: (share) => setPercent(Math.floor(share * 100)),
+      });
+      if (!stop.signal.aborted) setBuilt({ data, replay });
+    })().catch((error: unknown) => {
+      if (!stop.signal.aborted) setFailure({ error });
     });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (gameData === undefined) {
+    return () => stop.abort();
+  }, [data]);
+  if (failure) throw failure.error; // to the error page, like any error while drawing
+  if (built?.data !== data) {
     return (
       <>
-        <main className="page message-page muted">{t.viewer.preparing}</main>
+        <main className="page message-page muted">
+          <p id="viewer-preparing">{t.viewer.preparing}</p>
+          <progress className="viewer-progress" max={100} value={percent} aria-labelledby="viewer-preparing" />
+        </main>
         {props.embedPath != null && <EmbedLegal />}
       </>
     );
   }
-  return <ReplayStage {...props} gameData={gameData} />;
+  return <ReplayStage {...props} replay={built.replay} />;
 }
 
-function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: ViewerProps & { gameData: GameData | null }) {
+function ReplayStage({ data, actions, extras, moment, embedPath, replay }: ViewerProps & { replay: Replay }) {
   const { t: tr } = useI18n();
-  // The engine and renderer get the map turned to the game's orientation; panels keep the original.
-  const replay = useMemo(() => new Replay(toGameOrientation(data), { gameData }), [data, gameData]);
   const chatCount = useMemo(() => playerChat(data).length, [data]);
   const feed = useMemo(() => messageFeed(replay), [replay]);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -718,6 +732,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
             {players.map((p) => {
               const out = resigned.has(p.number);
               const extra = extras?.get(p.number);
+              const rating = extra?.rating ?? replayRating(data.game.players, p.number);
               return (
                 <li key={p.number} className={out ? "resigned" : ""}>
                   <button type="button" className="player-jump" title={tr.viewer.goToTown(p.name)} onClick={() => goToTown(p.number)}>
@@ -726,7 +741,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, gameData }: Vie
                     <span className="meta">
                       {p.civilization ?? `civ ${p.civilization_id}`} · {tr.viewer.team(p.team_id)}
                       {out && tr.viewer.resignedAt(formatTime(replay.resignedAt.get(p.number) ?? 0))}
-                      {extra?.rating != null && ` · ${extra.rating}`}
+                      {rating != null && ` · ${rating}`}
                       {extra?.ratingDiff ? ` (${extra.ratingDiff > 0 ? "+" : ""}${extra.ratingDiff})` : ""}
                     </span>
                     {extra?.won != null && (

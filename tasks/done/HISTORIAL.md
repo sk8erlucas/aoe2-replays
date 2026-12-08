@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 08/12/2026 (tercera tanda)
+- **Abrir una partida larga** ([33](./33-motor-rapido-y-ordenes.md)): el motor tarda la mitad y ya no congela la página: simula en tandas y muestra una barra de avance.
+- **Órdenes que faltaban** ([33](./33-motor-rapido-y-ordenes.md)): cancelar de a 5 con Shift (antes salían unidades que nunca existieron), aldeanos que van a depositar cuando se lo piden y trabuquetes desplegados al disparar.
+- **ELO en los replays subidos**, sacado del propio replay.
+
 ## Hecho el 08/12/2026 (segunda tanda)
 - **Datos del replay que no se leían** ([32](./32-datos-sin-leer.md)): el dibujo exacto de cada árbol, mina y casa, la cámara de quien grabó, los ELO, los puntos de reunión de varios edificios, los aldeanos que se refugian y las unidades que salen de a una de un edificio. De 100 a 200 árboles fantasma por partida ya no están.
 - **En el visor**: acantilados, plantas y tocones del juego, bengalas en el mapa y el minimapa, y la cámara "Lo que miraba…", también para el video.

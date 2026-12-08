@@ -4,8 +4,8 @@ import { test } from 'node:test';
 
 import { Replay, Unit, formatTime, wallTiles } from '../src/engine.js';
 
-function replay(timeline, extra = {}) {
-  return new Replay({
+function replayData(timeline, extra = {}) {
+  return {
     game: {
       duration_ms: 60000,
       players: [{ number: 1, name: 'A', color_id: 1, team_id: 1, start: { x: 10, y: 10 } }],
@@ -26,8 +26,19 @@ function replay(timeline, extra = {}) {
       technologies: { 22: 'Loom' },
     },
     ...extra,
-  });
+  };
 }
+
+const replay = (timeline, extra) => new Replay(replayData(timeline, extra));
+
+test('building it in parts gives the same match, tells how far it got and can be stopped', async () => {
+  const timeline = Array.from({ length: 400 }, (_, i) => ({ t: i * 100, type: 'MOVE', player: 1, x: 5 + (i % 9), y: 8, object_ids: [101] }));
+  const shares = [];
+  const r = await Replay.build(replayData(timeline), { onProgress: (s) => shares.push(s) });
+  assert.deepEqual(r.units.map((u) => u.path), replay(timeline).units.map((u) => u.path));
+  assert.ok(shares.every((s, i) => s >= (shares[i - 1] ?? 0) && s <= 1));
+  await assert.rejects(Replay.build(replayData(timeline), { signal: AbortSignal.abort() }), { name: 'AbortError' });
+});
 
 test('formatTime', () => {
   assert.equal(formatTime(0), '0:00');
@@ -1353,6 +1364,43 @@ test('taking units out of the queue: they never come out and the queue moves up'
   assert.equal(r.log.filter((e) => e.kind === 'dequeue').length, 3);
 });
 
+test('with Shift, 5 of the same go at once', () => {
+  const r = townCenter([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 8 },
+    { t: 2000, type: 'RESEARCH', player: 1, object_ids: [100], technology_id: 22 },
+    { t: 10_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 260, slot_id: 1, target_id: -1 },
+    { t: 11_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 260, slot_id: 1, target_id: -1 },
+  ]);
+  // 7 were waiting: 5, then the other 2, and not the research after them.
+  assert.equal(r.units.filter((u) => u.key).length, 1);
+  assert.equal(r.researches.length, 1);
+});
+
+test('with Shift, units that came out before the queue was emptied stay', () => {
+  const r = townCenter([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 4 },
+    { t: 80_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 260, slot_id: 0, target_id: -1 },
+  ]);
+  assert.deepEqual(r.units.filter((u) => u.key).map((u) => u.spawnT), [26_000, 51_000, 76_000]);
+  assert.equal(r.cancelled.length, 1);
+});
+
+test('with Shift on a queue the engine had already emptied, several were still waiting', () => {
+  const r = townCenter([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 2 },
+    { t: 60_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 260, slot_id: 0, target_id: -1 },
+  ]);
+  assert.equal(r.units.filter((u) => u.key).length, 0);
+});
+
+test('taken out of a queue the engine had already emptied: it was still waiting in there', () => {
+  const r = townCenter([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 2 },
+    { t: 60_000, type: 'SPECIAL', player: 1, object_ids: [100], order_id: 4, slot_id: 0, target_id: -1 },
+  ]);
+  assert.equal(r.units.filter((u) => u.key).length, 1);
+});
+
 test('a production queue holds 15: clicks beyond it are refused', () => {
   const r = townCenter([
     { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 10 },
@@ -1391,9 +1439,9 @@ test('housed: a unit waits for population room and comes out when a house is don
   assert.deepEqual(trained.map((u) => u.spawnT), [26_000, 51_000, 125_000]);
 });
 
-test('a gatherer walks its loads to the nearest drop site and back', () => {
+function miner(later = []) {
   const gameData = { units: { 83: { speed: 1, class: 4, train: [[109, 25]] } }, buildings: { 109: { size: 4, buildTime: 0 } }, techs: {} };
-  const r = new Replay({
+  return new Replay({
     game: { duration_ms: 600_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 2, start: { x: 10, y: 10 } }] },
     map: { size: 60, terrain: [], elevation: [] },
     initial_objects: [
@@ -1401,10 +1449,40 @@ test('a gatherer walks its loads to the nearest drop site and back', () => {
       { id: 101, player: 1, type_id: 83, x: 20, y: 10 },
       { id: 500, player: 0, type_id: 66, x: 20, y: 10 },
     ],
-    timeline: [{ t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 500, x: 20, y: 10 }],
+    timeline: [{ t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 500, x: 20, y: 10 }, ...later],
     chat: [],
     legend: { objects: { 109: { name: 'Town Center', category: 'building' }, 83: { name: 'Villager', category: 'unit' }, 66: { name: 'Gold Mine', category: 'gold' } } },
   }, { gameData });
+}
+
+test('told to bring in what it carries, a gatherer goes then and comes back', () => {
+  const at = (r, t) => r.stateAt(t).units.find((u) => u.unit.id === 101);
+  assert.ok(!at(miner(), 6000).trip);
+  const r = miner([{ t: 5000, type: 'SPECIAL', player: 1, object_ids: [101], order_id: 8, slot_id: 0, target_id: -1, x: -1, y: -1 }]);
+  assert.ok(!at(r, 4900).trip);
+  assert.ok(at(r, 6000).trip);
+  assert.ok(at(r, 11_000).x < 15);
+  assert.equal(at(r, 25_000).x, 20, 'back at the mine');
+});
+
+test('a trebuchet is unpacked while it attacks and packed to move', () => {
+  const r = new Replay({
+    game: { duration_ms: 300_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 2, start: { x: 10, y: 10 } }, { number: 2, name: 'B', color_id: 1, team_id: 3, start: { x: 50, y: 50 } }] },
+    map: { size: 60, terrain: [], elevation: [] },
+    initial_objects: [{ id: 101, player: 1, type_id: 331, x: 20, y: 10 }, { id: 200, player: 2, type_id: 82, x: 40, y: 10 }],
+    timeline: [
+      { t: 10_000, type: 'ORDER', player: 1, object_ids: [101], target_id: 200, x: 40, y: 10 },
+      { t: 100_000, type: 'MOVE', player: 1, object_ids: [101], x: 10, y: 10 },
+    ],
+    chat: [],
+    legend: { objects: { 331: { name: 'Trebuchet', category: 'unit' }, 82: { name: 'Castle', category: 'building' } } },
+  }, { gameData: { units: { 331: { speed: 0.8, class: 51, range: 16 } }, buildings: { 82: { size: 4, buildTime: 200 } } } });
+  const look = (t) => r.stateAt(t).units.find((u) => u.unit.id === 101).typeId;
+  assert.deepEqual([5000, 12_000, 90_000, 105_000, 200_000].map(look), [331, 331, 42, 331, 331]);
+});
+
+test('a gatherer walks its loads to the nearest drop site and back', () => {
+  const r = miner();
   const seen = [];
   for (let t = 2000; t < 120_000; t += 1000) seen.push(r.stateAt(t).units.find((u) => u.unit.id === 101));
   const walking = seen.filter((u) => u.trip);
