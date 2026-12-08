@@ -29,22 +29,21 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Motor del visor (estimaciones)
 - [ ] **Usar `object_totals` en el motor** ([28](./done/28-datos-exactos-del-juego.md)): cuando entre dos `sync` nace o muere un solo objeto, la resta de `id_sum` da su ID exacto. La de `type_sum` da su tipo solo si ningún otro objeto cambió de tipo en el medio (un aldeano cambia al cambiar de oficio). Sirve para vincular IDs y para el oficio de los aldeanos. Las bajas ya se usan ([29](./done/29-peleas-y-bajas.md)).
 - [ ] **Medir posiciones** con `position_sum` (100 × suma de x + y) y separar los proyectiles de la cantidad en las peleas ([28](./done/28-datos-exactos-del-juego.md)).
-- [ ] **Peleas**: que los edificios ocupen lugar (hoy se camina y se pelea a través de ellos), responder al que pega desde lejos, juntarse antes de atacar; conversiones de monjes, Química y Balística, altura; barcos ([25](./done/25-bosques-flechas-y-soldados.md), [29](./done/29-peleas-y-bajas.md), [30](./done/30-unidades-encimadas.md)).
+- [ ] **Peleas**: responder al que pega desde lejos, juntarse antes de atacar; conversiones de monjes, Química y Balística, altura; barcos ([25](./done/25-bosques-flechas-y-soldados.md), [29](./done/29-peleas-y-bajas.md), [30](./done/30-unidades-encimadas.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
 - [ ] `SPECIAL` con `order_id` 8 (grupos de aldeanos, sin objetivo) y 1 (militares): sin identificar ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Colas con Shift: lo que se encola después de recolectar o pelear contra unidades se descarta (recolectar no termina en el motor), y el primer byte de los 6 que saltea `mgz` en `MOVE` (vale 1 en pocos casos) está sin identificar. Una cola que el jugador corta con otra orden deja cimientos sin constructor, que se levantan solos como antes.
 - [ ] Curación, lo que falta: que el monje camine hasta el herido y el costo de reparar.
-- [ ] Recorridos: edificios y acantilados como obstáculos; árboles talados que abren paso ([21](./done/21-recorridos-constructores-y-paneles.md)).
+- [ ] Recorridos, lo que falta: viajes a depositar que rodeen edificios, minas y arbustos como obstáculos, postes de las puertas en diagonal ([31](./done/31-edificios-y-resultados.md)).
 - [ ] Ingresos que no se modelan: comercio, reliquias, pesca, bonus de civilización (se ven como `drift` positivo) ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Niebla: visión aliada solo con Cartografía en partidas sin equipo compartido, y lo explorado más fino ([24](./done/24-niebla-viajes-y-video.md)).
 - [ ] Cargas visibles en el sprite de los aldeanos.
-- [ ] Costo del motor (~2-5 s en partidas largas de 8): si molesta en celulares, armar la partida en un Web Worker ([16](./done/16-animales-ids-y-video.md)).
+- [ ] Costo del motor (~2-10 s en partidas largas de 8, medido el 08/12/2026): si molesta en celulares, armar la partida en un Web Worker ([16](./done/16-animales-ids-y-video.md)).
 
 ### Visores y análisis
 - [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte) ([18](./done/18-visores-de-partida.md)).
 - [ ] Más estadísticas por jugador: build orders y APM promedio (piden bajar y procesar sus replays) ([09](./done/09-partidas-online.md)).
-- [ ] Páginas por mapa y por civilización (`/maps`, `/civs`), lo que falta: porcentaje de victorias y build orders comunes ([10](./done/10-seo-y-redes.md)).
-- [ ] Partidas destacadas de ELO alto en la portada ([10](./done/10-seo-y-redes.md)).
+- [ ] Páginas por mapa y por civilización (`/maps`, `/civs`), lo que falta: build orders comunes ([10](./done/10-seo-y-redes.md)).
 - [ ] Exportar un fragmento como GIF para redes (el video ya está) ([10](./done/10-seo-y-redes.md)).
 - [ ] Build order: íconos del juego en las insignias de recursos, y abrir la estrategia directo en la app de escritorio (`ageoverlay://`; necesita que el overlay guarde estrategias locales) ([27](./done/27-build-order-y-overlay.md)).
 
