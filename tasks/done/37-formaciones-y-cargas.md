@@ -11,6 +11,7 @@ Pedido de Lucas del 09/12/2026: avanzar pendientes. Se tomaron dos del motor y d
 - [x] **Gráfico del aldeano cargando** (`u_vil_<sexo>_<oficio>_carrywalkA`): leñadores, mineros de oro y de piedra (cada uno con su carga), recolectores, granjeros, cazadores, pastores. Los constructores no cargan nada. Se usa en el viaje al punto de depósito (`loaded` en el estado de la unidad); de vuelta, el de caminar con la herramienta.
 - [x] [`villagers.py`](../../tools/sprites/villagers.py) actualiza solo los oficios de los aldeanos sobre lo que ya generó `extract.py`, como `ships.py` (4,5 min). `extract.py` arma lo mismo (`villager_keys`, `villagers_ok`), así que una corrida completa también los trae.
 - Son 28 páginas nuevas (14 con su copia en `low/`), unos 2 MB en total. El navegador baja solo las que dibuja.
+- [x] **Manifiesto y civilizaciones de la misma corrida** (revisión de CodeRabbit): renumerar los cuadros, como hacen estas actualizaciones parciales, dejaba al visor dibujar gráficos equivocados si bajaba un `civs/<id>.json` nuevo con el manifiesto viejo (un deploy durante la visita). Ahora todos llevan la misma `generation`; el visor la pide y descarta un archivo de otra. `write_manifest` escribe cada archivo entero y lo renombra, y `merge.py` no sigue sobre una carpeta mezclada (una corrida cortada).
 - Los pescadores tienen el suyo, pero en el visor no salen a pescar desde la costa (se pesca en barco), así que quedó afuera.
 
 ## Medido

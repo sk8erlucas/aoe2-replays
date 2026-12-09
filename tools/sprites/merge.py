@@ -21,6 +21,10 @@ def load(out: Path):
     """(manifest, {civ id: its data}) as published."""
     manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
     civs = {c: json.loads((out / 'civs' / f'{c}.json').read_text(encoding='utf-8')) for c in manifest['civs']}
+    # Their frame indices are the manifest's: a mix (an interrupted run) can't be merged.
+    mixed = [c for c, civ in civs.items() if civ.get('generation') != manifest.get('generation')]
+    if mixed:
+        raise SystemExit(f'civs/{mixed[0]}.json is not from the same run as manifest.json: run extract.py again')
     return manifest, civs
 
 

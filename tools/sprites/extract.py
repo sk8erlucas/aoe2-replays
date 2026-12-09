@@ -352,17 +352,34 @@ def fish_ok(fish, ok):
 
 def write_manifest(out: Path, manifest: dict):
     """manifest.json without the civilizations, plus civs/<id>.json each: a match
-    only downloads the civilizations it has (most of the data is per civilization)."""
+    only downloads the civilizations it has (most of the data is per civilization).
+
+    Frame indices only mean something with the manifest they came with, so all of
+    them carry the same `generation` (a hash of their content): the viewer asks for
+    that one and leaves out a civilization file of another (a deploy in the middle
+    of a visit), and merge.load refuses a mix (an interrupted run). Each file is
+    written whole and renamed into place, civilizations first."""
     civ_dir = out / 'civs'
     civ_dir.mkdir(exist_ok=True)
-    for old in civ_dir.glob('*.json'):
-        old.unlink()
-    core = {k: v for k, v in manifest.items() if k != 'civs'}
+    core = {k: v for k, v in manifest.items() if k not in ('civs', 'generation')}
     core['version'] = 3
     core['civs'] = sorted((str(cid) for cid in manifest['civs']), key=int)  # ids as strings, like JSON keys
-    for cid, civ in manifest['civs'].items():
-        (civ_dir / f'{cid}.json').write_text(json.dumps(civ, separators=(',', ':')), encoding='utf-8')
-    (out / 'manifest.json').write_text(json.dumps(core, separators=(',', ':')), encoding='utf-8')
+    civs = {str(cid): {k: v for k, v in civ.items() if k != 'generation'} for cid, civ in manifest['civs'].items()}
+    digest = hashlib.sha256(json.dumps([core, civs], sort_keys=True, separators=(',', ':')).encode())
+    generation = digest.hexdigest()[:12]
+    core['generation'] = generation
+
+    def write(path: Path, data: dict):
+        tmp = path.with_name(path.name + '.tmp')
+        tmp.write_text(json.dumps(data, separators=(',', ':')), encoding='utf-8')
+        os.replace(tmp, path)
+
+    for cid, civ in civs.items():
+        write(civ_dir / f'{cid}.json', {**civ, 'generation': generation})
+    write(out / 'manifest.json', core)
+    for old in civ_dir.glob('*.json'):
+        if old.stem not in civs:
+            old.unlink()
 
 
 def villager_keys(by_name, col):
