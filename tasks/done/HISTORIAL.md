@@ -2,6 +2,9 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 09/12/2026 (tercera tanda)
+- **Formaciones al paso del más lento y aldeanos con su carga** ([37](./37-formaciones-y-cargas.md)): un grupo en formación camina junto a la velocidad del más lento, y los aldeanos van al punto de depósito con el gráfico del juego cargando lo que juntaron (`tools/sprites/villagers.py`).
+
 ## Hecho el 09/12/2026 (segunda tanda)
 - **GIF para compartir** ([36](./36-gif-y-ordenes.md)): el diálogo del video ahora también hace GIF animados (sin sonido, 360p o 480p, hasta 30 s), con un codificador propio y sin dependencias nuevas. Funciona aunque el navegador no pueda hacer video.
 - **Murallas encoladas con Shift** ([36](./36-gif-y-ordenes.md)): el aldeano termina lo que está construyendo y sigue con la próxima; antes la anterior quedaba en cimientos. Los tramos sin terminar bajan del 48,8 % al 42,4 %.

@@ -80,6 +80,9 @@ export interface State {
     y: number;
     moving: boolean;
     target: { x: number; y: number } | null;
+    /** A gatherer walking a load to its drop site and back (estimated); `loaded` on the way there. */
+    trip?: boolean;
+    loaded?: boolean;
     /** 1 → 0 while a fallen unit fades out. */
     fading?: number;
     /** Share of its hit points left, 0..1 (estimated, see Replay.healthAt); null for Gaia or without data. */

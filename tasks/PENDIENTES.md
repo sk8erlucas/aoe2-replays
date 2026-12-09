@@ -31,14 +31,13 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] **Posiciones**: `tools/measure` ya las compara con `position_sum`. Lo peor es pasado el minuto 40 (4,5 casillas típicas). Falta separar los proyectiles de la cantidad en las peleas ([28](./done/28-datos-exactos-del-juego.md), [32](./done/32-datos-sin-leer.md)).
 - [ ] **Peleas**: responder al que pega desde lejos, juntarse antes de atacar; conversiones de monjes, Química y Balística, altura ([25](./done/25-bosques-flechas-y-soldados.md), [29](./done/29-peleas-y-bajas.md), [30](./done/30-unidades-encimadas.md)).
 - [ ] **IDs sin vincular**: soldados entrenados sin ID (Dekaryn: 43 de 107) y "sin tarea" alto en algunos momentos (francos a los 35 min: 38 de 89). Revisar `#planIds` ([19](./done/19-unidades-y-edificios-destruidos.md), [21](./done/21-recorridos-constructores-y-paneles.md)).
-- [ ] Órdenes, lo que falta: `DE_107_B` sin identificar (3 casos) y que un grupo en formación camine junto, a la velocidad del más lento. Formaciones, exploración automática, puertas trabadas y murallas encoladas ya están ([36](./done/36-gif-y-ordenes.md)).
+- [ ] Órdenes, lo que falta: `DE_107_B` sin identificar (3 casos) y que un grupo en formación se junte en la forma antes de salir (ya camina a la velocidad del más lento). Formaciones, exploración automática, puertas trabadas y murallas encoladas ya están ([36](./done/36-gif-y-ordenes.md), [37](./done/37-formaciones-y-cargas.md)).
 - [ ] Colas con Shift: lo que se encola después de recolectar o pelear contra unidades se descarta (recolectar no termina en el motor), y el primer byte de los 6 que saltea `mgz` en `MOVE` (vale 1 en pocos casos) está sin identificar. Una cola que el jugador corta con otra orden deja cimientos sin constructor, que se levantan solos como antes.
 - [ ] Curación, lo que falta: el costo de reparar (cambia poco: el stock se corrige en cada `sync`). El monje ya camina hasta el herido ([35](./done/35-proyectiles-y-puntaje.md)).
 - [ ] Recorridos, lo que falta: viajes a depositar que rodeen edificios, minas y arbustos como obstáculos, postes de las puertas en diagonal ([31](./done/31-edificios-y-resultados.md)).
 - [ ] **Mapas de agua, lo que falta** ([34](./done/34-mapas-de-agua.md)): barcos que quedan con la vida casi vacía, posiciones pasado el minuto 40 (empeoraron con las peleas de barcos), daño alrededor de los barcos de demolición y petardos, velas animadas y aldeanos con caña de pescar.
 - [ ] Ingresos que no se modelan: comercio, reliquias y bonus de civilización (se ven como `drift` positivo) ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Niebla: visión aliada solo con Cartografía en partidas sin equipo compartido, y lo explorado más fino ([24](./done/24-niebla-viajes-y-video.md)).
-- [ ] Cargas visibles en el sprite de los aldeanos.
 - [ ] Costo del motor: ya no congela la página y tarda la mitad, pero la partida más pesada (78 minutos, 8 jugadores) sigue llevando unos 12 s. Falta probarlo en un celular; lo que más pesa es la búsqueda de caminos ([33](./done/33-motor-rapido-y-ordenes.md)).
 
 ### Visores y análisis
@@ -63,7 +62,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
-- [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 05/12/2026: Prisma 7.10.1, y también la 8.0.0-rc.40, siguen con `effect` 3.20.0) ([11](./done/11-apertura-publica.md)).
+- [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 09/12/2026: Prisma 7.10.1 sigue con `effect` 3.20.0; la 8.0.0-rc.42 ya no lo usa, así que se va con la 8) ([11](./done/11-apertura-publica.md)).
 
 ### Parser
 - [ ] Probar contra la primera versión del juego con un save distinto de 68.9 (hoy se parsea y se marca `untested_version`).

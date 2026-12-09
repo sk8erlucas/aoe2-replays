@@ -1562,7 +1562,8 @@ export class Renderer {
       const civ = this.#civ(unit.player);
       const job = this.q.jobs && this.#villagerJob(unit, state.t);
       if (job) {
-        const anim = u.moving ? job.walk : job.task;
+        // With a load on the way to the drop site (builders carry nothing).
+        const anim = u.loaded && job.carry ? job.carry : u.moving ? job.walk : job.task;
         if (anim) {
           const frames = anim[this.#angleIndex(unit, { t: state.t, dir: u.dir }, anim.length)];
           ok = this.#blit(this.#cycle(frames, state.t, u.moving ? 110 : 160), sx, sy, color);
