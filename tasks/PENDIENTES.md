@@ -35,7 +35,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] Colas con Shift: lo que se encola después de recolectar o pelear contra unidades se descarta (recolectar no termina en el motor), y el primer byte de los 6 que saltea `mgz` en `MOVE` (vale 1 en pocos casos) está sin identificar. Una cola que el jugador corta con otra orden deja cimientos sin constructor, que se levantan solos como antes.
 - [ ] Curación, lo que falta: que el monje camine hasta el herido y el costo de reparar.
 - [ ] Recorridos, lo que falta: viajes a depositar que rodeen edificios, minas y arbustos como obstáculos, postes de las puertas en diagonal ([31](./done/31-edificios-y-resultados.md)).
-- [ ] **Mapas de agua, lo que falta** ([34](./done/34-mapas-de-agua.md)): barcos que quedan con la vida casi vacía, posiciones pasado el minuto 40 (empeoraron con las peleas de barcos), barcos de demolición, velas animadas y aldeanos con caña de pescar.
+- [ ] **Mapas de agua, lo que falta** ([34](./done/34-mapas-de-agua.md)): barcos que quedan con la vida casi vacía, posiciones pasado el minuto 40 (empeoraron con las peleas de barcos), daño alrededor de los barcos de demolición y petardos, velas animadas y aldeanos con caña de pescar.
 - [ ] Ingresos que no se modelan: comercio, reliquias y bonus de civilización (se ven como `drift` positivo) ([23](./done/23-recursos-cancelaciones-y-exactitud.md)).
 - [ ] Niebla: visión aliada solo con Cartografía en partidas sin equipo compartido, y lo explorado más fino ([24](./done/24-niebla-viajes-y-video.md)).
 - [ ] Cargas visibles en el sprite de los aldeanos.

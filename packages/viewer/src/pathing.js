@@ -103,16 +103,11 @@ export class NavGrid {
     return this.parts[i];
   }
 
-  /** Whether a unit at (x0, y0) can get to (x1, y1), or next to it. */
-  reaches(x0, y0, x1, y1) {
-    const part = this.#partOf(this.#tile(x0, y0));
-    return part > 0 && this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0, part) >= 0;
-  }
-
-  /** (x1, y1), or the nearest place to it a unit at (x0, y0) can walk to. */
+  /** (x1, y1), or the nearest place to it a unit at (x0, y0) can get to. */
   closest(x0, y0, x1, y1) {
-    if (this.reaches(x0, y0, x1, y1)) return { x: x1, y: y1 };
     const part = this.#partOf(this.#tile(x0, y0));
+    const there = x1 >= 0 && y1 >= 0 && x1 < this.size && y1 < this.size;
+    if (part && there && this.#partOf(this.#tile(x1, y1)) === part) return { x: x1, y: y1 };
     const i = part ? this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0, part, this.size) : -1;
     return i < 0 ? { x: x0, y: y0 } : center(i, this.size);
   }
@@ -270,7 +265,7 @@ export class NavGrid {
     }
     // The target itself if it can be stood on; next to a building, a group keeps its
     // places within the tile; at the shore, the middle of the last tile.
-    const end = goal === this.#tile(x1, y1) ? { x: x1, y: y1 } : this.costAt(x1, y1) ? inTile(goal, n, x1, y1) : center(goal, n);
+    const end = !this.costAt(x1, y1) ? center(goal, n) : goal === this.#tile(x1, y1) ? { x: x1, y: y1 } : inTile(goal, n, x1, y1);
     if (goal === start) return [end];
     const key = start * n * n + goal;
     let known = this.cache.get(key);
@@ -307,8 +302,8 @@ export class NavGrid {
     let last = within;
     for (let r = 1; r <= last; r++) {
       for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        // Only the edge of the square: all of the first and last rows, two tiles of the rest.
+        for (let dx = -r; dx <= r; dx += Math.abs(dy) === r ? 1 : 2 * r) {
           const x = cx + dx;
           const y = cy + dy;
           if (x < 0 || y < 0 || x >= n || y >= n || !open(y * n + x)) continue;

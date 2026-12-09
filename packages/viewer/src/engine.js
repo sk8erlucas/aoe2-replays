@@ -563,6 +563,8 @@ const SIDE_SHARE = 2;
 // Told something else this close to unloading or boarding, it had finished: the
 // engine's ships and units get there a little late. Estimated.
 const BOARDING_SLACK_MS = 20_000;
+// A transport this near (tiles) to where a unit can walk takes it in. Estimated.
+const BOARDING_REACH = 6;
 // Ships in a group keep this many times the distance of land units. Estimated.
 const SHIP_SPREAD = 1.6;
 const MIN_RELOAD = 0.25; // seconds between hits, at least: a fire ship's
@@ -660,7 +662,9 @@ export class Replay {
     this.trainedByKey = new Map(); // `${event index}:${i}` -> unit trained by that queue command
     this.dry = dry;
 
-    this.landings = []; // transports on their way to unload: { carrier, t, orderT }
+    this.landings = []; // transports on their way to unload: { carrier, t, orderT, landing }
+    this.boarding = []; // waiting for a transport to come for them: { unit, carrier, inside }
+    this.trapWork = []; // fishing at a trap: { work, trap }
     if (!dry) fixShiftedIds(data.timeline);
     this.nav = dry ? null : this.#navGrids();
     this.openGates = new Map(); // side -> its grid (see #landOf)
@@ -717,6 +721,8 @@ export class Replay {
     // Whoever was still inside a building that fell is out.
     for (const b of this.buildings) for (const h of b.inside ?? []) h.t1 = Math.max(h.t0, Math.min(h.t1, b.removedAt));
     this.#sinkPassengers();
+    // No fish from a trap that is gone.
+    for (const { work, trap } of this.trapWork) work.t1 = Math.max(work.t0, Math.min(work.t1, trap.removedAt));
     this.#clearGround();
   }
 
@@ -1095,8 +1101,9 @@ export class Replay {
     for (const e of dry.data.timeline) {
       for (const id of e.object_ids ?? []) if (!owner.has(id)) owner.set(id, e.player);
     }
+    const attacks = (e) => e.type === 'ORDER' && owner.has(e.target_id) && dry.#enemies(e.player, owner.get(e.target_id));
     const trebuchets = new Set();
-    // Where each ID's orders are: on tiles only ships can be on, or only land units.
+    // Where each ID's orders are (but attacks on land: ships shoot at it too): on tiles only ships can be on, or only land units.
     const { map } = dry.data;
     const sides = map?.terrain?.length ? tileSides(map, dry.legend.terrain) : null;
     const clicks = new Map(); // id -> [on land, on water]
@@ -1106,7 +1113,7 @@ export class Replay {
         const ids = selected(e);
         if (!UNIT_COMMANDS.has(e.type) || !(e.x >= 0) || !(e.y >= 0)) continue;
         const side = sides[Math.floor(e.y) * map.size + Math.floor(e.x)];
-        if (!side) continue;
+        if (!side || (side < 0 && attacks(e))) continue;
         for (const id of ids) {
           if (!clicks.has(id)) clicks.set(id, [0, 0]);
           clicks.get(id)[side > 0 ? 1 : 0]++;
@@ -1117,7 +1124,6 @@ export class Replay {
       const [land, water] = clicks.get(id) ?? [0, 0];
       return water > land * SIDE_SHARE ? true : land > water * SIDE_SHARE ? false : null;
     };
-    const attacks = (e) => e.type === 'ORDER' && owner.has(e.target_id) && dry.#enemies(e.player, owner.get(e.target_id));
     for (const e of dry.data.timeline) {
       if (e.type === 'SPECIAL' && TREBUCHET_ORDERS.has(e.order_id)) for (const id of e.object_ids ?? []) trebuchets.add(id);
       if (!UNIT_COMMANDS.has(e.type) && e.type !== 'STANCE' && !(e.type === 'UNGARRISON' && e.x >= 0)) continue;
@@ -1580,6 +1586,13 @@ export class Replay {
     const cls = this.game?.units?.[unit.typeId]?.class;
     if (cls === FISHING_CLASS) return 'fishing';
     if (cls === TRANSPORT_CLASS) return 'transport';
+    if (cls == null) {
+      // No game data: by name.
+      const name = this.objectName(unit.typeId);
+      if (name === 'Fishing Ship') return 'fishing';
+      if (name === 'Transport Ship') return 'transport';
+      if (/^Trade C/.test(name)) return 'trade';
+    }
     return cls === TRADE_CLASS || cls === COG_CLASS ? 'trade' : 'military';
   }
 
@@ -1648,7 +1661,7 @@ export class Replay {
       if (!trap || trap.player !== unit.player || trap.removedAt <= t || this.objectName(trap.typeId) !== FISH_TRAP) return false;
       this.#approach(unit, t, trap, trap.size / 2, i);
       if (t < trap.startT + trap.buildTime) this.#buildThen(unit, trap, t);
-      else this.#fishTrap(unit, t);
+      else this.#fishTrap(unit, trap, t);
       return true;
     }
     const carrier = this.unitById.get(e.target_id);
@@ -1761,19 +1774,47 @@ export class Replay {
       if (unit.id != null) this.#leaveWall(unit.id, t);
       this.#stopGathering(unit, t);
       unit.lastOrderT = t;
-      if (building instanceof Unit) this.#board(unit, building, t);
-      else this.#approach(unit, t, building, building.size / 2, i++);
+      if (building instanceof Unit) {
+        this.#enter(unit, building, Infinity, resume);
+        if (!this.#board(unit, building, t)) {
+          unit.moveTo(t, unit.positionAt(t).x, unit.positionAt(t).y);
+          this.boarding.push({ unit, carrier: building, inside: unit.hidden[unit.hidden.length - 1] });
+        }
+        continue;
+      }
+      this.#approach(unit, t, building, building.size / 2, i++);
       this.#enter(unit, building, unit.arrivalT(), resume);
     }
   }
 
-  // Walks to where the transport is, or will be: to the shore nearest to it. From
-  // another island it waits where it is (the transport comes for it).
+  // Walks to where the transport is, or will be: to the shore nearest to it, and
+  // it is inside once both are there. False if it can't get near (the transport is
+  // at another island): it waits for it, in sight (see #boardWaiting).
   #board(unit, carrier, t) {
     const at = carrier.path[carrier.path.length - 1];
-    const from = unit.positionAt(t);
-    const to = !unit.nav || unit.nav.reaches(from.x, from.y, at.x1, at.y1) ? { x: at.x1, y: at.y1 } : from;
-    unit.moveTo(t, to.x, to.y);
+    if (!this.#getsTo(unit, unit.positionAt(t), { x: at.x1, y: at.y1 }, BOARDING_REACH)) return false;
+    unit.moveTo(t, at.x1, at.y1);
+    unit.hidden[unit.hidden.length - 1].t0 = Math.max(unit.arrivalT(), carrier.arrivalT());
+    return true;
+  }
+
+  // Whether a unit at `from` can get within `reach` tiles of a place.
+  #getsTo(unit, from, to, reach) {
+    if (!unit.nav) return true;
+    const near = unit.nav.closest(from.x, from.y, to.x, to.y);
+    return Math.hypot(near.x - to.x, near.y - to.y) <= reach;
+  }
+
+  // Those waiting for a transport get in when it stops where they can get to it.
+  #boardWaiting(now) {
+    this.boarding = this.boarding.filter(({ unit, carrier, inside }) => {
+      if (unit.removedAt <= now || unit.garrison?.building !== carrier || unit.hidden[unit.hidden.length - 1] !== inside) return false;
+      if (carrier.removedAt <= now) {
+        this.#outside(unit, now);
+        return false;
+      }
+      return carrier.arrivalT() > now || !this.#board(unit, carrier, now);
+    });
   }
 
   // A transport told where to unload sails there and lets everyone out when it
@@ -1788,18 +1829,23 @@ export class Replay {
     carrier.moveTo(e.t, e.x, e.y);
     const end = carrier.path[carrier.path.length - 1];
     carrier.landing = { x: end.x1, y: end.y1, t: carrier.arrivalT() };
-    this.landings.push({ carrier, t: carrier.landing.t, orderT: e.t });
+    this.landings.push({ carrier, t: carrier.landing.t, orderT: e.t, landing: carrier.landing });
   }
 
-  // A carrier gets another order: those almost inside are in, and if it was about
-  // to unload, it had.
+  // A carrier gets another order: those almost inside are in, the rest wait for it
+  // to stop again, and if it was about to unload, it had.
   #castOff(carrier, t) {
     const { landing } = carrier;
     if (landing && landing.t - t <= BOARDING_SLACK_MS) this.#disembark(carrier, t);
     carrier.landing = undefined;
     for (const unit of carrier.garrisoned) {
       const inside = unit.hidden[unit.hidden.length - 1];
-      if (inside.t0 > t && inside.t0 - t <= BOARDING_SLACK_MS) inside.t0 = t;
+      if (inside.t0 <= t || inside.t0 === Infinity) continue;
+      if (inside.t0 - t <= BOARDING_SLACK_MS) inside.t0 = t;
+      else {
+        inside.t0 = Infinity;
+        this.boarding.push({ unit, carrier, inside });
+      }
     }
   }
 
@@ -1828,10 +1874,20 @@ export class Replay {
       if (!carrier.inside || carrier.removedAt === Infinity) continue;
       for (const h of carrier.inside) {
         const { unit } = h;
-        if (h.t0 >= carrier.removedAt || h.t1 <= carrier.removedAt || unit.removedAt <= carrier.removedAt) continue;
-        h.t1 = carrier.removedAt;
-        if (this.isShip(carrier.typeId) && this.#seenAt(unit) <= carrier.removedAt) unit.removedAt = carrier.removedAt;
-        else this.#land(unit, carrier, carrier.removedAt);
+        const gone = carrier.removedAt;
+        if (h.t0 >= gone) h.t1 = h.t0; // it never got to board
+        if (h.t1 <= gone || h.t0 >= gone || unit.removedAt <= gone) continue;
+        h.t1 = gone;
+        if (this.isShip(carrier.typeId) && this.#seenAt(unit) <= gone) {
+          unit.removedAt = gone;
+          continue;
+        }
+        // Ordered since: it waits where those orders found it, and they stand.
+        const next = unit.path.findIndex((s) => s.t0 >= gone);
+        if (next > 0) {
+          const { x0: x, y0: y } = unit.path[next];
+          unit.path.splice(next, 0, { t0: gone, x0: x, y0: y, x1: x, y1: y, speed: unit.speed, auto: false });
+        } else this.#land(unit, carrier, gone);
       }
     }
   }
@@ -1851,9 +1907,11 @@ export class Replay {
     if (ship && SHORE_FISH.has(resource.type_id)) unit.activities[unit.activities.length - 1].rate = SHORE_FISH_RATE;
   }
 
-  #fishTrap(unit, t) {
+  #fishTrap(unit, trap, t) {
     unit.startActivity(t, 'fish');
-    unit.activities[unit.activities.length - 1].rate = FISH_TRAP_RATE;
+    const work = unit.activities[unit.activities.length - 1];
+    work.rate = FISH_TRAP_RATE;
+    this.trapWork.push({ work, trap });
   }
 
   #enter(unit, building, t, resume) {
@@ -1869,9 +1927,11 @@ export class Replay {
   #outside(unit, t) {
     const inside = unit.hidden[unit.hidden.length - 1];
     const { building } = unit.garrison;
+    const aboard = inside && inside.t0 <= t;
+    if (inside?.t0 === Infinity) inside.t0 = t; // still waiting for its transport
     if (inside) inside.t1 = Math.max(inside.t0, t);
     building.garrisoned?.delete(unit);
-    if (building instanceof Unit && inside && inside.t0 <= t) this.#land(unit, building, t);
+    if (building instanceof Unit && aboard) this.#land(unit, building, t);
     const { resume } = unit.garrison;
     unit.garrison = null;
     return { out: Math.max(t, inside?.t0 ?? t), resume };
@@ -2668,8 +2728,12 @@ export class Replay {
 
   /** Closest resource of the same kind that still has something left. */
   #nextResource(from, unit) {
-    const shore = from.category === 'fish' && !this.isShip(unit.typeId);
-    return this.#resourceNear(from.x, from.y, [from.category], RETARGET_RADIUS, shore ? (r) => SHORE_FISH.has(r.type_id) : null);
+    let only = null;
+    if (from.category === 'fish') {
+      const end = unit.path[unit.path.length - 1];
+      only = (r) => this.#canGather(unit, r) && this.#getsTo(unit, { x: end.x1, y: end.y1 }, r, FISH_REACH);
+    }
+    return this.#resourceNear(from.x, from.y, [from.category], RETARGET_RADIUS, only);
   }
 
   // Runs the gathering estimate up to time `to`, one game second at a time.
@@ -2697,7 +2761,7 @@ export class Replay {
             continue;
           }
           if (g.trap) {
-            this.#fishTrap(g.unit, now);
+            this.#fishTrap(g.unit, g.building, now);
             continue;
           }
           const r = g.kinds && this.#resourceNear(g.building.x, g.building.y, g.kinds, DROP_SITE_REACH);
@@ -2719,8 +2783,12 @@ export class Replay {
       if (this.landings.length && this.landings.some((g) => g.t <= now)) {
         const ready = this.landings.filter((g) => g.t <= now);
         this.landings = this.landings.filter((g) => g.t > now);
-        for (const g of ready) if (g.carrier.lastOrderT === g.orderT && g.carrier.removedAt > now) this.#disembark(g.carrier, now);
+        for (const { carrier, orderT, landing } of ready) {
+          // Two orders can have the same time: the landing has to be the last one's.
+          if (carrier.lastOrderT === orderT && carrier.landing === landing && carrier.removedAt > now) this.#disembark(carrier, now);
+        }
       }
+      if (this.boarding.length) this.#boardWaiting(now);
       for (const [unit, resource] of this.gatherers) {
         if (unit.removedAt <= now) {
           this.gatherers.delete(unit);
@@ -2789,6 +2857,8 @@ export class Replay {
         ship: this.isShip(typeId),
         far: RANGED_CLASSES.has(cls) && (this.game?.units?.[typeId]?.range ?? RANGED_STOP) >= COAST_REACH,
         room: this.game?.units?.[typeId]?.r || DEFAULT_ROOM,
+        // Petards and demolition ships: no time between hits in the game's data, there is only one.
+        blast: this.game?.units?.[typeId]?.reload === 0 && this.game.units[typeId].atk?.length > 0,
         // Siege shoots on its own too, except what is only for buildings.
         fighter: military && cls != null && cls !== MONK_CLASS
           && !BUILDINGS_ONLY.test(this.objectName(typeId)),
@@ -2846,6 +2916,7 @@ export class Replay {
     const fighters = [];
     const everyone = [];
     const besiegers = [];
+    const blasters = []; // only fight when told to (see #combatType)
     const healers = [];
     for (const u of this.#aliveAt(now)) {
       if (u.targets && u.activityAt(now) === 'attack' && !(u.targets[u.targets.length - 1].target instanceof Unit)) besiegers.push(u);
@@ -2867,6 +2938,7 @@ export class Replay {
       g.cells[i].push(entry);
       g.mask[cell] |= 1 << side;
       everyone.push(entry);
+      if (c.blast && !c.fighter && u.activityAt(now) === 'attack') blasters.push(entry);
       if (c.fighter && (this.resignedAt.get(u.player) ?? Infinity) > now) fighters.push(entry);
     }
     const nearest = (entry, radius) => {
@@ -2922,6 +2994,7 @@ export class Replay {
     }
     for (const ledger of this.ledgers.values()) ledger.advance(now);
     this.#attackBuildings(besiegers, now);
+    for (const { u, at } of blasters) if (u.removedAt > now) this.#chase(u, at, now);
     for (const b of this.#firingBuildings(now)) {
       const side = sides.get(b.player) ?? 0;
       const fire = this.#fire(b);
@@ -3039,6 +3112,7 @@ export class Replay {
       const at = u.positionAt(now);
       const d = Math.hypot(b.x - at.x, b.y - at.y) - b.size / 2;
       if (d <= reach + 1) this.#hit(u, b, now);
+      if (u.removedAt <= now) continue; // blew up
       if (!at.moving) this.#takeSpot(u, at, b, b.size / 2, b.size / 2 + reach, now);
     }
   }
@@ -3097,6 +3171,13 @@ export class Replay {
     const building = !(target instanceof Unit);
     const t = this.#stats(target.player, building ? target.typeId : target.typeAt(now), now, building);
     if (!a?.atk.size || !t) return;
+    // Blows up with its one hit (what else is around it isn't hurt); with orders
+    // still to come, it hasn't yet.
+    const blast = attacker instanceof Unit && this.#combatType(attacker.typeAt(now)).blast;
+    if (blast) {
+      if (this.#seenAt(attacker) > now) return;
+      this.#kill(attacker, now);
+    }
     let perHit = 0;
     for (const [cls, amount] of a.atk) {
       const armour = t.arm.get(cls);
@@ -3104,7 +3185,7 @@ export class Replay {
     }
     perHit = Math.max(1, perHit) * (a.acc || 100) / 100; // 0: a fire ship's flames, which don't miss
     target.hitBy = attacker.player; // for the military score
-    const hits = (COMBAT_STEP_MS / 1000 / Math.max(MIN_RELOAD, a.reload)) * volleys;
+    const hits = blast ? 1 : (COMBAT_STEP_MS / 1000 / Math.max(MIN_RELOAD, a.reload)) * volleys;
     // A building still going up has the part of its hit points built so far.
     target.hp ??= building ? t.hp * Math.max(0.1, Math.min(1, (now - target.startT) / Math.max(1, target.buildTime))) : t.hp;
     const before = target.hp;
@@ -3376,26 +3457,35 @@ export class Replay {
     this.crowd.move(u, spot.x, spot.y, room);
   }
 
+  #sight(u, reach, now) {
+    return Math.max(MIN_SIGHT, this.game?.units?.[u.typeAt(now)]?.los ?? 0, reach);
+  }
+
+  // Told to attack: keeps after that unit while it is in sight, and hits it once
+  // there. False when it fell. Buildings are for #attackBuildings.
+  #chase(u, at, now) {
+    const other = u.targets?.[u.targets.length - 1]?.target;
+    if (!(other instanceof Unit)) return true;
+    if (other.removedAt <= now) {
+      u.stopActivity(now);
+      return false;
+    }
+    const reach = this.#reach(u, now);
+    const to = other.positionAt(now);
+    const d = Math.hypot(to.x - at.x, to.y - at.y);
+    if (d <= reach + 1) this.#hit(u, other, now);
+    if (u.removedAt > now && d < this.#sight(u, reach, now) * 2 && (!at.moving || d > reach + 1)) this.#takeSpot(u, at, to, 0, reach, now);
+    return true;
+  }
+
   #fight(entry, nearest, now) {
     const { u, at } = entry;
-    const type = this.game?.units?.[u.typeAt(now)];
     const reach = this.#reach(u, now);
-    const sight = Math.max(MIN_SIGHT, type?.los ?? 0, reach);
+    const sight = this.#sight(u, reach, now);
     const stance = u.stanceAt(now);
     const last = u.activities[u.activities.length - 1];
-    if (u.activityAt(now) === 'attack' && !last?.auto) {
-      // Told to attack a unit: keep after it while it is in sight, and hit it once there.
-      const other = u.targets?.[u.targets.length - 1]?.target;
-      if (other instanceof Unit && other.removedAt > now) {
-        const to = other.positionAt(now);
-        const d = Math.hypot(to.x - at.x, to.y - at.y);
-        if (d <= reach + 1) this.#hit(u, other, now);
-        if (d < sight * 2 && (!at.moving || d > reach + 1)) this.#takeSpot(u, at, to, 0, reach, now);
-        return;
-      }
-      if (!(other instanceof Unit)) return; // a building: #attackBuildings
-      u.stopActivity(now); // it fell: on to the next one around
-    }
+    // Once the one it was told to attack falls, on to the next one around.
+    if (u.activityAt(now) === 'attack' && !last?.auto && this.#chase(u, at, now)) return;
     if (u.activityAt(now) && !last?.auto) return; // busy with something else
     if (at.moving && !u.sweep && !u.fight) return; // a plain move walks past enemies
 
@@ -3437,6 +3527,7 @@ export class Replay {
     }
     const d = Math.hypot(target.at.x - at.x, target.at.y - at.y);
     if (d <= reach + 1) this.#hit(u, target.u, now);
+    if (u.removedAt <= now) return; // blew up
     if (stance !== 'stand') {
       // A new way only if the target moved off from where it was going.
       const end = u.path[u.path.length - 1];
@@ -3972,7 +4063,7 @@ export class Replay {
     const a = u.activities.length ? this.#activityRecord(u, t) : null;
     if (!a || !DROP_OFF[a.kind] || u.hidden.length && u.hiddenAt(t)) return null;
     const ship = this.isShip(u.typeId);
-    if (a.drop === undefined) a.drop = this.#dropSite(u.player, a.kind, at, a.t0, ship);
+    if (a.drop === undefined) a.drop = this.#dropSite(u, a.kind, at, a.t0, ship);
     const site = a.drop;
     if (!site) return null;
     if (ship && this.nav) return this.#sailTrip(u, a, at, site, t);
@@ -4044,8 +4135,10 @@ export class Replay {
     return null;
   }
 
-  // Nearest finished building of the player that takes this resource, when the work began.
-  #dropSite(player, kind, at, t, ship = false) {
+  // Nearest finished building of its player that takes this resource, when the work
+  // began; for a ship, one on its own water.
+  #dropSite(unit, kind, at, t, ship = false) {
+    const { player } = unit;
     const names = DROP_OFF[kind];
     let best = null;
     let bestD = ship ? FISHING_TRIP_MAX : TRIP_MAX;
@@ -4054,7 +4147,7 @@ export class Replay {
       const name = this.objectName(b.typeId);
       if (ship ? !DOCK.test(name) : !names.includes(name) && !DROP_ANYTHING.test(name)) continue;
       const d = Math.hypot(b.x - at.x, b.y - at.y);
-      if (d < bestD) {
+      if (d < bestD && (!ship || this.#getsTo(unit, at, b, b.size))) {
         best = b;
         bestD = d;
       }

@@ -1004,6 +1004,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
         5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
+        527: { name: 'Demolition Ship', category: 'unit' },
       },
     },
     object_totals: totals,
@@ -2214,11 +2215,13 @@ test('garrisoning walks to the side of the building, not to its middle', () => {
 });
 
 // 40x40: land up to x = 12, a beach at 12, water up to 30 and another island from there.
-function coast(timeline, { objects = [], duration = 300_000 } = {}) {
+function coast(timeline, { objects = [], duration = 300_000, gameData = true, lake = false, rival = false } = {}) {
   const size = 40;
   const terrain = Array.from({ length: size * size }, (_, i) => (i % size < 12 ? 0 : i % size === 12 ? 2 : i % size < 30 ? 1 : 0));
+  // Three columns of land that cut the water in two.
+  if (lake) for (let i = 0; i < terrain.length; i++) if (i % size >= 22 && i % size < 25) terrain[i] = 0;
   return new Replay({
-    game: { duration_ms: duration, players: [{ number: 1, name: 'A', color_id: 1, team_id: 1, start: { x: 5, y: 10 } }] },
+    game: { duration_ms: duration, players: [{ number: 1, name: 'A', color_id: 1, team_id: 1, start: { x: 5, y: 10 } }, ...(rival ? [{ number: 2, name: 'B', color_id: 2, team_id: 1, start: { x: 35, y: 35 } }] : [])] },
     map: { size, terrain, elevation: [] },
     initial_objects: [
       { id: 100, player: 1, type_id: 109, class_id: 80, x: 5, y: 10 },
@@ -2235,11 +2238,11 @@ function coast(timeline, { objects = [], duration = 300_000 } = {}) {
         109: { name: 'Town Center', category: 'building' }, 45: { name: 'Dock', category: 'building' },
         70: { name: 'House', category: 'building' }, 349: { name: 'Tree (Oak)', category: 'tree' },
         83: { name: 'Villager', category: 'unit' }, 545: { name: 'Transport Ship', category: 'unit' },
-        13: { name: 'Fishing Ship', category: 'unit' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
+        13: { name: 'Fishing Ship', category: 'unit' }, 199: { name: 'Fish Trap', category: 'building' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
       },
     },
   }, {
-    gameData: {
+    gameData: gameData && {
       units: {
         83: { speed: 0.8, class: 4, train: [[109, 25]] },
         545: { speed: 1.45, class: 20, train: [[45, 46]] },
@@ -2343,4 +2346,127 @@ test('ships fight the ones in range on their own, and sink only if the game coun
   assert.equal(r(0).unitById.get(150).activityAt(20_000), 'attack');
   assert.ok(r(0).unitById.get(151).removedAt < 200_000);
   assert.equal(r(1000).unitById.get(151).removedAt, Infinity);
+});
+
+const BOARD = { type: 'SPECIAL', order_id: 5, player: 1, object_ids: [101], target_id: 110, x: -1, y: -1 };
+
+test('a passenger waits in sight until its transport comes for it', () => {
+  const far = { t: 1000, type: 'MOVE', player: 1, object_ids: [110], x: 28.5, y: 20.5 };
+  const left = coast([far, { ...BOARD, t: 30_000 }]);
+  assert.equal(left.unitById.get(101).hiddenAt(200_000), false);
+
+  const met = coast([far, { ...BOARD, t: 30_000 }, { t: 60_000, type: 'MOVE', player: 1, object_ids: [110], x: 14.5, y: 20.5 }]).unitById.get(101);
+  assert.equal(met.hiddenAt(61_000), false);
+  assert.equal(met.hiddenAt(100_000), true);
+});
+
+test('a passenger still on its way when its transport is gone is left on land', () => {
+  const r = coast([{ ...BOARD, t: 1000 }, { t: 2000, type: 'DELETE', player: 1, object_ids: [110] }]);
+  assert.equal(r.unitById.get(110).removedAt, 2000);
+  assert.equal(r.unitById.get(101).hiddenAt(100_000), false);
+  assert.equal(r.unitById.get(101).removedAt, Infinity);
+});
+
+test('the orders of a passenger that outlived its transport stand', () => {
+  const r = coast([
+    { ...BOARD, t: 1000 },
+    { t: 60_000, type: 'DELETE', player: 1, object_ids: [110] },
+    { t: 100_000, type: 'MOVE', player: 1, object_ids: [101], x: 4.5, y: 30.5 },
+  ]);
+  const villager = r.unitById.get(101);
+  assert.equal(villager.hiddenAt(50_000), true);
+  assert.equal(villager.hiddenAt(70_000), false);
+  const { x, y } = villager.positionAt(200_000);
+  assert.deepEqual([x, y], [4.5, 30.5]);
+});
+
+test('of two unload orders at the same time, the last one counts', () => {
+  const unload = (y) => ({ t: 30_000, type: 'UNGARRISON', player: 1, object_ids: [110], target_id: -1, x: 29.5, y });
+  const r = coast([{ ...BOARD, t: 1000 }, { t: 15_000, type: 'MOVE', player: 1, object_ids: [110], x: 14.5, y: 0.5 }, unload(32.5), unload(39.5)]);
+  const ship = r.unitById.get(110);
+  assert.equal(r.unitById.get(101).hiddenAt(ship.arrivalT() - 1500), true);
+  assert.equal(r.unitById.get(101).hiddenAt(ship.arrivalT() + 1500), false);
+});
+
+test('without game data, fishing ships still fish and transports take units in', () => {
+  const r = coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [111], target_id: 130, x: 20.5, y: 20.5 },
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 110, x: 14.5, y: 20.5 },
+  ], {
+    gameData: null,
+    objects: [
+      { id: 111, player: 1, type_id: 13, class_id: 70, x: 16.5, y: 12.5 },
+      { id: 130, player: 0, type_id: 53, class_id: 30, x: 20.5, y: 20.5 },
+    ],
+  });
+  assert.equal(r.unitById.get(111).activityAt(60_000), 'fish');
+  assert.equal(r.unitById.get(101).hiddenAt(60_000), true);
+});
+
+test('a fishing ship keeps to the fish and the docks of its own water', () => {
+  const r = coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [111], target_id: 130, x: 20.5, y: 20.5 },
+  ], {
+    lake: true,
+    duration: 1_200_000,
+    objects: [
+      { id: 111, player: 1, type_id: 13, class_id: 70, x: 19.5, y: 20.5 },
+      { id: 121, player: 1, type_id: 45, class_id: 80, x: 26.5, y: 20.5 },
+      { id: 130, player: 0, type_id: 53, class_id: 30, x: 20.5, y: 20.5 },
+      { id: 131, player: 0, type_id: 53, class_id: 30, x: 25.5, y: 20.5 },
+      { id: 132, player: 0, type_id: 53, class_id: 30, x: 20.5, y: 26.5 },
+    ],
+  });
+  assert.equal(r.resourceById.get(131).depletedAt, Infinity);
+  assert.ok(r.resourceById.get(130).depletedAt < 900_000);
+  const ship = r.unitById.get(111);
+  assert.equal(ship.activityAt(1_000_000), 'fish');
+  assert.ok(ship.positionAt(1_000_000).y > 23, 'on to the fish it can get to');
+  let near = Infinity;
+  for (let t = 30_000; t < 300_000; t += 1000) near = Math.min(near, r.stateAt(t).units.find((u) => u.unit === ship).y);
+  assert.ok(near < 13, `to the dock it can get to: ${near}`);
+});
+
+test('no fish from a trap that is gone', () => {
+  const r = coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [111], target_id: 140, x: 20.5, y: 20.5 },
+    { t: 100_000, type: 'DELETE', player: 1, object_ids: [140] },
+  ], {
+    objects: [
+      { id: 111, player: 1, type_id: 13, class_id: 70, x: 16.5, y: 20.5 },
+      { id: 140, player: 1, type_id: 199, class_id: 80, x: 20.5, y: 20.5 },
+    ],
+  });
+  assert.equal(r.unitById.get(111).activityAt(90_000), 'fish');
+  assert.equal(r.unitById.get(111).activityAt(110_000), null);
+});
+
+test('a demolition ship blows up with its one hit, on a ship or a building', () => {
+  const demo = { speed: 1.5, class: 22, train: [], hp: 50, arm: [[4, 0]], atk: [[4, 95], [11, 220]], reload: 0, range: 0 };
+  const run = (target, at) => battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: target, ...at },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+  ], {
+    combat: {
+      ...COMBAT,
+      units: { ...COMBAT.units, 527: demo, 21: { speed: 1.4, class: 22, train: [], hp: 300, arm: [[4, 0]] } },
+      buildings: { 70: { size: 2, buildTime: 25, class: 3, hp: 550, arm: [[4, 0], [11, 0]] } },
+    },
+    objects: [{ id: 150, player: 1, type_id: 527, x: 74, y: 80 }, { id: 151, player: 2, type_id: 21, x: 70, y: 80 }],
+  });
+  const ship = run(151, { x: 70, y: 80 });
+  assert.ok(ship.unitById.get(150).removedAt < 60_000);
+  assert.equal(ship.unitById.get(151).hp, 205);
+  const house = run(202, { x: 80, y: 80 });
+  assert.ok(house.unitById.get(150).removedAt < 60_000);
+  assert.equal(house.buildingById.get(202).hp, 235);
+});
+
+test('an attack on land does not make a ship a land unit', () => {
+  const r = coast([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [120], amount: 1, unit_id: 13 },
+    { t: 2000, type: 'MOVE', player: 2, object_ids: [201], x: 10.5, y: 12.5 },
+    { t: 60_000, type: 'ORDER', player: 1, object_ids: [300], target_id: 201, x: 10.5, y: 12.5 },
+  ], { objects: [{ id: 201, player: 2, type_id: 83, class_id: 70, x: 10.5, y: 12.5 }], rival: true });
+  assert.equal(r.unitById.get(300).typeId, 13);
 });
