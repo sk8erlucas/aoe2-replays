@@ -32,7 +32,7 @@ const WALL_SHAPE = { x: 1, y: 0, pillar: 2, horizontal: 3, vertical: 4 };
 const VILLAGER_TYPES = new Set([83, 293]);
 const HOUSE = 70;
 const MAP_ANGLES = 16; // directions the map's units face (`variant`)
-const STUMP = { tree: 809, bamboo: 1538 }; // what a felled tree leaves (object types)
+const STUMP = { tree: 415, bamboo: 737, baobab: 1634, lush: 1985 }; // what a felled tree leaves (object types)
 
 const CLASS_STAND_IN = {
   0: 4, // archer
@@ -44,6 +44,11 @@ const CLASS_STAND_IN = {
   36: 39, // cavalry archer
   44: 5, // hand cannoneer
   47: 448, // scout cavalry
+  2: 17, // trade cog
+  20: 545, // transport ship
+  21: 13, // fishing ship
+  22: 21, // warship
+  53: 21,
 };
 const CLOSE_TILE_PX = 64; // tile width on screen at the default close zoom
 const MAX_TILE_PX = 160;
@@ -726,8 +731,9 @@ export class Renderer {
       if (!inView(r.x, r.y)) continue;
       const gone = r.depletedAt <= state.t;
       if (r.category === 'tree' && !detail) continue; // forest terrain already reads as forest
-      if (gone && r.category !== 'tree') continue;
-      items.push({ depth: r.x + r.y, draw: () => (gone ? this.#drawStump(r) : this.#drawResource(r, detail)) });
+      if (gone && state.t >= r.stumpUntil) continue;
+      if (r.category === 'fish' && !detail) continue;
+      items.push({ depth: r.x + r.y, draw: () => (gone ? this.#drawStump(r) : r.category === 'fish' ? this.#drawFish(r, state.t) : this.#drawResource(r, detail)) });
     }
     if (detail) {
       for (const d of this.replay.decorations) {
@@ -1026,12 +1032,29 @@ export class Renderer {
     ctx.fill();
   }
 
+  // A fish leaps now and then, each at its own time.
+  #drawFish(r, t) {
+    const [x, y] = this.toScreen(r.x, r.y);
+    const key = this.sprites?.fish(r.type_id, t, hash(r.id));
+    if (key !== undefined) {
+      if (key !== null) this.#blit(key, x, y, null);
+      return;
+    }
+    const s = this.cam.scale;
+    this.ctx.fillStyle = RESOURCE_COLORS.fish;
+    this.ctx.beginPath();
+    this.ctx.ellipse(x, y, s * 0.14, s * 0.05, 0, 0, Math.PI * 2);
+    this.ctx.fill();
+  }
+
   // A felled tree leaves a stump.
   #drawStump(r) {
     const { ctx } = this;
     const s = this.cam.scale;
     const [x, y] = this.toScreen(r.x, r.y);
-    const keys = this.sprites?.gaia(/Bamboo/.test(this.replay.objectName(r.type_id)) ? STUMP.bamboo : STUMP.tree);
+    const name = this.replay.objectName(r.type_id);
+    const kind = /Lush Bamboo/.test(name) ? 'lush' : /Bamboo/.test(name) ? 'bamboo' : /Baobab/.test(name) ? 'baobab' : 'tree';
+    const keys = this.sprites?.gaia(STUMP[kind]);
     if (keys?.length && this.#blit(keys[Math.floor(hash(r.id) * keys.length)], x, y, null)) return;
     ctx.fillStyle = '#4a321c';
     ctx.beginPath();
@@ -1271,6 +1294,28 @@ export class Renderer {
       ctx.globalAlpha = 1;
       return;
     }
+    if (this.replay.isShip(u.typeId ?? u.unit.typeId)) {
+      // Ship: hull and sail.
+      ctx.fillStyle = '#6b4a2b';
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.6, y - s * 0.3);
+      ctx.lineTo(x + s * 0.6, y - s * 0.3);
+      ctx.lineTo(x + s * 0.35, y + s * 0.05);
+      ctx.lineTo(x - s * 0.35, y + s * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(x, y - s * 1.2);
+      ctx.lineTo(x + s * 0.4, y - s * 0.4);
+      ctx.lineTo(x, y - s * 0.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      return;
+    }
     // Person: body and head.
     const hgt = s * 0.85;
     const bw = s * 0.32;
@@ -1414,7 +1459,9 @@ export class Renderer {
         ?? this.sprites.unit(civ, CLASS_STAND_IN[unitClass] ?? 74)
         ?? this.sprites.unit(civ, 83);
       if (set) {
-        if (u.moving && set.walk) {
+        if (set.sails) {
+          ok = this.#spriteShip(set, this.#angleIndex(unit, { t: state.t, dir: u.dir }, set.idle.length), sx, sy, color);
+        } else if (u.moving && set.walk) {
           const frames = set.walk[this.#angleIndex(unit, { t: state.t, dir: u.dir }, set.walk.length)];
           ok = this.#blit(this.#cycle(frames, state.t, 110), sx, sy, color);
         } else if (this.q.jobs && set.attack && unit.activityAt(state.t) === 'attack') {
@@ -1427,6 +1474,15 @@ export class Renderer {
     }
     this.ctx.globalAlpha = 1;
     return ok;
+  }
+
+  // A hull, then its sails in the game's order (each only shows at some of the angles).
+  #spriteShip(set, angle, sx, sy, color) {
+    if (!this.#blit(set.idle[angle], sx, sy, color)) return false;
+    set.sails.forEach((keys, i) => {
+      if (keys[angle] != null) this.#blit(keys[angle], sx, sy, color, ...set.sailAt[i]);
+    });
+    return true;
   }
 
   #villagerJob(unit, t) {

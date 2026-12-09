@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 08/12/2026 (cuarta tanda)
+- **Mapas de agua** ([34](./34-mapas-de-agua.md)): los barcos se ven con su casco y sus velas (antes, como milicias) y no salen del agua. Los transportes llevan gente, los pesqueros pescan y los barcos pelean solos.
+- **Tocones y escombros** ([34](./34-mapas-de-agua.md)): duran lo que en el juego (3 minutos y 1 minuto) o hasta que se construye encima.
+- **Comisión de los tributos** según Acuñación y Banca.
+
 ## Hecho el 08/12/2026 (tercera tanda)
 - **Abrir una partida larga** ([33](./33-motor-rapido-y-ordenes.md)): el motor tarda la mitad y ya no congela la página: simula en tandas y muestra una barra de avance.
 - **Órdenes que faltaban** ([33](./33-motor-rapido-y-ordenes.md)): cancelar de a 5 con Shift (antes salían unidades que nunca existieron), aldeanos que van a depositar cuando se lo piden y trabuquetes desplegados al disparar.
