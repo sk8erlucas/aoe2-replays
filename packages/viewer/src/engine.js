@@ -1131,13 +1131,14 @@ export class Replay {
       return water > land * SIDE_SHARE ? true : land > water * SIDE_SHARE ? false : null;
     };
     for (const e of dry.data.timeline) {
-      if (e.type === 'SPECIAL' && TREBUCHET_ORDERS.has(e.order_id)) for (const id of e.object_ids ?? []) trebuchets.add(id);
-      if (!UNIT_COMMANDS.has(e.type) && e.type !== 'STANCE' && !(e.type === 'UNGARRISON' && e.x >= 0)) continue;
+      const pack = e.type === 'SPECIAL' && TREBUCHET_ORDERS.has(specialOrder(e));
+      if (pack) for (const id of e.object_ids ?? []) trebuchets.add(id);
+      if (!pack && !UNIT_COMMANDS.has(e.type) && e.type !== 'STANCE' && !(e.type === 'UNGARRISON' && e.x >= 0)) continue;
       // Over all its orders: one villager order (gather, build) makes it a
       // villager, one to trade a trade cart; otherwise attacks, attack-moves,
       // patrols and stances make it a soldier. Its first order alone is often
       // a plain move, which says nothing.
-      const want = dry.#orderWants(e) ?? (MILITARY_ORDERS.has(e.type) || attacks(e) ? 'military' : null);
+      const want = pack ? 'military' : dry.#orderWants(e) ?? (MILITARY_ORDERS.has(e.type) || attacks(e) ? 'military' : null);
       for (const id of e.object_ids ?? []) {
         if (dry.unitById.has(id) || dry.buildingById.has(id)) continue;
         const known = seen.get(id);
@@ -1294,9 +1295,18 @@ export class Replay {
           continue;
         }
       } else if (specialOrder(e) === PACK_ORDER || specialOrder(e) === UNPACK_ORDER) {
+        const unpack = specialOrder(e) === UNPACK_ORDER;
         for (const id of ids) {
-          const u = this.unitById.get(id);
-          if (u?.typeId === TREBUCHET_PACKED) (u.packs ??= []).push({ t: e.t, unpack: specialOrder(e) === UNPACK_ORDER });
+          // A trained one may not be bound yet: only to the unit its ID was planned for.
+          const u = this.unitById.get(id) ?? (this.plannedIds.has(id) ? this.#resolveUnit(id, e.player, e.t, 'military') : null);
+          if (u?.player !== e.player || u.typeId !== TREBUCHET_PACKED) continue;
+          (u.packs ??= []).push({ t: e.t, unpack });
+          // Packing stops what it was shooting at, for the damage and the shots too.
+          if (!unpack && u.activityAt(e.t) === 'attack') {
+            u.stopActivity(e.t);
+            u.fight = null;
+            u.sweep = null;
+          }
         }
         continue;
       } else if (specialOrder(e) === DROP_OFF_ORDER) {
@@ -4333,12 +4343,19 @@ export class Replay {
       let o = null;
       for (const x of u.targets) if (x.t <= t) o = x;
       if (!o || o.target.removedAt <= t) continue;
-      const shotT = volley(u.id ?? u.spawnT);
-      if (shotT < o.t) continue;
-      const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
-      const from = u.positionAt(shotT);
-      if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > Math.max(RANGED_STOP, this.#reach(u, t)) + (o.target.size ?? 0) / 2 + 1.5) continue;
-      fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, this.#shotKind(typeId));
+      const kind = this.#shotKind(typeId);
+      const reach = Math.max(RANGED_STOP, this.#reach(u, t)) + (o.target.size ?? 0) / 2 + 1.5;
+      // Slow shots from far (a trebuchet's boulder) are still in the air when the next volley leaves.
+      const last = volley(u.id ?? u.spawnT);
+      const back = Math.ceil(reach / (SHOT_SPEEDS[kind] ?? ARROW_SPEED) * 1000 / FIRE_PERIOD_MS) - 1;
+      for (let k = Math.max(0, back); k >= 0; k--) {
+        const shotT = last - k * FIRE_PERIOD_MS;
+        if (shotT < o.t || u.activityAt(shotT) !== 'attack') continue;
+        const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
+        const from = u.positionAt(shotT);
+        if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > reach) continue;
+        fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, kind);
+      }
     }
     return shots;
   }

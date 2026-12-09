@@ -8,7 +8,7 @@ Qué tira cada unidad sale de su nombre (`SHOT_KINDS` en [`palette.js`](../../pa
 | Quién | Qué | Cómo se ve |
 |---|---|---|
 | Mangonel, onagro, dromón | Piedra | Roca irregular que gira, con sombra en el suelo y una curva alta |
-| Trabuquete (también el de tracción) | Roca grande | Igual, más grande, más alta y más lenta |
+| Trabuquete (también el de tracción) | Roca grande | Igual, más grande, más alta y más lenta: tarda más que el tiempo entre disparos, así que puede haber dos en el aire |
 | Escorpión, elefante balista, Lou Chuan, carro cohete | Virote | Una flecha más larga y gruesa, casi recta |
 | Bombarda, Houfnice, galeón de cañones, torre de bombarda | Bala de cañón | Bola de hierro con estela de humo; fogonazo y humo donde sale |
 | Arcabucero, jenízaro, conquistador, cañón de órgano, carro husita | Bala | Un trazo claro casi recto y muy rápido, con fogonazo |
@@ -22,7 +22,7 @@ Qué tira cada unidad sale de su nombre (`SHOT_KINDS` en [`palette.js`](../../pa
 - [x] **En el video**: el mismo cuadro abajo a la derecha, sobre la marca de agua, con su casilla ("Puntaje") en el diálogo. Arranca como esté en el visor.
 
 ## Pendientes del motor
-- [x] **Plegar y desplegar trabuquetes a pedido** (`SPECIAL` 1 y 2). Cuál es cuál sale de los replays: el 2 aparece en un trabuquete recién hecho que después quedó quieto 340 s (desplegar); el 1, justo después de un STOP y antes de moverse, o un rato después de atacar (plegar). Desplegado a pedido queda así hasta que se mueve o se lo pliega; plegado, hasta que vuelve a disparar.
+- [x] **Plegar y desplegar trabuquetes a pedido** (`SPECIAL` 1 y 2). Cuál es cuál sale de los replays: el 2 aparece en un trabuquete recién hecho que después quedó quieto 340 s (desplegar); el 1, justo después de un STOP y antes de moverse, o un rato después de atacar (plegar). Desplegado a pedido queda así hasta que se mueve o se lo pliega; plegado, hasta que vuelve a disparar. Plegarlo corta el ataque que tenía (deja de disparar y de hacer daño), y la orden también vale para un trabuquete recién entrenado que todavía no tenía su ID vinculado.
 - [x] **El monje camina hasta el herido**: si no tiene a nadie a 4 casillas, va hasta el herido más cercano que ve (con su visión de los datos del juego), salvo que esté en "mantener posición" o "no atacar". No va a curar a los que están peleando: curarlos dejaba vivas a unidades que el juego cuenta como muertas.
 
 ## Medido

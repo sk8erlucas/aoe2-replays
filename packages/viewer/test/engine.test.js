@@ -1005,7 +1005,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         72: { name: 'Palisade Wall', category: 'building' },
         5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
         527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' },
-        331: { name: 'Trebuchet (Packed)', category: 'unit' },
+        331: { name: 'Trebuchet (Packed)', category: 'unit' }, 42: { name: 'Trebuchet', category: 'unit' },
       },
     },
     object_totals: totals,
@@ -1777,6 +1777,47 @@ test('a trebuchet unpacks and packs when told to', () => {
   assert.equal(shown(40_000), 331, 'packed again');
   assert.equal(shown(55_000), 42);
   assert.equal(shown(65_000), 331, 'walking: packed');
+});
+
+const TREBUCHETS = {
+  331: { speed: 0.8, class: 51, los: 19, train: [[82, 50]], hp: 150, range: 16 },
+  42: { speed: 0, class: 54, los: 19, train: [], hp: 150, atk: [[3, 200]], reload: 10, range: 16 },
+};
+
+test('a trained trebuchet told to unpack first is seen unpacked', () => {
+  const r = battle([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [110], amount: 1, unit_id: 331 },
+    { t: 100_000, type: 'SPECIAL', player: 1, order_id: 2, object_ids: [500], target_id: -1, x: -1, y: -1 },
+    { t: 200_000, type: 'MOVE', player: 1, object_ids: [500], x: 60, y: 60 },
+  ], {
+    objects: [{ id: 110, player: 1, type_id: 82, x: 40, y: 40 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, ...TREBUCHETS } },
+  });
+  const treb = r.unitById.get(500);
+  assert.ok(treb, 'bound');
+  assert.equal(r.stateAt(150_000).units.find((s) => s.unit === treb)?.typeId, 42);
+});
+
+test('a trebuchet boulder flies all the way, and packing stops the shots', () => {
+  const shoot = (extra = []) => battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
+    ...extra,
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 331, x: 69, y: 69 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, ...TREBUCHETS } },
+  });
+  const shots = (r, from, to) => {
+    const list = [];
+    for (let t = from; t < to; t += 100) list.push(...r.shotsAt(r.stateAt(t)));
+    return list;
+  };
+  const r = shoot();
+  const flying = shots(r, 120_000, 130_000);
+  assert.ok(flying.length > 0 && flying.every((s) => s.kind === 'boulder'));
+  assert.ok(flying.some((s) => s.p > 0.9), 'lands before it vanishes');
+  const packed = shoot([{ t: 140_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 }]);
+  assert.equal(shots(packed, 150_000, 160_000).length, 0, 'packed: no more shots');
+  assert.equal(packed.stateAt(150_000).units.find((s) => s.unit.id === 150)?.typeId, 331);
 });
 
 test('what flies depends on who shoots: bullets, stones, and nothing from a ram', () => {
