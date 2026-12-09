@@ -1005,6 +1005,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         72: { name: 'Palisade Wall', category: 'building' },
         5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
         527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' },
+        331: { name: 'Trebuchet (Packed)', category: 'unit' },
       },
     },
     object_totals: totals,
@@ -1760,6 +1761,24 @@ test('a unit with a long range is seen shooting from there', () => {
   assert.ok(shots > 0);
 });
 
+test('a trebuchet unpacks and packs when told to', () => {
+  const r = battle([
+    { t: 10_000, type: 'SPECIAL', player: 1, order_id: 2, object_ids: [150], target_id: -1, x: -1, y: -1 },
+    { t: 30_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 },
+    { t: 50_000, type: 'SPECIAL', player: 1, order_id: 2, object_ids: [150], target_id: -1, x: -1, y: -1 },
+    { t: 60_000, type: 'MOVE', player: 1, object_ids: [150], x: 60, y: 50 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 331, x: 50, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 331: { speed: 0.8, class: 51, los: 19, train: [], hp: 150, range: 16 } } },
+  });
+  const shown = (t) => r.stateAt(t).units.find((s) => s.unit.id === 150)?.typeId;
+  assert.equal(shown(5_000), 331, 'packed at first');
+  assert.equal(shown(20_000), 42, 'unpacked');
+  assert.equal(shown(40_000), 331, 'packed again');
+  assert.equal(shown(55_000), 42);
+  assert.equal(shown(65_000), 331, 'walking: packed');
+});
+
 test('what flies depends on who shoots: bullets, stones, and nothing from a ram', () => {
   // At a house, which stands through it all; short sight, so they only fight what they are told to.
   const target = { id: 250, player: 2, type_id: 70, x: 55, y: 50 };
@@ -1895,6 +1914,18 @@ test('units heal inside a building, next to a monk, or on their own, by the rate
   const monk = (player, x) => hurt([], { combat: monks, objects: [{ id: 160, player, type_id: 125, x, y: 91 }] });
   assert.equal(at(monk(2, 89), 100_000), 1, 'its own monk next to it');
   assert.equal(at(monk(2, 75), 100_000), wounded, 'too far');
+
+  // One that sees it walks up to it, unless told to stand its ground.
+  const seeing = { ...monks, units: { ...monks.units, 125: { ...monks.units[125], los: 11 } } };
+  const walker = hurt([], { combat: seeing, objects: [{ id: 160, player: 2, type_id: 125, x: 80, y: 91 }] });
+  assert.equal(at(walker, 300_000), 1, 'walked up and healed it');
+  const standing = battle([
+    { t: 1000, type: 'STANCE', player: 2, object_ids: [160], stance_id: 2 },
+    { t: 2000, type: 'ORDER', player: 1, object_ids: [150], target_id: 201, x: 88, y: 90 },
+    { t: 8000, type: 'MOVE', player: 1, object_ids: [150], x: 60, y: 60 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 87, y: 90 }, { id: 160, player: 2, type_id: 125, x: 80, y: 91 }], combat: seeing });
+  assert.equal(at(standing, 300_000), wounded, 'stood its ground');
 });
 
 test('a soldier left out when its group is ordered again died in between', () => {

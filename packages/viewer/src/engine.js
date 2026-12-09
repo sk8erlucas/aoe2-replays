@@ -148,8 +148,13 @@ const BIND_DRIFT_MS = 300_000;
 const CREATED_LATE = 0.2;
 // An ID that says a unit came out further than this from the estimate is probably another unit's.
 const SPAWN_SHIFT_MS = 300_000;
-// SPECIAL orders only trebuchets get: pack and unpack.
+// SPECIAL orders only trebuchets get: pack and unpack. Which is which, from the
+// replays: 2 on a new trebuchet that then stood still for minutes (unpack); 1 right
+// after a STOP and before a MOVE, or a while after attacking (pack). The game also
+// sends 1 by itself when an unpacked one is told to go somewhere.
 const TREBUCHET_ORDERS = new Set([1, 2]);
+const PACK_ORDER = 1;
+const UNPACK_ORDER = 2;
 const TREBUCHET = /Trebuchet/;
 // The game has it as two units: one that walks and one that shoots.
 const TREBUCHET_PACKED = 331;
@@ -356,6 +361,7 @@ export class Unit {
     this.unaffordable = undefined;
     this.variant = undefined;
     this.amount = undefined;
+    this.packs = undefined; // trebuchets: [{ t, unpack }] told to pack or unpack, chronological
   }
 
   hiddenAt(t) {
@@ -1287,6 +1293,12 @@ export class Replay {
           this.#garrison(ids.map((id) => this.#resolveUnit(id, e.player, e.t)), carrier, e.t);
           continue;
         }
+      } else if (specialOrder(e) === PACK_ORDER || specialOrder(e) === UNPACK_ORDER) {
+        for (const id of ids) {
+          const u = this.unitById.get(id);
+          if (u?.typeId === TREBUCHET_PACKED) (u.packs ??= []).push({ t: e.t, unpack: specialOrder(e) === UNPACK_ORDER });
+        }
+        continue;
       } else if (specialOrder(e) === DROP_OFF_ORDER) {
         for (const id of ids) {
           const work = this.unitById.get(id)?.activities.at(-1);
@@ -3020,8 +3032,10 @@ export class Replay {
 
   // One COMBAT_STEP_MS of healing for everything short of hit points: units on
   // their own (Berserks, civilization bonuses) and inside a building, by a monk
-  // standing near (one each, the nearest, without walking up to it), and what
-  // villagers repair. The rates are the game's, with the player's upgrades.
+  // standing near (one each, the nearest; with none in reach, a monk that isn't
+  // told to stand its ground walks up to the nearest it sees that isn't
+  // fighting: healing those in a fight kept alive some the game counted dead),
+  // and what villagers repair. The rates are the game's, with the player's upgrades.
   #heal(healers, sides, now) {
     const rates = new Map(); // what others give it: target -> hit points a second
     for (const [unit, job] of this.repairers) {
@@ -3066,7 +3080,23 @@ export class Replay {
           bestD = d;
         }
       }
-      if (best) rates.set(best.o, (rates.get(best.o) ?? 0) + h.rate);
+      if (best) {
+        rates.set(best.o, (rates.get(best.o) ?? 0) + h.rate);
+        continue;
+      }
+      const stance = h.u.stanceAt(now);
+      if (stance === 'stand' || stance === 'none') continue;
+      let seen = null;
+      let seenD = Math.max(MIN_SIGHT, this.game?.units?.[h.u.typeAt(now)]?.los ?? 0);
+      for (const p of patients) {
+        if (p.side !== h.side || p.o === h.u || p.o.activityAt(now) === 'attack') continue;
+        const d = Math.hypot(p.at.x - h.at.x, p.at.y - h.at.y);
+        if (d <= seenD) {
+          seen = p;
+          seenD = d;
+        }
+      }
+      if (seen) this.#approach(h.u, now, seen.at, MONK_HEAL_RANGE - 1, 0, true);
     }
     for (const o of this.wounded) {
       const building = !(o instanceof Unit);
@@ -4167,11 +4197,19 @@ export class Replay {
     return best;
   }
 
-  // A trebuchet unpacks to shoot and stays so until it moves.
+  // A trebuchet unpacks to shoot, or when told to, and stays so until it moves
+  // or is told to pack.
   #unpacked(u, at, t) {
     if (u.typeId !== TREBUCHET_PACKED || at.moving) return false;
-    const since = u.segmentAt(t).t0;
-    return u.activities.some((a) => a.kind === 'attack' && a.t0 <= t && a.t1 > since);
+    let since = u.segmentAt(t).t0;
+    let told = null;
+    for (const p of u.packs ?? []) {
+      if (p.t > t) break;
+      if (p.t >= since) told = p;
+    }
+    if (told?.unpack) return true;
+    if (told) since = told.t; // packed: until it shoots again
+    return u.activities.some((a) => a.kind === 'attack' && a.t0 <= t && (told ? a.t0 >= since : a.t1 > since));
   }
 
   stateAt(t) {
