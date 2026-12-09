@@ -35,6 +35,7 @@ import { GamePanels } from "@/components/GamePanels";
 import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
 import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
+import { ScoreOverlay } from "@/components/ScoreOverlay";
 import { usePopup } from "@/components/usePopup";
 import { VideoExport, recorderOf } from "@/components/VideoExport";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -105,6 +106,7 @@ function readPanels(): boolean {
 }
 
 const CHAT_KEY = "viewer-chat";
+const SCORE_KEY = "viewer-score";
 const HEALTH_KEY = "viewer-health-bars";
 
 /** Health bars: on damaged units and buildings unless chosen otherwise before. */
@@ -123,6 +125,16 @@ function readChatOverlay(): boolean {
   if (typeof window === "undefined") return true;
   try {
     return localStorage.getItem(CHAT_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+/** Score over the map: on unless turned off before, as in the game. */
+function readScoreOverlay(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(SCORE_KEY) !== "off";
   } catch {
     return true;
   }
@@ -224,6 +236,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [panels, setPanels] = useState(() => embedPath == null && readPanels());
   const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
+  const [scoreOverlay, setScoreOverlay] = useState(readScoreOverlay);
   const [healthBars, setHealthBarsState] = useState(readHealthBars);
   const healthBarsRef = useRef(healthBars);
 
@@ -243,6 +256,15 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
     setChatOverlay(!chatOverlay);
     try {
       localStorage.setItem(CHAT_KEY, chatOverlay ? "off" : "on");
+    } catch {
+      // storage blocked: lasts this visit
+    }
+  }
+
+  function toggleScoreOverlay() {
+    setScoreOverlay(!scoreOverlay);
+    try {
+      localStorage.setItem(SCORE_KEY, scoreOverlay ? "off" : "on");
     } catch {
       // storage blocked: lasts this visit
     }
@@ -490,6 +512,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
       } else if (e.code === "KeyF" && e.shiftKey) toggleFullscreen();
       else if (e.code === "KeyV") togglePanels();
       else if (e.code === "KeyC") toggleChatOverlay();
+      else if (e.code === "KeyP") toggleScoreOverlay();
       else if (e.code === "KeyH") {
         const i = HEALTH_BAR_MODES.indexOf(healthBarsRef.current);
         setHealthBars(HEALTH_BAR_MODES[(i + 1) % HEALTH_BAR_MODES.length]);
@@ -711,6 +734,9 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
           {panels && !loadingGraphics && (
             <GamePanels replay={replay} t={t} follow={follow} players={players} color={playerColor} onTab={setPanelTab} />
           )}
+          {scoreOverlay && !loadingGraphics && (
+            <ScoreOverlay replay={replay} t={t} players={players} color={playerColor} />
+          )}
           {chatOverlay && (
             <ChatOverlay feed={feed} t={t} windowMs={feedWindow(speed)} name={playerName} color={playerColor} />
           )}
@@ -919,6 +945,9 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
         <button type="button" aria-pressed={chatOverlay} onClick={toggleChatOverlay} title={tr.chat.overlay.buttonTitle}>
           {tr.chat.overlay.button}
         </button>
+        <button type="button" aria-pressed={scoreOverlay} onClick={toggleScoreOverlay} title={tr.viewer.score.buttonTitle}>
+          {tr.viewer.score.button}
+        </button>
         <MusicControl playing={playing} />
         <VideoExport
           replay={replay}
@@ -928,6 +957,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
           players={players}
           color={playerColor}
           panels={panels}
+          score={scoreOverlay}
           panelTab={panelTab}
           feed={chatOverlay ? feed : null}
           quality={quality}

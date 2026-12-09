@@ -1,5 +1,8 @@
 import type { Player, ReplayData } from '@aoe2-replays/shared';
 
+/** What a shot looks like in the air. */
+export type ShotKind = 'arrow' | 'stone' | 'boulder' | 'bolt' | 'ball' | 'bullet' | 'fire';
+
 /** Structured so each UI language words it its own way. */
 export interface LogEntry {
   t: number;
@@ -232,9 +235,11 @@ export class Replay {
   healthAt(obj: Unit | Building, t: number, progress?: number): number | null;
   /**
    * Arrows and siege shots in the air at state.t (estimated, only drawn):
-   * from (x0, y0, z0) to (x1, y1, z1), p of the way there.
+   * from (x0, y0, z0) to (x1, y1, z1), p of the way there; what flies depends on
+   * who shot it (stones from mangonels, cannonballs, bolts...), and seed keeps
+   * the same look on every frame.
    */
-  shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; ball: boolean }>;
+  shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; kind: ShotKind; seed: number }>;
   logUntil(t: number): LogEntry[];
   /** Where the recorder's camera was at t (exact), or null if the replay lacks it. */
   cameraAt(t: number): { x: number; y: number } | null;

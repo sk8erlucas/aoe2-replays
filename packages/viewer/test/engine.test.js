@@ -1004,7 +1004,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
         5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
-        527: { name: 'Demolition Ship', category: 'unit' },
+        527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' },
       },
     },
     object_totals: totals,
@@ -1758,6 +1758,28 @@ test('a unit with a long range is seen shooting from there', () => {
   let shots = 0;
   for (let t = 105_000; t < 109_000; t += 50) shots += r.shotsAt(r.stateAt(t)).length;
   assert.ok(shots > 0);
+});
+
+test('what flies depends on who shoots: bullets, stones, and nothing from a ram', () => {
+  // At a house, which stands through it all; short sight, so they only fight what they are told to.
+  const target = { id: 250, player: 2, type_id: 70, x: 55, y: 50 };
+  const shotsOf = (unit, typeId) => {
+    const r = battle([
+      { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: target.id, x: target.x, y: target.y },
+    ], {
+      objects: [{ id: 150, player: 1, type_id: typeId, x: 50, y: 50 }, target],
+      combat: { ...COMBAT, units: { ...COMBAT.units, [typeId]: unit } },
+    });
+    const shots = [];
+    for (let t = 105_000; t < 109_000; t += 50) shots.push(...r.shotsAt(r.stateAt(t)));
+    return shots;
+  };
+  const gun = shotsOf({ speed: 1, class: 44, los: 2, train: [], hp: 40, atk: [[3, 1]], reload: 3, range: 7 }, 5);
+  assert.ok(gun.length > 0 && gun.every((s) => s.kind === 'bullet'));
+  const mangonel = shotsOf({ speed: 0.6, class: 13, los: 2, train: [], hp: 50, atk: [[3, 1]], reload: 6, range: 7 }, 280);
+  assert.ok(mangonel.length > 0 && mangonel.every((s) => s.kind === 'stone'));
+  const ram = shotsOf({ speed: 0.5, class: 13, los: 2, train: [], hp: 175, atk: [[4, 2]], reload: 5, range: 0 }, 35);
+  assert.equal(ram.length, 0, 'a ram hits, it throws nothing');
 });
 
 test('a unit an order names later is still alive then, whatever the fight says', () => {

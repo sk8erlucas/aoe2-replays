@@ -50,7 +50,7 @@
 // replay (SPECIAL order 4): they never happen and the queue moves up.
 
 import {
-  AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
+  AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
   FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
@@ -3745,6 +3745,18 @@ export class Replay {
     return best;
   }
 
+  // What a unit shoots (SHOT_KINDS), by its name.
+  #shotKind(typeId) {
+    this.shotKinds ??= new Map();
+    let kind = this.shotKinds.get(typeId);
+    if (!kind) {
+      const name = this.objectName(typeId);
+      kind = SHOT_KINDS.find(([re]) => re.test(name))?.[1] ?? 'arrow';
+      this.shotKinds.set(typeId, kind);
+    }
+    return kind;
+  }
+
   // How a building shoots (BUILDING_FIRE), or null if it doesn't.
   #fire(b) {
     return BUILDING_FIRE[this.objectName(b.typeId)] ?? null;
@@ -4199,7 +4211,8 @@ export class Replay {
    * Arrows in the air at state.t (from stateAt): castles, towers and town
    * centers shoot volleys at the nearest enemies in range, or at what their
    * player told them to; archers and siege at what they were sent to attack,
-   * once there. Each: { player, x0, y0, z0, x1, y1, z1, p (0..1 of the way), ball }.
+   * once there. Each: { player, x0, y0, z0, x1, y1, z1, p (0..1 of the way),
+   * kind (arrow, stone, boulder, bolt, ball, bullet or fire: SHOT_KINDS), seed }.
    * Only how it looks: the hit points they take are worked out in #autoFight.
    */
   shotsAt(state) {
@@ -4218,10 +4231,10 @@ export class Replay {
       const phase = (seed * 7919) % FIRE_PERIOD_MS;
       return t - ((t + phase) % FIRE_PERIOD_MS);
     };
-    const fly = (from, x0, y0, z0, x1, y1, z1, at, ball = false) => {
-      const flight = (Math.hypot(x1 - x0, y1 - y0) / ARROW_SPEED) * 1000;
+    const fly = (from, x0, y0, z0, x1, y1, z1, at, kind = 'arrow') => {
+      const flight = (Math.hypot(x1 - x0, y1 - y0) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
       const p = (t - at) / Math.max(150, flight);
-      if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, ball });
+      if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, kind, seed: at % 997 });
     };
     const ordered = new Map(); // building -> its last order
     for (const o of this.buildingShots) {
@@ -4244,7 +4257,7 @@ export class Replay {
         if (Math.hypot(at.x - b.x, at.y - b.y) <= reach + (o.target.size ?? 0) / 2) {
           const arrows = this.#arrows(b, fire, shotT);
           const gap = Math.min(150, FIRE_PERIOD_MS / 2 / arrows);
-          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.ball);
+          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.shot);
           continue;
         }
       }
@@ -4269,14 +4282,16 @@ export class Replay {
       const gap = Math.min(150, FIRE_PERIOD_MS / 2 / Math.max(1, arrows));
       for (let i = 0; i < arrows; i++) {
         const { at } = near[i % near.length];
-        fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.ball);
+        fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.shot);
       }
     }
     for (const s of state.units) {
       const u = s.unit;
       if (!u.targets || s.moving || s.fading != null || u.activityAt(t) !== 'attack') continue;
-      const cls = this.game?.units?.[u.typeAt(t)]?.class;
-      if (!RANGED_CLASSES.has(cls)) continue;
+      const typeId = u.typeAt(t);
+      const type = this.game?.units?.[typeId];
+      // Rams and monks are of ranged classes but throw nothing.
+      if (!RANGED_CLASSES.has(type?.class) || !(type.range > 0)) continue;
       let o = null;
       for (const x of u.targets) if (x.t <= t) o = x;
       if (!o || o.target.removedAt <= t) continue;
@@ -4285,7 +4300,7 @@ export class Replay {
       const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
       const from = u.positionAt(shotT);
       if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > Math.max(RANGED_STOP, this.#reach(u, t)) + (o.target.size ?? 0) / 2 + 1.5) continue;
-      fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, SIEGE_CLASSES.has(cls));
+      fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, this.#shotKind(typeId));
     }
     return shots;
   }
