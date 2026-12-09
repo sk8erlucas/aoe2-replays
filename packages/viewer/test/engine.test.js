@@ -1517,6 +1517,9 @@ test('a gatherer walks its loads to the nearest drop site and back', () => {
   assert.ok(walking.length > 10, 'some of the time it is on its way');
   assert.ok(seen.some((u) => !u.trip && u.x === 20), 'and some of the time at the mine');
   assert.ok(Math.min(...walking.map((u) => u.x)) < 13.5, 'it gets to the town center edge');
+  // Loaded on the way to the town center (west), empty-handed back.
+  assert.ok(walking.some((u) => u.loaded) && walking.some((u) => !u.loaded));
+  assert.ok(walking.every((u) => u.loaded === u.dir.dx < 0));
   assert.equal(r.unitById.get(101).positionAt(60_000).x, 20, 'its own position stays at the mine');
 });
 
@@ -2625,6 +2628,18 @@ test('a group in line formation stands across the way it walked', () => {
     { t: 1_000, type: 'MOVE', player: 1, object_ids: ids, x: 40, y: 11 },
   ]));
   assert.ok(Math.abs(spread(staggered, 'y') - 2 * spread(line, 'y')) < 0.01);
+});
+
+test('a group in formation walks at its slowest one\'s speed', () => {
+  const ids = [200, 300]; // militia (1 tile/s) and scout cavalry (1.5)
+  const scoutAt = (timeline) => squad(timeline).unitById.get(300).positionAt(11_000);
+  const move = { t: 1_000, type: 'MOVE', player: 1, object_ids: ids, x: 50, y: 31 };
+  const loose = scoutAt([move]);
+  const kept = scoutAt([{ t: 0, type: 'FORMATION', player: 1, formation_id: 2, object_ids: ids }, move]);
+  assert.ok(loose.moving && kept.moving);
+  // 10 s after the order: 15 tiles alone, 10 in step with the militia.
+  assert.ok(Math.abs(Math.hypot(loose.x - 30, loose.y - 32) - 15) < 1, JSON.stringify(loose));
+  assert.ok(Math.abs(Math.hypot(kept.x - 30, kept.y - 32) - 10) < 1, JSON.stringify(kept));
 });
 
 test('an auto scout keeps going round its start until its next order', () => {

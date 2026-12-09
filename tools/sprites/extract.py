@@ -352,17 +352,72 @@ def fish_ok(fish, ok):
 
 def write_manifest(out: Path, manifest: dict):
     """manifest.json without the civilizations, plus civs/<id>.json each: a match
-    only downloads the civilizations it has (most of the data is per civilization)."""
+    only downloads the civilizations it has (most of the data is per civilization).
+
+    Frame indices only mean something with the manifest they came with, so all of
+    them carry the same `generation` (a hash of their content): the viewer asks for
+    that one and leaves out a civilization file of another (a deploy in the middle
+    of a visit), and merge.load refuses a mix (an interrupted run). Each file is
+    written whole and renamed into place, civilizations first."""
     civ_dir = out / 'civs'
     civ_dir.mkdir(exist_ok=True)
-    for old in civ_dir.glob('*.json'):
-        old.unlink()
-    core = {k: v for k, v in manifest.items() if k != 'civs'}
+    core = {k: v for k, v in manifest.items() if k not in ('civs', 'generation')}
     core['version'] = 3
     core['civs'] = sorted((str(cid) for cid in manifest['civs']), key=int)  # ids as strings, like JSON keys
-    for cid, civ in manifest['civs'].items():
-        (civ_dir / f'{cid}.json').write_text(json.dumps(civ, separators=(',', ':')), encoding='utf-8')
-    (out / 'manifest.json').write_text(json.dumps(core, separators=(',', ':')), encoding='utf-8')
+    civs = {str(cid): {k: v for k, v in civ.items() if k != 'generation'} for cid, civ in manifest['civs'].items()}
+    digest = hashlib.sha256(json.dumps([core, civs], sort_keys=True, separators=(',', ':')).encode())
+    generation = digest.hexdigest()[:12]
+    core['generation'] = generation
+
+    def write(path: Path, data: dict):
+        tmp = path.with_name(path.name + '.tmp')
+        tmp.write_text(json.dumps(data, separators=(',', ':')), encoding='utf-8')
+        os.replace(tmp, path)
+
+    for cid, civ in civs.items():
+        write(civ_dir / f'{cid}.json', {**civ, 'generation': generation})
+    write(out / 'manifest.json', core)
+    for old in civ_dir.glob('*.json'):
+        if old.stem not in civs:
+            old.unlink()
+
+
+def villager_keys(by_name, col):
+    """Villager jobs, by sex and role: work, walk with the tool and walk with a load
+    (carry; the miners' load is gold or stone, builders carry nothing)."""
+    def animation(stem, frames_kept):
+        g = by_name.get(stem)
+        if not g:
+            return None
+        fc, ac = max(1, g.frame_count), max(1, g.angle_count)
+        step = max(1, fc // frames_kept)
+        keys = [[col.add(stem, a * fc + f) for f in range(0, fc, step)][:frames_kept] for a in range(ac)]
+        return keys if all(all(k) for k in keys) else None
+
+    villagers = {}
+    for sex in ('male', 'female'):
+        for role, part in VILLAGER_ROLES.items():
+            entry = {}
+            for kind, stem, frames in (('task', f'{part}_taskA', TASK_FRAMES), ('walk', f'{part}_walkA', WALK_FRAMES),
+                                       ('carry', f'{role}_carrywalkA', WALK_FRAMES)):
+                keys = animation(f'u_vil_{sex}_{stem}_x1', frames)
+                if keys:
+                    entry[kind] = keys
+            if entry:
+                villagers.setdefault(sex, {})[role] = entry
+    return villagers
+
+
+def villagers_ok(villagers, ok):
+    """Drops the animations with a frame that didn't decode (ok: the keys that did)."""
+    for roles in villagers.values():
+        for role, entry in list(roles.items()):
+            for kind in list(entry):
+                if not all(k in ok for frames in entry[kind] for k in frames):
+                    del entry[kind]
+            if not entry:
+                del roles[role]
+    return villagers
 
 
 def main():
@@ -505,29 +560,7 @@ def main():
                 units[uid] = entry
         civs[civ_id] = {'name': civ.name, 'buildings': buildings, 'units': units, 'rubble': rubble}
 
-    # Villager jobs: work and walk-with-tool animations, by sex and role.
-
-    def animation(stem, frames_kept):
-        g = by_name.get(stem)
-        if not g:
-            return None
-        fc, ac = max(1, g.frame_count), max(1, g.angle_count)
-        step = max(1, fc // frames_kept)
-        keys = [[col.add(stem, a * fc + f) for f in range(0, fc, step)][:frames_kept] for a in range(ac)]
-        return keys if all(all(k) for k in keys) else None
-
-    villagers = {}
-    for sex in ('male', 'female'):
-        for role, part in VILLAGER_ROLES.items():
-            entry = {}
-            task = animation(f'u_vil_{sex}_{part}_taskA_x1', TASK_FRAMES)
-            walk = animation(f'u_vil_{sex}_{part}_walkA_x1', WALK_FRAMES)
-            if task:
-                entry['task'] = task
-            if walk:
-                entry['walk'] = walk
-            if entry:
-                villagers.setdefault(sex, {})[role] = entry
+    villagers = villager_keys(by_name, col)
 
     gaia = gaia_keys(dat, col)
     fish = fish_frames(dat, col)
@@ -558,13 +591,7 @@ def main():
             civ['rubble'][bid] = {age: k for age, k in ages.items() if k in ok}
             if not civ['rubble'][bid]:
                 del civ['rubble'][bid]
-    for roles in villagers.values():
-        for role, entry in list(roles.items()):
-            for kind in list(entry):
-                if not all(k in ok for frames in entry[kind] for k in frames):
-                    del entry[kind]
-            if not entry:
-                del roles[role]
+    villagers_ok(villagers, ok)
     for uid in list(gaia):
         gaia[uid] = [k for k in gaia[uid] if k in ok]
         if not gaia[uid]:

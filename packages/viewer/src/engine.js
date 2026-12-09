@@ -473,8 +473,11 @@ export class Unit {
     return { x: seg.x0 + dx * k, y: seg.y0 + dy * k, moving: true, target: { x: seg.x1, y: seg.y1 } };
   }
 
-  /** Walks to (x, y) from t. `auto`: not its player's order (it fights on its own). */
-  moveTo(t, x, y, auto = false) {
+  /**
+   * Walks to (x, y) from t. `auto`: not its player's order (it fights on its own).
+   * `pace`: walks no faster than this (a group in formation keeps step with its slowest).
+   */
+  moveTo(t, x, y, auto = false, pace = Infinity) {
     const from = this.positionAt(t);
     // Commands at the same time replace each other (and what was left of the way there).
     while (this.path.length > 1 && this.path[this.path.length - 1].t0 >= t) this.path.pop();
@@ -482,7 +485,7 @@ export class Unit {
     const points = this.nav && (from.x !== x || from.y !== y) ? this.nav.path(from.x, from.y, x, y) : [{ x, y }];
     let t0 = t;
     let at = from;
-    const speed = this.speedAt ? this.speedAt(t) : this.speed;
+    const speed = Math.min(pace, this.speedAt ? this.speedAt(t) : this.speed);
     for (const p of points) {
       this.path.push({ t0, x0: at.x, y0: at.y, x1: p.x, y1: p.y, speed, auto });
       t0 += (Math.hypot(p.x - at.x, p.y - at.y) / Math.max(0.1, speed)) * 1000;
@@ -1565,7 +1568,9 @@ export class Replay {
         const want = this.#orderWants(e);
         const units = ids.map((id) => this.#resolveUnit(id, e.player, e.t, want)).filter(Boolean);
         const slots = this.#formationSlots(units, e);
-        units.forEach((unit, i) => this.#command(unit, e, i, built, slots?.get(unit)));
+        // In formation, the group walks at its slowest one's speed.
+        const pace = slots ? Math.min(...units.map((u) => (u.speedAt ? u.speedAt(e.t) : u.speed))) : Infinity;
+        units.forEach((unit, i) => this.#command(unit, e, i, built, slots?.get(unit), pace));
       }
     }
     this.#advanceGathering(this.duration);
@@ -1579,7 +1584,7 @@ export class Replay {
   // One unit's part of a command with a map position: gather the resource
   // clicked, engage what was clicked (#engage), or walk there; builders of
   // `built` then build it.
-  #command(unit, e, i, built = null, slot = null) {
+  #command(unit, e, i, built = null, slot = null, pace = Infinity) {
     if (e.type === 'SPECIAL') { // garrison, after what it was building
       const into = this.buildingById.get(e.target_id);
       if (into && into.removedAt > e.t) this.#garrison([unit], into, e.t);
@@ -1600,7 +1605,7 @@ export class Replay {
     const last = unit.path[unit.path.length - 1];
     const start = e.queued && e.type === 'MOVE' && !last.auto ? Math.max(e.t, unit.arrivalT())
       : e.type === 'WALL' && built?.line ? Math.max(e.t, built.line.startAt) : e.t;
-    unit.moveTo(start, e.x + ox, e.y + oy);
+    unit.moveTo(start, e.x + ox, e.y + oy, false, pace);
     // Attack-move and patrol fight what they meet; patrol goes back and forth.
     if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL' || this.#unknownEnemy(unit, e)) {
       unit.sweep = { x: e.x + ox, y: e.y + oy, back: e.type === 'PATROL' ? { x: from.x, y: from.y } : null };
@@ -1614,8 +1619,8 @@ export class Replay {
   // player picked a formation for them: a line across the way they walk (melee
   // in front, ranged behind), the same twice as spread (staggered), a hollow
   // square with the ranged inside (box), or a line split in two (flank). Null
-  // without one: the engine's usual spread. Moving in step at the slowest one's
-  // speed isn't modelled.
+  // without one: the engine's usual spread. They walk at the slowest one's speed
+  // (#command); the game also has them gather into shape first, which isn't modelled.
   #formationSlots(units, e) {
     if (units.length < 2 || !(e.type === 'MOVE' || e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL')) return null;
     const formation = units[0].formationAt(e.t);
@@ -4331,7 +4336,7 @@ export class Replay {
 
   // A gatherer standing at its resource walks its loads to the nearest drop site
   // and back, like in the game: work until it carries a load, walk there, walk
-  // back. Only how it looks (position, walking, heading); the estimate of what is
+  // back. Only how it looks (position, walking, heading, loaded); the estimate of what is
   // gathered already counts those walks. Told to bring in what it has, it goes
   // then. Null when it isn't gathering or is next to the drop site.
   #tripAt(u, at, t) {
@@ -4366,6 +4371,7 @@ export class Replay {
       y: at.y + dy * reach * k,
       moving: true,
       trip: true,
+      loaded: out, // on its way to the drop site, with its load
       dir: out ? { dx, dy } : { dx: -dx, dy: -dy },
     };
   }

@@ -32,12 +32,17 @@ export class SpriteSet {
 
   #loadCiv(id) {
     if (id == null || !this.m.civs.some((c) => String(c) === String(id))) return null;
-    this.civLoads[id] ??= fetch(`${this.base}/civs/${id}.json`, { cache: 'no-cache' })
+    // Its frame indices are the manifest's: ask for that generation, and leave out
+    // another (a deploy since the manifest came) rather than draw the wrong frames.
+    const generation = this.m.generation;
+    const query = generation ? `?g=${encodeURIComponent(generation)}` : '';
+    this.civLoads[id] ??= fetch(`${this.base}/civs/${id}.json${query}`, { cache: 'no-cache' })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
       .then((civ) => {
+        if (civ?.generation !== generation) return; // its own shapes until the page is reloaded
         this.civs[id] = civ;
         this.onLoad?.();
       })
