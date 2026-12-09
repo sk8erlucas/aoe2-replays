@@ -23,6 +23,16 @@ export interface VideoFeed {
   /** In time order; `line` is the text after the name (chat or the notice, already translated). */
   entries: Array<FeedEntry & { name: string; color: string | null; line: string }>;
 }
+/** A line of the score, drawn bottom right: a player (with its colour) or a team line (color null). */
+export interface VideoScoreLine {
+  name: string;
+  color: string | null;
+  points: number;
+  /** First of a new team: a rule above it. */
+  newTeam?: boolean;
+  /** Resigned: dimmed. */
+  out?: boolean;
+}
 export interface VideoOptions {
   /** Game ms. */
   from: number;
@@ -47,7 +57,7 @@ export interface VideoOptions {
   vertical?: boolean;
   /** Tracks to play under the video, in order, looping; null for none. */
   music?: string[] | null;
-  overlay?: { players?: { name: string; color: string }[]; watermark?: string | null; font?: string; table?: VideoTable | null; feed?: VideoFeed | null };
+  overlay?: { players?: { name: string; color: string }[]; watermark?: string | null; font?: string; table?: VideoTable | null; feed?: VideoFeed | null; score?: ((t: number) => VideoScoreLine[]) | null };
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
 }

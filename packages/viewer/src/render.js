@@ -19,7 +19,13 @@ const FOG_EXPLORED = 130;
 const FOG_STEP_MS = 500;
 
 const ELEVATION_UNITS = 0.25; // height of one elevation level
-const ARROW_ARC = 0.12; // how high an arrow arcs, per tile it flies
+// How high each kind of shot arcs, per tile it flies: stones are lobbed, bullets go almost straight.
+const SHOT_ARCS = { arrow: 0.12, stone: 0.3, boulder: 0.4, bolt: 0.08, ball: 0.1, bullet: 0.02, fire: 0.15 };
+// The same for every frame of a shot (a stone keeps its shape), from its seed.
+const jitter = (seed, i) => {
+  const v = Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
 // Unit class (game data) -> a common unit whose sprite stands in for units
 // without their own, such as civilization unique units.
 // What a villager is doing (engine activity) -> job animation in the sprites.
@@ -822,7 +828,7 @@ export class Renderer {
     this.bars = null;
   }
 
-  // Arrows (and siege stones) in the air, on top of everything: they fly high.
+  // Arrows, stones, bolts and cannonballs in the air, on top of everything: they fly high.
   #drawShots(state, inView, fog) {
     const shots = this.replay.shotsAt?.(state);
     if (!shots?.length) return;
@@ -831,32 +837,126 @@ export class Renderer {
     const point = (a, p) => {
       const x = a.x0 + (a.x1 - a.x0) * p;
       const y = a.y0 + (a.y1 - a.y0) * p;
-      const arc = Math.hypot(a.x1 - a.x0, a.y1 - a.y0) * ARROW_ARC * 4 * p * (1 - p);
+      const arc = Math.hypot(a.x1 - a.x0, a.y1 - a.y0) * (SHOT_ARCS[a.kind] ?? SHOT_ARCS.arrow) * 4 * p * (1 - p);
       return { x, y, screen: this.toScreen(x, y, this.heightAt(x, y) + a.z0 + (a.z1 - a.z0) * p + arc) };
     };
+    ctx.save();
     ctx.globalAlpha = 1;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const a of shots) {
       const now = point(a, a.p);
       if (!inView(now.x, now.y) || !this.#fogShows(fog, a.player, now.x, now.y)) continue;
       const [x, y] = now.screen;
-      if (a.ball) {
-        ctx.fillStyle = '#2b2622';
+      const kind = a.kind ?? 'arrow';
+      const seed = a.seed ?? 0;
+      if (kind === 'stone' || kind === 'boulder') {
+        const r = Math.max(kind === 'boulder' ? 2.5 : 2, s * (kind === 'boulder' ? 0.15 : 0.1));
+        // Its shadow on the ground, so a lobbed stone reads as high up.
+        const [gx, gy] = this.toScreen(now.x, now.y);
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
         ctx.beginPath();
-        ctx.arc(x, y, Math.max(1.5, s * 0.07), 0, Math.PI * 2);
+        ctx.ellipse(gx, gy, r * 0.9, r * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // A rough rock that tumbles as it flies.
+        const turn = seed + a.p * 7;
+        ctx.beginPath();
+        for (let i = 0; i < 7; i++) {
+          const ang = turn + (i / 7) * Math.PI * 2;
+          const k = r * (0.72 + 0.28 * jitter(seed, i));
+          if (i) ctx.lineTo(x + Math.cos(ang) * k, y + Math.sin(ang) * k);
+          else ctx.moveTo(x + Math.cos(ang) * k, y + Math.sin(ang) * k);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#7d705f';
+        ctx.fill();
+        ctx.strokeStyle = '#3d352c';
+        ctx.lineWidth = Math.max(0.75, r * 0.22);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(196,183,160,0.8)';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      if (kind === 'ball' || kind === 'bullet') this.#muzzle(a, point, s, kind === 'ball');
+      if (kind === 'ball') {
+        const r = Math.max(1.5, s * 0.07);
+        // A thin trail of smoke behind it.
+        for (let i = 1; i <= 3; i++) {
+          const back = a.p - i * 0.05;
+          if (back < 0) break;
+          const [tx, ty] = point(a, back).screen;
+          ctx.fillStyle = `rgba(150,145,140,${0.35 - i * 0.09})`;
+          ctx.beginPath();
+          ctx.arc(tx, ty, r * (0.7 + i * 0.25), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#1e1c1a';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(200,200,200,0.55)';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      if (kind === 'fire') {
+        const r = Math.max(2, s * 0.1);
+        ctx.fillStyle = 'rgba(255,110,20,0.55)';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffd56b';
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.5, 0, Math.PI * 2);
         ctx.fill();
         continue;
       }
       // Pointing where it flies: along the arc, a fixed length on screen.
       const [px, py] = point(a, Math.max(0, a.p - 0.02)).screen;
       const len = Math.hypot(x - px, y - py) || 1;
-      const k = (s * 0.45) / len;
-      ctx.strokeStyle = 'rgba(40,30,20,0.9)';
-      ctx.lineWidth = Math.max(1, s / 30);
+      if (kind === 'bullet') {
+        const k = (s * 0.35) / len;
+        ctx.strokeStyle = 'rgba(255,226,150,0.9)';
+        ctx.lineWidth = Math.max(1, s / 40);
+        ctx.beginPath();
+        ctx.moveTo(x - (x - px) * k, y - (y - py) * k);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        continue;
+      }
+      // A bolt is a heavy arrow: longer and thicker.
+      const bolt = kind === 'bolt';
+      const k = (s * (bolt ? 0.65 : 0.45)) / len;
+      ctx.strokeStyle = bolt ? 'rgba(70,48,26,0.95)' : 'rgba(40,30,20,0.9)';
+      ctx.lineWidth = Math.max(bolt ? 1.5 : 1, s / (bolt ? 16 : 30));
       ctx.beginPath();
       ctx.moveTo(x - (x - px) * k, y - (y - py) * k);
       ctx.lineTo(x, y);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // The flash (and, for cannons, the smoke) where a gunpowder shot left, for its first moments.
+  #muzzle(a, point, s, cannon) {
+    const fade = 1 - a.p / (cannon ? 0.35 : 0.25);
+    if (fade <= 0) return;
+    const { ctx } = this;
+    const [x, y] = point(a, 0).screen;
+    if (cannon) {
+      ctx.fillStyle = `rgba(170,165,158,${0.45 * fade})`;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(3, s * (0.18 + 0.15 * (1 - fade))), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (fade > 0.5) {
+      ctx.fillStyle = `rgba(255,190,80,${fade})`;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1.5, s * (cannon ? 0.1 : 0.05)), 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 

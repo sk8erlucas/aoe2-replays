@@ -227,7 +227,7 @@ async function musicMix(urls, seconds, signal) {
   return ctx.startRendering();
 }
 
-function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'system-ui, sans-serif', table = null, feed = null }) {
+function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'system-ui, sans-serif', table = null, feed = null, score = null }) {
   const unit = Math.min(w, h) / 720; // sizes are designed for 720p (the short side)
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -255,6 +255,7 @@ function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'sys
 
   if (table) drawTable(ctx, w, t, table, unit, font);
   if (feed) drawFeed(ctx, w, h, t, feed, unit, font);
+  if (score) drawScore(ctx, w, h, t, score, unit, font, watermark ? 30 * unit : 0);
 
   if (watermark) {
     ctx.font = `600 ${14 * unit}px ${font}`;
@@ -319,6 +320,49 @@ function drawFeed(ctx, w, h, t, { windowMs, entries }, unit, font) {
     y += line + 2 * unit;
   }
   ctx.globalAlpha = 1;
+}
+
+// The score, bottom right as in the viewer (above the watermark): one line per
+// player with its swatch, and the team lines in a softer italic.
+function drawScore(ctx, w, h, t, score, unit, font, below) {
+  const lines = score(t);
+  if (!lines.length) return;
+  const pad = 8 * unit;
+  const line = 19 * unit;
+  const swatch = 10 * unit;
+  const gap = 12 * unit;
+  const name = (l) => (l.name.length > 16 ? `${l.name.slice(0, 15)}…` : l.name);
+  ctx.font = `500 ${13 * unit}px ${font}`;
+  const nameW = Math.max(...lines.map((l) => ctx.measureText(name(l)).width)) + swatch + 6 * unit;
+  ctx.font = `600 ${13 * unit}px ${font}`;
+  const pointsW = Math.max(...lines.map((l) => ctx.measureText(String(l.points)).width));
+  const width = pad * 2 + nameW + gap + pointsW;
+  const height = pad * 2 + line * lines.length;
+  const x0 = w - 14 * unit - width;
+  const y0 = h - 14 * unit - below - height;
+  ctx.fillStyle = 'rgba(11, 12, 13, 0.62)';
+  ctx.fillRect(x0, y0, width, height);
+  lines.forEach((l, i) => {
+    const y = y0 + pad + line * (i + 0.5);
+    if (l.newTeam) {
+      ctx.fillStyle = 'rgba(243, 234, 216, 0.25)';
+      ctx.fillRect(x0 + pad, y - line / 2, width - pad * 2, Math.max(1, unit));
+    }
+    ctx.globalAlpha = l.out ? 0.5 : 1;
+    if (l.color) {
+      ctx.fillStyle = l.color;
+      ctx.fillRect(x0 + pad, y - swatch / 2, swatch, swatch);
+    }
+    ctx.textAlign = 'left';
+    ctx.font = `${l.color ? '' : 'italic '}500 ${(l.color ? 13 : 11) * unit}px ${font}`;
+    ctx.fillStyle = l.color ? '#f3ead8' : 'rgba(243, 234, 216, 0.7)';
+    ctx.fillText(name(l), x0 + pad + swatch + 6 * unit, y);
+    ctx.textAlign = 'right';
+    ctx.font = `600 ${13 * unit}px ${font}`;
+    ctx.fillStyle = '#d39a5f';
+    ctx.fillText(String(l.points), x0 + width - pad, y);
+    ctx.globalAlpha = 1;
+  });
 }
 
 // The viewer's players panel (the tab picked there), top right: a caption, a

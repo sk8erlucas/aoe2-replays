@@ -16,11 +16,12 @@ import {
   type FeedEntry,
 } from "@aoe2-replays/viewer";
 import type { Player, ReplayData } from "@aoe2-replays/shared";
-import type { VideoFeed, VideoFormat, VideoTable } from "@aoe2-replays/viewer/video";
+import type { VideoFeed, VideoFormat, VideoScoreLine, VideoTable } from "@aoe2-replays/viewer/video";
 import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
 import { useI18n } from "@/i18n/I18nProvider";
 import { panelCell, panelTable, readLayout, readPanelTab, shownTab, type PanelTab } from "@/lib/panelTable";
+import { scoreBoard } from "@/lib/scoreBoard";
 
 // The encoder (Mediabunny) only loads once someone opens the dialog.
 let encoder: Promise<typeof import("@aoe2-replays/viewer/video")> | null = null;
@@ -42,6 +43,8 @@ type Props = {
   color: (n: number) => string | undefined;
   /** The players panel is shown in the viewer: the video draws it too unless unticked. */
   panels: boolean;
+  /** The score is shown over the map in the viewer: the video draws it too unless unticked. */
+  score: boolean;
   /** The tab the panel is showing, or null if it is closed. */
   panelTab: PanelTab | null;
   /** Chat and age-up notices shown over the map in the viewer (null: off): the video draws them too. */
@@ -79,7 +82,7 @@ function slug(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "match";
 }
 
-export function VideoExport({ replay, renderer, now, pause, players, color, panels, panelTab, feed, quality, mapName, loadGraphics }: Props) {
+export function VideoExport({ replay, renderer, now, pause, players, color, panels, score, panelTab, feed, quality, mapName, loadGraphics }: Props) {
   const { t } = useI18n();
   const v = t.viewer.video;
   const { open, setOpen, box } = usePopup();
@@ -105,6 +108,8 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
   }, [open, renderer]);
   const [withPanel, setWithPanel] = useState(panels);
   useEffect(() => setWithPanel(panels), [panels]);
+  const [withScore, setWithScore] = useState(score);
+  useEffect(() => setWithScore(score), [score]);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const abort = useRef<AbortController | null>(null);
 
@@ -181,6 +186,24 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
     };
   }
 
+  // The score as the viewer shows it over the map: players, then each team's average.
+  function videoScore(): (at: number) => VideoScoreLine[] {
+    let second = -1;
+    let lines: VideoScoreLine[] = [];
+    return (at) => {
+      const s = Math.floor(at / 1000);
+      if (s === second) return lines;
+      second = s;
+      const out = (n: number) => (replay.resignedAt.get(n) ?? Infinity) <= s * 1000;
+      lines = scoreBoard(players, replay.scoresAt(s * 1000), out).map((l) =>
+        l.kind === "team"
+          ? { name: t.viewer.score.team(l.team), color: null, points: l.points }
+          : { name: l.name, color: color(l.number) ?? "#fff", points: l.points, newTeam: l.newTeam, out: l.out },
+      );
+      return lines;
+    };
+  }
+
   async function start() {
     if (!range || !format) {
       setStatus({ kind: "error", message: "badRange" });
@@ -213,6 +236,7 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
           font: getComputedStyle(document.body).fontFamily,
           table: withPanel ? videoTable() : null,
           feed: feed ? videoFeed(feed) : null,
+          score: withScore ? videoScore() : null,
         },
         signal: controller.signal,
         onProgress: (p) => {
@@ -352,6 +376,10 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
                 <label className="video-check">
                   <input type="checkbox" checked={withPanel} onChange={(e) => setWithPanel(e.target.checked)} />
                   {v.panel}
+                </label>
+                <label className="video-check">
+                  <input type="checkbox" checked={withScore} onChange={(e) => setWithScore(e.target.checked)} />
+                  {v.score}
                 </label>
               </fieldset>
               {estimate ? (

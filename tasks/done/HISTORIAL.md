@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 09/12/2026
+- **Proyectiles según quién dispara** ([35](./35-proyectiles-y-puntaje.md)): piedras que giran y dejan sombra (mangoneles, onagros, dromones), rocas grandes (trabuquetes), virotes, balas de cañón con humo, balas de pólvora y fuego. Antes todo el asedio tiraba una bolita negra. Arietes y monjes ya no disparan.
+- **Puntaje sobre el mapa** ([35](./35-proyectiles-y-puntaje.md)), abajo a la derecha como en el juego, con el promedio de cada equipo. Prendido por defecto, se oculta con el botón "Puntaje" o la tecla P. También sale en el video.
+- **Trabuquetes** que se pliegan y despliegan a pedido, y **monjes** que caminan hasta el herido más cercano que ven ([35](./35-proyectiles-y-puntaje.md)).
+
 ## Hecho el 08/12/2026 (cuarta tanda)
 - **Mapas de agua** ([34](./34-mapas-de-agua.md)): los barcos se ven con su casco y sus velas (antes, como milicias) y no salen del agua. Los transportes llevan gente, los pesqueros pescan y los barcos pelean solos.
 - **Tocones y escombros** ([34](./34-mapas-de-agua.md)): duran lo que en el juego (3 minutos y 1 minuto) o hasta que se construye encima.

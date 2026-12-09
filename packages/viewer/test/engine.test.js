@@ -1004,7 +1004,8 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
         5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
-        527: { name: 'Demolition Ship', category: 'unit' },
+        527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' },
+        331: { name: 'Trebuchet (Packed)', category: 'unit' }, 42: { name: 'Trebuchet', category: 'unit' },
       },
     },
     object_totals: totals,
@@ -1760,6 +1761,87 @@ test('a unit with a long range is seen shooting from there', () => {
   assert.ok(shots > 0);
 });
 
+test('a trebuchet unpacks and packs when told to', () => {
+  const r = battle([
+    { t: 10_000, type: 'SPECIAL', player: 1, order_id: 2, object_ids: [150], target_id: -1, x: -1, y: -1 },
+    { t: 30_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 },
+    { t: 50_000, type: 'SPECIAL', player: 1, order_id: 2, object_ids: [150], target_id: -1, x: -1, y: -1 },
+    { t: 60_000, type: 'MOVE', player: 1, object_ids: [150], x: 60, y: 50 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 331, x: 50, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 331: { speed: 0.8, class: 51, los: 19, train: [], hp: 150, range: 16 } } },
+  });
+  const shown = (t) => r.stateAt(t).units.find((s) => s.unit.id === 150)?.typeId;
+  assert.equal(shown(5_000), 331, 'packed at first');
+  assert.equal(shown(20_000), 42, 'unpacked');
+  assert.equal(shown(40_000), 331, 'packed again');
+  assert.equal(shown(55_000), 42);
+  assert.equal(shown(65_000), 331, 'walking: packed');
+});
+
+const TREBUCHETS = {
+  331: { speed: 0.8, class: 51, los: 19, train: [[82, 50]], hp: 150, range: 16 },
+  42: { speed: 0, class: 54, los: 19, train: [], hp: 150, atk: [[3, 200]], reload: 10, range: 16 },
+};
+
+test('a trained trebuchet told to unpack first is seen unpacked', () => {
+  const r = battle([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [110], amount: 1, unit_id: 331 },
+    { t: 100_000, type: 'SPECIAL', player: 1, order_id: 2, object_ids: [500], target_id: -1, x: -1, y: -1 },
+    { t: 200_000, type: 'MOVE', player: 1, object_ids: [500], x: 60, y: 60 },
+  ], {
+    objects: [{ id: 110, player: 1, type_id: 82, x: 40, y: 40 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, ...TREBUCHETS } },
+  });
+  const treb = r.unitById.get(500);
+  assert.ok(treb, 'bound');
+  assert.equal(r.stateAt(150_000).units.find((s) => s.unit === treb)?.typeId, 42);
+});
+
+test('a trebuchet boulder flies all the way, and packing stops the shots', () => {
+  const shoot = (extra = []) => battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
+    ...extra,
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 331, x: 69, y: 69 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, ...TREBUCHETS } },
+  });
+  const shots = (r, from, to) => {
+    const list = [];
+    for (let t = from; t < to; t += 100) list.push(...r.shotsAt(r.stateAt(t)));
+    return list;
+  };
+  const r = shoot();
+  const flying = shots(r, 120_000, 130_000);
+  assert.ok(flying.length > 0 && flying.every((s) => s.kind === 'boulder'));
+  assert.ok(flying.some((s) => s.p > 0.9), 'lands before it vanishes');
+  const packed = shoot([{ t: 140_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 }]);
+  assert.equal(shots(packed, 150_000, 160_000).length, 0, 'packed: no more shots');
+  assert.equal(packed.stateAt(150_000).units.find((s) => s.unit.id === 150)?.typeId, 331);
+});
+
+test('what flies depends on who shoots: bullets, stones, and nothing from a ram', () => {
+  // At a house, which stands through it all; short sight, so they only fight what they are told to.
+  const target = { id: 250, player: 2, type_id: 70, x: 55, y: 50 };
+  const shotsOf = (unit, typeId) => {
+    const r = battle([
+      { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: target.id, x: target.x, y: target.y },
+    ], {
+      objects: [{ id: 150, player: 1, type_id: typeId, x: 50, y: 50 }, target],
+      combat: { ...COMBAT, units: { ...COMBAT.units, [typeId]: unit } },
+    });
+    const shots = [];
+    for (let t = 105_000; t < 109_000; t += 50) shots.push(...r.shotsAt(r.stateAt(t)));
+    return shots;
+  };
+  const gun = shotsOf({ speed: 1, class: 44, los: 2, train: [], hp: 40, atk: [[3, 1]], reload: 3, range: 7 }, 5);
+  assert.ok(gun.length > 0 && gun.every((s) => s.kind === 'bullet'));
+  const mangonel = shotsOf({ speed: 0.6, class: 13, los: 2, train: [], hp: 50, atk: [[3, 1]], reload: 6, range: 7 }, 280);
+  assert.ok(mangonel.length > 0 && mangonel.every((s) => s.kind === 'stone'));
+  const ram = shotsOf({ speed: 0.5, class: 13, los: 2, train: [], hp: 175, atk: [[4, 2]], reload: 5, range: 0 }, 35);
+  assert.equal(ram.length, 0, 'a ram hits, it throws nothing');
+});
+
 test('a unit an order names later is still alive then, whatever the fight says', () => {
   const r = battle([
     { t: 1000, type: 'MOVE', player: 2, object_ids: [201], x: 52, y: 50 },
@@ -1873,6 +1955,18 @@ test('units heal inside a building, next to a monk, or on their own, by the rate
   const monk = (player, x) => hurt([], { combat: monks, objects: [{ id: 160, player, type_id: 125, x, y: 91 }] });
   assert.equal(at(monk(2, 89), 100_000), 1, 'its own monk next to it');
   assert.equal(at(monk(2, 75), 100_000), wounded, 'too far');
+
+  // One that sees it walks up to it, unless told to stand its ground.
+  const seeing = { ...monks, units: { ...monks.units, 125: { ...monks.units[125], los: 11 } } };
+  const walker = hurt([], { combat: seeing, objects: [{ id: 160, player: 2, type_id: 125, x: 80, y: 91 }] });
+  assert.equal(at(walker, 300_000), 1, 'walked up and healed it');
+  const standing = battle([
+    { t: 1000, type: 'STANCE', player: 2, object_ids: [160], stance_id: 2 },
+    { t: 2000, type: 'ORDER', player: 1, object_ids: [150], target_id: 201, x: 88, y: 90 },
+    { t: 8000, type: 'MOVE', player: 1, object_ids: [150], x: 60, y: 60 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 87, y: 90 }, { id: 160, player: 2, type_id: 125, x: 80, y: 91 }], combat: seeing });
+  assert.equal(at(standing, 300_000), wounded, 'stood its ground');
 });
 
 test('a soldier left out when its group is ordered again died in between', () => {

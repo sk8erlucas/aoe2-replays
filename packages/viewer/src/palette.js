@@ -164,7 +164,7 @@ export const BUILDING_FIRE = {
   'Guard Tower': { range: 8, arrows: 1, z: 2.2 },
   Keep: { range: 8, arrows: 1, z: 2.4 },
   'Fortified Tower': { range: 8, arrows: 2, z: 2.2 },
-  'Bombard Tower': { range: 8, arrows: 1, z: 2.2, ball: true },
+  'Bombard Tower': { range: 8, arrows: 1, z: 2.2, shot: 'ball' },
 };
 // Soldiers fight on their own, as in the game, by stance (STANCE command):
 // aggressive (the default) takes on enemies in sight and chases them;
@@ -187,6 +187,17 @@ export const MIN_SIGHT = 4; // tiles: units with a shorter line of sight still r
 // Seconds between volleys (buildings and ranged units), and how fast an arrow flies (tiles/s).
 export const FIRE_PERIOD_MS = 2000;
 export const ARROW_SPEED = 8;
+// What each one shoots, by unit name (first match; arrows otherwise), and how
+// fast it flies (tiles/s). Only how it looks; speeds are rough.
+export const SHOT_KINDS = [
+  [/Trebuchet/, 'boulder'],
+  [/Mangonel|Onager|Dromon/, 'stone'],
+  [/Scorpion|Ballista|Lou Chuan|Rocket Cart/, 'bolt'],
+  [/Bombard Cannon|Houfnice|Cannon Galleon/, 'ball'],
+  [/Hand Cannoneer|Janissary|Conquistador|Organ Gun|Hussite Wagon/, 'bullet'],
+  [/Fire (Galley|Ship)/, 'fire'],
+];
+export const SHOT_SPEEDS = { arrow: ARROW_SPEED, stone: 6, boulder: 5, bolt: 11, ball: 12, bullet: 24, fire: 7 };
 // Food in a hunted or herded animal, and how fast one villager takes it (per
 // game second, walks included). The animal disappears when its food runs out.
 export const ANIMAL_FOOD = { Sheep: 100, Goose: 100, Turkey: 100, Llama: 100, Pig: 100, Cow: 150, 'Water Buffalo': 150, Goat: 100, Chicken: 75, Capybara: 100, Deer: 140, Zebra: 140, Ostrich: 140, Guanaco: 140, Boar: 340, Tapir: 340, Elephant: 340, Rhinoceros: 340 };

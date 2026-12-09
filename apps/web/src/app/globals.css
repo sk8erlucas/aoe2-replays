@@ -675,6 +675,18 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .villagers-panel.compact caption { display: none; }
 .panel-tabs button:focus-visible, .panel-configure:focus-visible, .panel-layout button:focus-visible { outline: 2px solid var(--bronze-light); outline-offset: 1px; }
 .panel-note { margin: 3px 0 0; max-width: 220px; font-size: 11px; color: rgba(239, 226, 200, 0.7); white-space: normal; }
+/* Score, bottom right like the game's next to its minimap. */
+.score-overlay { right: 12px; bottom: 12px; padding: 4px 8px; max-width: min(260px, 45%); cursor: help; }
+.score-overlay ul { list-style: none; margin: 0; padding: 0; }
+.score-overlay li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.score-overlay li.team-start { border-top: 1px solid rgba(239, 226, 200, 0.25); }
+.score-overlay .swatch { flex: none; width: 9px; height: 9px; border-radius: 2px; }
+.score-overlay .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.score-overlay .points { margin-left: auto; padding-left: 8px; text-align: right; font-weight: 600; color: var(--bronze-light); }
+.score-overlay li.out { opacity: 0.5; }
+.score-overlay li.team { font-size: 11px; color: rgba(239, 226, 200, 0.7); padding-left: 15px; }
+.score-overlay li.team .name { font-weight: 400; font-style: italic; }
+.score-overlay li.out .name { text-decoration: line-through; }
 .research-panel { top: 10px; left: 12px; padding: 6px 8px; max-width: 45%; }
 .research-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .research-panel li { display: grid; gap: 3px; justify-items: start; }
@@ -1198,6 +1210,7 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .villagers-panel { top: 6px; right: 6px; padding: 2px 4px 4px; }
   .villagers-panel tbody th { max-width: 72px; }
   .research-panel { top: 6px; left: 6px; max-width: 40%; }
+  .score-overlay { right: 6px; bottom: 8px; padding: 2px 5px; max-width: 42%; }
   /* Phones: the viewer scrolls; the map gets most of the screen with its controls
      right under it, and the players and events come after. */
   .viewer { display: flex; flex-direction: column; overflow-y: auto; }
