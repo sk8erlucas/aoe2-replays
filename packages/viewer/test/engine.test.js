@@ -1060,7 +1060,8 @@ test('a building under assault that its owner never uses again is razed', () => 
     { t: 600_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
   ]);
   assert.equal(soldiers.buildingById.get(202).removedAt, 225_000);
-  assert.ok(soldiers.stateAt(300_000).ruins.some((b) => b.id === 202));
+  assert.ok(soldiers.stateAt(280_000).ruins.some((b) => b.id === 202));
+  assert.equal(soldiers.stateAt(286_000).ruins.length, 0, 'rubble is gone after a minute');
 
   const repaired = battle([
     { t: 1000, type: 'BUILD', player: 1, building_id: 12, object_ids: [101], x: 20, y: 10 },
@@ -2210,4 +2211,136 @@ test('garrisoning walks to the side of the building, not to its middle', () => {
   });
   const b = r.buildingById.get(100);
   assert.ok(Math.abs(r.unitById.get(101).path.at(-1).x1 - (10 + b.size / 2)) < 0.01);
+});
+
+// 40x40: land up to x = 12, a beach at 12, water up to 30 and another island from there.
+function coast(timeline, { objects = [], duration = 300_000 } = {}) {
+  const size = 40;
+  const terrain = Array.from({ length: size * size }, (_, i) => (i % size < 12 ? 0 : i % size === 12 ? 2 : i % size < 30 ? 1 : 0));
+  return new Replay({
+    game: { duration_ms: duration, players: [{ number: 1, name: 'A', color_id: 1, team_id: 1, start: { x: 5, y: 10 } }] },
+    map: { size, terrain, elevation: [] },
+    initial_objects: [
+      { id: 100, player: 1, type_id: 109, class_id: 80, x: 5, y: 10 },
+      { id: 101, player: 1, type_id: 83, class_id: 70, x: 8.5, y: 20.5 },
+      { id: 110, player: 1, type_id: 545, class_id: 70, x: 14.5, y: 20.5 },
+      { id: 120, player: 1, type_id: 45, class_id: 80, x: 13.5, y: 10.5 },
+      ...objects,
+    ],
+    timeline,
+    chat: [],
+    legend: {
+      terrain: { 0: { name: 'Grass', category: 'grass' }, 1: { name: 'Water, Shallow', category: 'water' }, 2: { name: 'Beach', category: 'sand' } },
+      objects: {
+        109: { name: 'Town Center', category: 'building' }, 45: { name: 'Dock', category: 'building' },
+        70: { name: 'House', category: 'building' }, 349: { name: 'Tree (Oak)', category: 'tree' },
+        83: { name: 'Villager', category: 'unit' }, 545: { name: 'Transport Ship', category: 'unit' },
+        13: { name: 'Fishing Ship', category: 'unit' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
+      },
+    },
+  }, {
+    gameData: {
+      units: {
+        83: { speed: 0.8, class: 4, train: [[109, 25]] },
+        545: { speed: 1.45, class: 20, train: [[45, 46]] },
+        13: { speed: 1.26, class: 21, train: [[45, 40]] },
+      },
+      buildings: {},
+    },
+  });
+}
+
+test('a transport carries who boards it to where it is told to unload', () => {
+  const r = coast([
+    { t: 1000, type: 'SPECIAL', order_id: 5, player: 1, object_ids: [101], target_id: 110, x: -1, y: -1 },
+    { t: 30_000, type: 'UNGARRISON', player: 1, object_ids: [110], target_id: -1, x: 31.5, y: 20.5 },
+  ]);
+  const villager = r.unitById.get(101);
+  assert.equal(villager.hiddenAt(2000), false);
+  assert.equal(villager.hiddenAt(35_000), true);
+  assert.equal(villager.hiddenAt(60_000), false);
+  assert.ok(villager.positionAt(60_000).x >= 30, 'on the other island');
+  assert.ok(r.unitById.get(110).positionAt(60_000).x < 30, 'the ship stays on the water');
+});
+
+test('ships come out on the water, go no further than the coast and are told apart by their orders', () => {
+  const r = coast([
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], amount: 1, unit_id: 83 },
+    { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [120], amount: 1, unit_id: 13 },
+    // The fishing ship gets the lower ID though it comes out later.
+    { t: 60_000, type: 'MOVE', player: 1, object_ids: [300], x: 20.5, y: 10.5 },
+    { t: 61_000, type: 'MOVE', player: 1, object_ids: [301], x: 5.5, y: 25.5 },
+    { t: 90_000, type: 'MOVE', player: 1, object_ids: [300], x: 2.5, y: 30.5 },
+    { t: 120_000, type: 'MOVE', player: 1, object_ids: [300], x: 20.5, y: 12.5 },
+    { t: 121_000, type: 'MOVE', player: 1, object_ids: [300], x: 20.5, y: 13.5 },
+  ]);
+  const ship = r.unitById.get(300);
+  assert.equal(ship.typeId, 13);
+  assert.equal(r.unitById.get(301).typeId, 83);
+  for (let t = ship.spawnT; t < r.duration; t += 1000) {
+    const { x } = ship.positionAt(t);
+    assert.ok(x >= 12 && x < 30, `on the water at ${t}: ${x}`);
+  }
+});
+
+test('fishing ships fish, and move on to the next one', () => {
+  const r = coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [111], target_id: 130, x: 20.5, y: 20.5 },
+  ], {
+    duration: 1_200_000,
+    objects: [
+      { id: 111, player: 1, type_id: 13, class_id: 70, x: 16.5, y: 12.5 },
+      { id: 130, player: 0, type_id: 53, class_id: 30, x: 20.5, y: 20.5 },
+      { id: 131, player: 0, type_id: 53, class_id: 30, x: 22.5, y: 20.5 },
+    ],
+  });
+  const ship = r.unitById.get(111);
+  assert.equal(ship.activityAt(60_000), 'fish');
+  assert.ok(r.resourceById.get(130).depletedAt < 800_000);
+  assert.equal(ship.activityAt(900_000), 'fish');
+  const trips = [];
+  for (let t = 30_000; t < 200_000; t += 1000) trips.push(r.stateAt(t).units.find((u) => u.unit === ship));
+  assert.ok(trips.some((u) => u.trip && u.y < 13), 'takes its load to the dock');
+});
+
+test('a stump goes after three minutes, or when something is built on it', () => {
+  const tree = (id, x) => ({ id, player: 0, type_id: 349, class_id: 10, x, y: 30.5, amount: 1 });
+  const r = coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 140, x: 4.5, y: 30.5 },
+    { t: 60_000, type: 'BUILD', player: 1, object_ids: [101], building_id: 70, x: 9, y: 30 },
+  ], { objects: [tree(140, 4.5), { ...tree(141, 9.5), amount: 100 }] });
+  const [felled, built] = [140, 141].map((id) => r.resourceById.get(id));
+  assert.equal(felled.stumpUntil, felled.depletedAt + 180_000);
+  assert.equal(built.depletedAt, 60_000);
+  assert.equal(built.stumpUntil, 60_000);
+});
+
+test('rubble goes when something is built on it', () => {
+  const r = battle([
+    { t: 1000, type: 'BUILD', player: 1, building_id: 12, object_ids: [101], x: 20, y: 10 },
+    { t: 60_000, type: 'DE_QUEUE', player: 1, object_ids: [500], amount: 3, unit_id: 74 },
+    { t: 200_000, type: 'ORDER', player: 1, object_ids: [301, 302, 303], target_id: 202, x: 80, y: 80 },
+    { t: 240_000, type: 'BUILD', player: 1, building_id: 12, object_ids: [101], x: 80, y: 80 },
+    { t: 600_000, type: 'MOVE', player: 2, object_ids: [201], x: 85, y: 85 },
+  ]);
+  assert.equal(r.buildingById.get(202).removedAt, 225_000);
+  assert.equal(r.buildingById.get(202).ruinUntil, 240_000);
+});
+
+test('ships fight the ones in range on their own, and sink only if the game counted fewer', () => {
+  const galley = { speed: 1.4, class: 22, train: [], hp: 120, arm: [[3, 0]], atk: [[3, 6]], reload: 3, range: 5, los: 7 };
+  const r = (count) => battle([
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+  ], {
+    combat: { ...COMBAT, units: { ...COMBAT.units, 21: galley } },
+    objects: [
+      { id: 150, player: 1, type_id: 21, x: 50, y: 50 },
+      { id: 152, player: 1, type_id: 21, x: 50, y: 52 },
+      { id: 151, player: 2, type_id: 21, x: 53, y: 50 },
+    ],
+    totals: [{ t: 700_000, players: { 2: { count } } }],
+  });
+  assert.equal(r(0).unitById.get(150).activityAt(20_000), 'attack');
+  assert.ok(r(0).unitById.get(151).removedAt < 200_000);
+  assert.equal(r(1000).unitById.get(151).removedAt, Infinity);
 });

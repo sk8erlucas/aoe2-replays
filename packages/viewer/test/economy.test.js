@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcile } from '../src/economy.js';
+import { reconcile, stockTimeline } from '../src/economy.js';
 import { Replay } from '../src/engine.js';
 
 test('reconcile adds what is missing where the income was', () => {
@@ -74,4 +74,25 @@ test('what was gathered comes from the game totals and what the estimate says we
   }, { gameData: { units: { 83: { speed: 1, class: 4, train: [[109, 25]], cost: [50, 0, 0, 0] } }, buildings: { 109: { size: 4, buildTime: 0 } }, techs: {} } });
   // Started with 700, paid 100 for two villagers and has 800: gathered 200.
   assert.equal(r.scoresAt(20_000).get(1).economy, 20);
+});
+
+test('a tribute costs 30 % more, 20 % with Coinage and nothing with Banking', () => {
+  const sent = (researches) => {
+    const replay = new Replay({
+      game: {
+        duration_ms: 60_000,
+        players: [1, 2].map((n) => ({ number: n, name: `P${n}`, color_id: n, team_id: 1, start: { x: 10 * n, y: 10 } })),
+      },
+      map: { size: 50, terrain: [], elevation: [] },
+      initial_objects: [],
+      timeline: [{ t: 20_000, type: 'DE_TRIBUTE', player: 1, target_player_id: 2, food: 0, wood: 100, gold: 0, stone: 0 }],
+      resource_totals: [10_000, 30_000].map((t) => ({ t, players: { 1: 1000, 2: 1000 } })),
+      chat: [],
+      legend: { terrain: {}, objects: {} },
+    });
+    replay.researches = researches.map((techId) => ({ player: 1, techId, t0: 0, t1: 5000 }));
+    const points = stockTimeline(replay).players.get(1);
+    return points.at(-1).drift; // what the estimate took off
+  };
+  assert.deepEqual([[], [23], [23, 17]].map((r) => Math.round(sent(r))), [130, 120, 100]);
 });

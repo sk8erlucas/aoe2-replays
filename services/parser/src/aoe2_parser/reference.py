@@ -11,10 +11,30 @@ from functools import cache
 # IDs missing from aocref (save 68.9, builds 185872 and 188329; pineapple bushes
 # and chickens seen in November 2026, spruce forests on Black Forest). Names read
 # from the game's own data file and string table; used only when aocref has none.
-TERRAIN_OVERRIDES = {113: 'forest'}
+# "Water, Yellow Shallow" is water and not shallows; a swamp is walked and sailed like them.
+TERRAIN_OVERRIDES = {111: 'shallows', 113: 'forest', 114: 'water'}
 OBJECT_OVERRIDES = {1984: 'tree', 2650: 'berries'}
 NAME_OVERRIDES = {
-    'terrain': {113: 'Forest, Lush Bamboo', 131: 'Forest, Spruce'},
+    'terrain': {
+        110: 'Forest, Birch',
+        111: 'Swamp',
+        112: 'Forest, Palm Grass',
+        113: 'Forest, Lush Bamboo',
+        114: 'Water, Yellow Shallow',
+        115: 'Shallows, Yellow',
+        116: 'Water, Yellow Deep',
+        122: 'Grass Flowers 1',
+        123: 'Grass Flowers 2',
+        124: 'Snow Soft',
+        125: 'Snow Soft Light',
+        126: 'Snow Soft Deep',
+        127: 'Ice Soft',
+        128: 'Forest, Dry South American',
+        130: 'Water, Weeds',
+        131: 'Forest, Spruce',
+        132: 'Forest, Spruce Snow',
+        133: 'Forest, Oak Green',
+    },
     'objects': {
         697: 'Flare',
         890: 'Empty TC annex',

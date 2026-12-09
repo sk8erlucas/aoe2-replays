@@ -24,6 +24,18 @@ test('terrain kinds: "Water, Shallow" is water, Shallows and bridges can be walk
   assert.equal(terrainKind({ name: 'Forest', category: 'forest' }), 'forest');
 });
 
+test('ships go over shallows and beaches, and never leave their water', () => {
+  const size = 40;
+  // Two lakes, the first with a beach (2) along it; the rest is land.
+  const terrain = Array.from({ length: size * size }, (_, i) => (i % size < 5 ? 1 : i % size === 5 ? 2 : i % size >= 35 ? 1 : 0));
+  const { land, water } = NavGrid.fromMap({ size, terrain }, { 0: { name: 'Grass' }, 1: { name: 'Water, Shallow' }, 2: { name: 'Beach' } });
+  assert.equal(water.isOpen(5.5, 10.5), true);
+  assert.equal(land.isOpen(5.5, 10.5), true);
+  assert.equal(Math.floor(water.path(2.5, 10.5, 25.5, 10.5).at(-1).x), 5, 'far inland: the nearest shore');
+  assert.equal(Math.floor(water.path(2.5, 10.5, 37.5, 10.5).at(-1).x), 5, 'nor across to another lake');
+  assert.equal(land.reaches(10.5, 10.5, 20.5, 10.5), true);
+});
+
 test('land units cross a river at its ford, ships stay on the water', () => {
   const { map, legend } = riverMap();
   const { land, water } = NavGrid.fromMap(map, legend);

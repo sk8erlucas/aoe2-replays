@@ -148,6 +148,14 @@ def test_spruce_forest():
     assert lg['objects']['2731'] == {'name': 'Tree (Spruce)', 'category': 'tree'}
 
 
+def test_terrains_aocref_does_not_name():
+    from aoe2_parser import reference
+
+    # Seen on Graupel (December 2026).
+    terrain = reference.legend([111, 114, 124, 132], [], [], [], [])['terrain']
+    assert [terrain[str(i)]['category'] for i in (111, 114, 124, 132)] == ['shallows', 'water', 'snow', 'forest']
+
+
 def test_terrain_ids_are_unsigned(sample):
     assert min(sample['map']['terrain']) >= 0
 

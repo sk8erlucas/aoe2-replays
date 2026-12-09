@@ -22,6 +22,8 @@ const GOLD = 2;
 const STONE = 3;
 // Market and tribute resource ids in the replay: 0 food, 1 wood, 2 stone, 3 gold.
 const GAME_RESOURCE = { 0: FOOD, 1: WOOD, 2: STONE, 3: GOLD };
+// What Coinage and Banking leave of the tribute fee, by tech.
+const FEE_AFTER = { 23: 0.2, 17: 0 };
 // Activity -> [resource, rate per game second].
 const INCOME = {
   tree: [WOOD, GATHER_RATES.tree],
@@ -31,6 +33,7 @@ const INCOME = {
   hunt: [FOOD, MEAT_RATE],
   shepherd: [FOOD, MEAT_RATE],
   farm: [FOOD, FARM_RATE],
+  fish: [FOOD, GATHER_RATES.fish],
 };
 
 /**
@@ -73,7 +76,8 @@ export function stockTimeline(replay) {
       flow(e.player, e.t, delta);
     } else if (e.type === 'DE_TRIBUTE') {
       const sent = [e.food ?? 0, e.wood ?? 0, e.gold ?? 0, e.stone ?? 0];
-      flow(e.player, e.t, sent.map((v) => -v * (1 + TRIBUTE_FEE)));
+      const fee = replay.researches.reduce((low, r) => (r.player === e.player && r.t1 <= e.t ? Math.min(low, FEE_AFTER[r.techId] ?? low) : low), TRIBUTE_FEE);
+      flow(e.player, e.t, sent.map((v) => -v * (1 + fee)));
       flow(e.target_player_id, e.t, sent);
     }
   }
@@ -111,8 +115,9 @@ export function stockTimeline(replay) {
       if (!what) continue;
       const t1 = Math.min(a.t1, u.removedAt);
       if (t1 <= a.t0) continue;
-      list.push({ t: a.t0, r: what[0], rate: what[1] / 1000 });
-      if (Number.isFinite(t1)) list.push({ t: t1, r: what[0], rate: -what[1] / 1000 });
+      const rate = (a.rate ?? what[1]) / 1000;
+      list.push({ t: a.t0, r: what[0], rate });
+      if (Number.isFinite(t1)) list.push({ t: t1, r: what[0], rate: -rate });
     }
   }
 

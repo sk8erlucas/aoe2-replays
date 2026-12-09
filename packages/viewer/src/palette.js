@@ -19,6 +19,7 @@ export const RESOURCE_COLORS = {
   gold: '#f5cd3c',
   stone: '#c4c4c4',
   berries: '#c4386d',
+  fish: '#7fa8b8',
   relic: '#ffffff',
 };
 
@@ -107,7 +108,23 @@ export const GATHER_RATES = {
   gold: 0.33,
   stone: 0.32,
   berries: 0.28,
+  fish: 0.3,
 };
+// Fishing ships are slower at shore fish and traps (the game's rates, less the trips like the rest).
+export const SHORE_FISH_RATE = 0.17;
+export const FISH_TRAP_RATE = 0.25;
+// Fish by object type -> food (the game's). Of these, villagers only reach the ones by the shore.
+export const FISH_FOOD = {
+  53: 200, 61: 350, 69: 200, 450: 350, 451: 350, 452: 200, 454: 200, 455: 225, 456: 225, 457: 225, 458: 225, 459: 225,
+  460: 200, 461: 200, 1141: 200,
+};
+export const SHORE_FISH = new Set([69, 1141]);
+
+// What stays on the ground, in game time (the game's data): a felled tree's stump,
+// a farm and the rubble of any other building.
+export const STUMP_MS = 180_000;
+export const FARM_RUIN_MS = 180_000;
+export const RUIN_MS = 60_000;
 
 // Farmers, per game second, walks included. Estimated like the rest.
 export const FARM_RATE = 0.31;

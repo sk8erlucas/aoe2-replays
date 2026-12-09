@@ -34,13 +34,13 @@ export class Unit {
   approx: boolean;
   positionAt(t: number): { x: number; y: number; moving: boolean; target: { x: number; y: number } | null };
   /**
-   * What the unit is doing at t, estimated: a resource category ('tree', 'gold', 'stone', 'berries'),
+   * What the unit is doing at t, estimated: a resource category ('tree', 'gold', 'stone', 'berries', 'fish'),
    * 'build', 'farm', 'hunt', 'shepherd', 'attack', or null.
    */
   activityAt(t: number): string | null;
   /** Upgrades it got while alive (Knight -> Cavalier), chronological. */
   upgrades: Array<{ t: number; typeId: number }>;
-  /** Inside a building (garrisoned) at t: not drawn. */
+  /** Inside a building or a transport (garrisoned) at t: not drawn. */
   hiddenAt(t: number): boolean;
   /** Its type at t: `typeId` (trained, already upgraded if it came out after the research) or the last upgrade by then. */
   typeAt(t: number): number | null;
@@ -57,6 +57,8 @@ export interface Building {
   buildTime: number;
   /** When its owner deleted it (Infinity if never). */
   removedAt: number;
+  /** Until when its rubble shows. */
+  ruinUntil: number;
   /** Type whose sprite it uses, when not its own (a map's gate drawn as the built one). */
   drawAs?: number;
 }
@@ -81,7 +83,7 @@ export interface State {
    * `health`: share of its hit points, construction included (see Replay.healthAt).
    */
   buildings: Array<{ building: Building; progress: number; planned: boolean; health: number | null }>;
-  /** Buildings deleted by their owner: drawn as rubble. */
+  /** Buildings gone a short while ago (about a minute, or until built over): drawn as rubble. */
   ruins: Building[];
   resigned: Set<number>;
 }
@@ -411,7 +413,7 @@ export interface BuildOrderStep {
   /** What the player ordered since the previous step, repeats added up. */
   actions: Array<{ t: number; kind: 'build' | 'queue' | 'research' | 'ageClick' | 'age' | 'lure'; name: string; amount: number; age?: number }>;
 }
-export type BuildOrderSource = 'herd' | 'hunt' | 'berries' | 'farm' | 'wood' | 'gold' | 'stone';
+export type BuildOrderSource = 'herd' | 'hunt' | 'berries' | 'fish' | 'farm' | 'wood' | 'gold' | 'stone';
 export type BuildOrderJob = 'food' | 'wood' | 'gold' | 'stone' | 'build';
 export const JOBS: BuildOrderJob[];
 /** One player's build order, a step every `every` ms or each time their villager count changes. */

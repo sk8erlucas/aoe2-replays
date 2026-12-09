@@ -10,7 +10,7 @@ import { ECONOMY_UNITS } from './analysis.js';
 
 export const JOBS = ['food', 'wood', 'gold', 'stone', 'build'];
 // What a villager gathers, by the engine's activity: finer than JOBS, as guides say it ("sheep to wood").
-const SOURCES = { shepherd: 'herd', hunt: 'hunt', berries: 'berries', farm: 'farm', tree: 'wood', gold: 'gold', stone: 'stone' };
+const SOURCES = { shepherd: 'herd', hunt: 'hunt', berries: 'berries', fish: 'fish', farm: 'farm', tree: 'wood', gold: 'gold', stone: 'stone' };
 const AGE_TECHS = { 'Feudal Age': 2, 'Castle Age': 3, 'Imperial Age': 4 };
 // What the guide lists: builds, queues and researches (not chat, deletions or what was taken out of a queue).
 const KINDS = new Set(['build', 'queue', 'research']);

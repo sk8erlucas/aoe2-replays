@@ -2,7 +2,7 @@
 //
 // Land units can't walk on water and avoid forests (they can go into one, at a
 // cost: lumberjacks walk up to their tree) until the trees are cut down; ships
-// stay on water. Buildings and cliffs are walked around too, but at a cost rather
+// stay on what they can sail: water, shallows and most beaches. Buildings and cliffs are walked around too, but at a cost rather
 // than never crossed: when a building falls is an estimate, and an army that the
 // replay shows inside a base must not be left outside a wall that had fallen.
 // Each side has its own grid, since gates open only for their owner's. The game's
@@ -20,6 +20,21 @@ export function terrainKind(entry) {
   return 'land';
 }
 
+// Terrains both ships and units go over, by ID (the game's data: shallows, rice
+// farms, navigable ice, swamps and every beach not called "Non-Navigable").
+const SHORES = new Set([
+  2, 4, 26, 37, 51, 52, 53, 54, 55, 59, 63, 64, 65, 66, 67, 90, 91, 93, 94, 107, 108, 109, 111, 115,
+]);
+
+/** Whether only ships can be on each tile of a map (1), only land units (-1) or both (0). */
+export function tileSides(map, legend) {
+  const known = new Map();
+  return Int8Array.from(map.terrain, (id) => {
+    if (!known.has(id)) known.set(id, SHORES.has(id) ? 0 : terrainKind(legend?.[id]) === 'water' ? 1 : -1);
+    return known.get(id);
+  });
+}
+
 // Cost of a step into a forest tile, against 1 for open ground. Estimated: high
 // enough that units go around a wood when the way round isn't much longer.
 export const FOREST_COST = 6;
@@ -28,6 +43,8 @@ export const FOREST_COST = 6;
 export const SOLID_COST = 30;
 // Paths that would explore more tiles than this give up (straight line).
 const MAX_EXPANDED = 60_000;
+// How far from a click on something that can't be walked a unit ends up (tiles).
+const NEAR = 12;
 const SQRT2 = Math.SQRT2;
 // Weighted A*: paths up to this much longer than the best, found far faster
 // around woods (several times fewer tiles explored).
@@ -43,6 +60,8 @@ export class NavGrid {
     this.standing = new Uint8Array(size * size); // solid things per tile
     this.cache = new Map();
     this.scratch = scratch;
+    this.bound = false; // ships: never off this grid, not even when there is no way
+    this.parts = null; // see #partOf
   }
 
   /** Another side's grid: the same map as it is now, then its own. */
@@ -50,7 +69,57 @@ export class NavGrid {
     const grid = new NavGrid(this.size, this.cost.slice(), this.scratch);
     grid.ground.set(this.ground);
     grid.standing.set(this.standing);
+    grid.parts = this.parts ??= this.#split();
     return grid;
+  }
+
+  // Tiles with a way between them (an island, a lake) share a number; 0 for what
+  // can't be crossed. What stands on them only makes them costlier.
+  #split() {
+    const n = this.size;
+    const parts = new Uint16Array(n * n);
+    const open = [];
+    let last = 0;
+    for (let first = 0; first < parts.length; first++) {
+      if (parts[first] || !this.ground[first]) continue;
+      parts[first] = ++last;
+      open.push(first);
+      while (open.length) {
+        const i = open.pop();
+        const x = i % n;
+        // Corners aren't cut past a blocked tile (#search), so the four sides are enough.
+        for (const j of [x > 0 ? i - 1 : -1, x < n - 1 ? i + 1 : -1, i - n, i + n]) {
+          if (j < 0 || j >= parts.length || parts[j] || !this.ground[j]) continue;
+          parts[j] = last;
+          open.push(j);
+        }
+      }
+    }
+    return parts;
+  }
+
+  #partOf(i) {
+    this.parts ??= this.#split();
+    return this.parts[i];
+  }
+
+  /** Whether a unit at (x0, y0) can get to (x1, y1), or next to it. */
+  reaches(x0, y0, x1, y1) {
+    const part = this.#partOf(this.#tile(x0, y0));
+    return part > 0 && this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0, part) >= 0;
+  }
+
+  /** (x1, y1), or the nearest place to it a unit at (x0, y0) can walk to. */
+  closest(x0, y0, x1, y1) {
+    if (this.reaches(x0, y0, x1, y1)) return { x: x1, y: y1 };
+    const part = this.#partOf(this.#tile(x0, y0));
+    const i = part ? this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0, part, this.size) : -1;
+    return i < 0 ? { x: x0, y: y0 } : center(i, this.size);
+  }
+
+  #tile(x, y) {
+    const last = this.size - 1;
+    return Math.min(last, Math.max(0, Math.floor(y))) * this.size + Math.min(last, Math.max(0, Math.floor(x)));
   }
 
   #refresh(i) {
@@ -96,15 +165,18 @@ export class NavGrid {
     const terrain = map?.terrain;
     if (!size || !terrain || terrain.length !== size * size) return null;
     const kinds = new Map();
+    const sides = tileSides(map, legend);
     const land = new Uint8Array(size * size);
     const water = new Uint8Array(size * size);
     for (let i = 0; i < terrain.length; i++) {
       let kind = kinds.get(terrain[i]);
       if (!kind) kinds.set(terrain[i], (kind = terrainKind(legend?.[terrain[i]])));
-      land[i] = kind === 'water' ? 0 : kind === 'forest' && wooded(i) ? FOREST_COST : 1;
-      water[i] = kind === 'water' ? 1 : 0;
+      land[i] = sides[i] > 0 ? 0 : kind === 'forest' && wooded(i) ? FOREST_COST : 1;
+      water[i] = sides[i] >= 0 ? 1 : 0;
     }
-    return { land: new NavGrid(size, land), water: new NavGrid(size, water) };
+    const grids = { land: new NavGrid(size, land), water: new NavGrid(size, water) };
+    grids.water.bound = true;
+    return grids;
   }
 
   costAt(x, y) {
@@ -175,7 +247,8 @@ export class NavGrid {
    * Waypoints from (x0, y0) to (x1, y1), the last one the target (or the nearest
    * reachable tile when the target can't be reached, like a unit sent into the
    * water stopping on the shore, or onto a building, next to it). A straight line
-   * when nothing is in the way.
+   * when nothing is in the way, or when there is no way at all (a unit on
+   * another island got there somehow); a ship goes as near as its water gets.
    */
   path(x0, y0, x1, y1) {
     const startCost = this.costAt(x0, y0);
@@ -183,14 +256,21 @@ export class NavGrid {
     // Nothing worse than where it starts or ends: straight there.
     if (endCost > 0 && this.#clear(x0, y0, x1, y1, Math.max(1, Math.min(startCost || 1, endCost)))) return [{ x: x1, y: y1 }];
     const n = this.size;
-    const sx = Math.min(n - 1, Math.max(0, Math.floor(x0)));
-    const sy = Math.min(n - 1, Math.max(0, Math.floor(y0)));
-    const goal = this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0);
-    if (goal < 0) return [{ x: x1, y: y1 }];
-    const start = sy * n + sx;
+    let start = this.#tile(x0, y0);
+    if (this.bound && !this.cost[start]) start = this.#nearestOpen(Math.floor(x0), Math.floor(y0), x0, y0, 0, n);
+    if (start < 0) return [{ x: x0, y: y0 }];
+    const part = this.#partOf(start);
+    // Sent to another island: if its player can, it is there already (or will be).
+    if (!this.bound && endCost > 0 && this.#partOf(this.#tile(x1, y1)) !== part) return [{ x: x1, y: y1 }];
+    const goal = this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0, part, this.bound ? n : NEAR);
+    if (goal < 0) {
+      if (this.bound) return [center(start, n)];
+      const shore = this.#nearestOpen(Math.floor(x1), Math.floor(y1), x0, y0); // another island's
+      return [shore < 0 ? { x: x1, y: y1 } : center(shore, n)];
+    }
     // The target itself if it can be stood on; next to a building, a group keeps its
     // places within the tile; at the shore, the middle of the last tile.
-    const end = endCost > 0 ? { x: x1, y: y1 } : this.costAt(x1, y1) ? inTile(goal, n, x1, y1) : center(goal, n);
+    const end = goal === this.#tile(x1, y1) ? { x: x1, y: y1 } : this.costAt(x1, y1) ? inTile(goal, n, x1, y1) : center(goal, n);
     if (goal === start) return [end];
     const key = start * n * n + goal;
     let known = this.cache.get(key);
@@ -213,17 +293,18 @@ export class NavGrid {
   }
 
   // The tile itself if it can be stood on, else the closest one nearby that can
-  // (or -1); around a building, on the side of (x0, y0).
-  #nearestOpen(cx, cy, x0, y0) {
+  // (or -1); around a building, on the side of (x0, y0). With `part`, only tiles of
+  // that one (#partOf).
+  #nearestOpen(cx, cy, x0, y0, part = 0, within = NEAR) {
     const n = this.size;
     cx = Math.min(n - 1, Math.max(0, cx));
     cy = Math.min(n - 1, Math.max(0, cy));
-    const open = (i) => this.cost[i] > 0 && this.cost[i] < SOLID_COST;
+    const open = (i) => this.cost[i] > 0 && this.cost[i] < SOLID_COST && (!part || this.#partOf(i) === part);
     if (open(cy * n + cx)) return cy * n + cx;
     const solid = this.cost[cy * n + cx] > 0;
     let best = -1;
     let bestD = Infinity;
-    let last = 12;
+    let last = within;
     for (let r = 1; r <= last; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
@@ -269,7 +350,7 @@ export class NavGrid {
       if (closed[i] === stamp) continue;
       closed[i] = stamp;
       if (i === goal) break;
-      if (++expanded > MAX_EXPANDED) return null;
+      if (++expanded > MAX_EXPANDED && !this.bound) return null;
       const x = i % n;
       const y = (i / n) | 0;
       for (let dy = -1; dy <= 1; dy++) {

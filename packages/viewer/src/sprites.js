@@ -241,6 +241,12 @@ export class SpriteSet {
     return this.m.villagers?.[sex]?.[role] ?? null;
   }
 
+  /** A fish's frame at time t, shifted by `phase` (0..1): a key, null while it is under water, or undefined without sprite. */
+  fish(typeId, t, phase) {
+    const f = this.m.fish?.[typeId];
+    return f && f.frames[Math.floor((t / f.ms + phase) * f.frames.length) % f.frames.length];
+  }
+
   /** Keys for a gaia object (tree variants, animal angles, a mine). */
   gaia(typeId) {
     return this.m.gaia[typeId] ?? null;

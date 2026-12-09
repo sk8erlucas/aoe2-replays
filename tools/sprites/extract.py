@@ -53,6 +53,9 @@ ATTACK_FRAMES = 5  # frames kept per direction of an attack animation
 EXTRA_ANGLE_STEP = 2
 EXTRA_WALK_FRAMES = 3
 EXTRA_ATTACK_FRAMES = 2
+SHIP_CLASSES = {2, 20, 21, 22, 53}  # trade, transport, fishing, war ships
+FISH_CLASSES = {5, 33}  # in deep water, by the shore
+FISH_STEP = 3  # one of every three frames of a fish's leap is kept
 HOUSE = 70
 # Map objects drawn: trees and stumps, mines, bushes, plants, cliffs, rugs, animals, relics.
 GAIA_GRAPHICS = ('n_tree', 'n_mine', 'n_forage', 'n_plant', 'n_cliff', 's_rugs', 'a_', 'u_misc_relic')
@@ -109,12 +112,16 @@ class Collector:
         self.counts: dict[str, int] = {}
         self.frames = {}  # key -> (base RGBA image, mask image or None, anchor x, anchor y)
 
-    def add(self, stem, index):
-        """Registers a frame and returns its key, or None if the file or frame does not exist."""
+    def count(self, stem):
+        """Frames in a file; 0 if it does not exist."""
         if stem not in self.counts:
             path = self.dir / f'{stem}.sld'
             self.counts[stem] = sld.frame_count(path.read_bytes()[:16]) if path.exists() else 0
-        if index >= self.counts[stem]:
+        return self.counts[stem]
+
+    def add(self, stem, index):
+        """Registers a frame and returns its key, or None if the file or frame does not exist."""
+        if index >= self.count(stem):
             return None
         self.requests.setdefault(stem, set()).add(index)
         return f'{stem}#{index}'
@@ -232,6 +239,10 @@ def group_of(stem):
             return f'b-{parts[1]}-rubble'
         age = next((p for p in parts if p.startswith('age') and p[3:].isdigit()), None)
         return f'b-{parts[1]}-{age or "other"}'
+    if stem.startswith('u_shp_sail_'):
+        return '_'.join(parts[:4])  # every sail of an architecture: its ships share them
+    if stem.startswith('a_fish_'):
+        return 'a_fish'  # small, and a map has several kinds
     if parts[0] in ('u', 'a') or stem.startswith(('n_tree', 'n_plant', 'n_cliff')):
         return stem.removesuffix('_x1')
     return 'gaia'
@@ -241,6 +252,59 @@ def house_looks(col, stem):
     """Every look of a house, in the order the replay numbers them (`variant`)."""
     looks = [k for k in (col.add(stem, i) for i in range(3)) if k]
     return looks or None
+
+
+def graphic_parts(dat, col, gid, ox=0, oy=0):
+    """[(graphic, pixel dx, pixel dy)] with a file, following the sub-graphics (deltas)."""
+    g = graphic(dat, gid)
+    if not g:
+        return []
+    own = [(g, ox, oy)] if g.file_name and col.count(g.file_name) else []
+    for d in g.deltas:
+        if d.graphic_id >= 0 and d.graphic_id != gid:
+            own += graphic_parts(dat, col, d.graphic_id, ox + d.offset_x, oy + d.offset_y)
+    return own
+
+
+def ship_entry(dat, col, unit):
+    """Most ships are a hull plus the sails of their civilization's architecture,
+    each with its pixel offset: {idle: [key per angle],
+    sails: [[key or None per angle] per sail], sailAt: [[dx, dy] per sail]}. None for the
+    ships that are a single graphic. Sails are kept still (one frame)."""
+    if unit.class_ not in SHIP_CLASSES or not unit.dead_fish:
+        return None
+    standing = graphic(dat, unit.standing_graphic[0])
+    if not standing or not standing.deltas:
+        return None
+    parts = graphic_parts(dat, col, unit.standing_graphic[0])
+    hulls = [p for p in parts if '_sail_' not in p[0].file_name]
+    if not hulls:
+        return None
+
+    def still(g):
+        fc = max(1, g.frame_count)
+        return [col.add(g.file_name, a * fc) for a in range(max(1, g.angle_count))]
+
+    hull = hulls[0][0]
+    entry = {'idle': still(hull)}
+    if not all(entry['idle']):
+        return None
+    sails = [(still(g), ox, oy) for g, ox, oy in parts if '_sail_' in g.file_name]
+    sails = [s for s in sails if all(s[0])]
+    if sails:
+        entry['sails'] = [s[0] for s in sails]
+        entry['sailAt'] = [[round(ox * col.scale, 1), round(oy * col.scale, 1)] for _, ox, oy in sails]
+    return entry
+
+
+def ship_ok(entry, ok):
+    """False when the hull didn't decode. Most sails are only drawn at half of the
+    angles (they go behind another one at the rest): None there."""
+    if not all(k in ok for k in entry['idle']):
+        return False
+    if 'sails' in entry:
+        entry['sails'] = [[k if k in ok else None for k in sail] for sail in entry['sails']]
+    return True
 
 
 def gaia_keys(dat, col):
@@ -262,6 +326,28 @@ def gaia_keys(dat, col):
         if keys:
             gaia[uid] = keys
     return gaia
+
+
+def fish_frames(dat, col):
+    """Fish by unit id: {frames: [key or None], ms}. They leap out of the water and
+    stay under it for the rest of the cycle (empty frames: None, see fish_ok)."""
+    fish = {}
+    for uid, unit in enumerate(dat.civs[0].units):
+        if unit is None or unit.class_ not in FISH_CLASSES:
+            continue
+        g = graphic(dat, unit.standing_graphic[0])
+        if not g or not g.file_name or not g.file_name.startswith('a_fish'):
+            continue
+        keys = [col.add(g.file_name, i) for i in range(0, max(1, g.frame_count), FISH_STEP)]
+        if all(keys):
+            fish[uid] = {'frames': keys, 'ms': round(g.frame_count * g.frame_duration * 1000)}
+    return fish
+
+
+def fish_ok(fish, ok):
+    for entry in fish.values():
+        entry['frames'] = [k if k in ok else None for k in entry['frames']]
+    return {uid: entry for uid, entry in fish.items() if any(entry['frames'])}
 
 
 def write_manifest(out: Path, manifest: dict):
@@ -384,6 +470,10 @@ def main():
             unit = civ.units[uid] if uid < len(civ.units) else None
             if unit is None:
                 continue
+            ship = ship_entry(dat, col, unit)
+            if ship:
+                units[uid] = ship
+                continue
             full = uid in core_units
             angle_step = 1 if full else EXTRA_ANGLE_STEP
 
@@ -440,6 +530,7 @@ def main():
                 villagers.setdefault(sex, {})[role] = entry
 
     gaia = gaia_keys(dat, col)
+    fish = fish_frames(dat, col)
 
     print(f'decoding {len(col.requests)} files', flush=True)
     col.materialize()
@@ -453,6 +544,9 @@ def main():
             if not ages:
                 del civ['buildings'][bid]
         for uid, entry in list(civ['units'].items()):
+            if 'sails' in entry and not ship_ok(entry, ok):
+                del civ['units'][uid]
+                continue
             if 'idle' in entry and not all(k in ok for k in entry['idle']):
                 del entry['idle']
             for kind in ('walk', 'attack'):
@@ -475,6 +569,8 @@ def main():
         gaia[uid] = [k for k in gaia[uid] if k in ok]
         if not gaia[uid]:
             del gaia[uid]
+
+    fish = fish_ok(fish, ok)
 
     groups = {}
     for key in col.frames:
@@ -517,6 +613,7 @@ def main():
                        'rubble': ref(c['rubble'])}
                  for cid, c in civs.items()},
         'gaia': ref(gaia),
+        'fish': ref(fish),
         'villagers': ref(villagers),
     }
     write_manifest(args.out, manifest)
