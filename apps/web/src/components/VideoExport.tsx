@@ -260,6 +260,8 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
       const { blob, extension } = gif
         ? await recordGif(replay, { ...options, height: gifHeight, music: null })
         : await recordVideo(replay, { ...options, height });
+      // Cancelled (or the viewer closed) while the last frames were going in: nothing to hand over.
+      if (controller.signal.aborted) throw new DOMException("Export cancelled", "AbortError");
       if (lastUrl.current) URL.revokeObjectURL(lastUrl.current);
       const url = URL.createObjectURL(blob);
       lastUrl.current = url;

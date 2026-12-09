@@ -127,8 +127,8 @@ export const CAMERA_JUMP = 12;
 const FLARE_MS = 8000; // how long a flare shows (estimated)
 const SHELTERS = /^(Town Center|Castle|Watch Tower|Guard Tower|Keep|Krepost|Donjon|Fortified Tower)$/;
 // Commands whose selection is units (not a building being told to train or rally).
-// Only soldiers get these (stances, attack-move, patrol).
-const MILITARY_ORDERS = new Set(['STANCE', 'DE_ATTACK_MOVE', 'PATROL']);
+// Only soldiers get these (stances, attack-move, patrol, formations, auto scout).
+const MILITARY_ORDERS = new Set(['STANCE', 'DE_ATTACK_MOVE', 'PATROL', 'FORMATION', 'DE_AUTOSCOUT']);
 const TRADE_CLASS = 19;
 const MONK_CLASS = 18;
 // A group ordered again: these orders select units, so a unit missing from one
@@ -672,6 +672,7 @@ export class Replay {
     this.afterBuild = []; // builders of a drop site, to start gathering when it is done
     this.wallLines = []; // one per wall command: its pieces, builders and log entry
     this.wallBuilder = new Map(); // villager id -> the wall line it is building
+    this.gateGuess = new Map(); // unknown id locked or unlocked (GATE) -> the gate taken for it (#guessGate)
     this.wounded = new Set(); // units and buildings short of hit points (see #heal)
     this.repairers = new Map(); // villager -> { target, t } it was sent to repair
     this.lures = []; // first time villagers are sent to each boar or the like: { t, player, name }
@@ -832,32 +833,8 @@ export class Replay {
     let rising = null;
     let gone = false;
     for (const b of this.unsettled) {
-      const was = b.solid;
-      // Same stage as before: nothing to do. 4: a locked gate.
-      const stage = b.removedAt <= now ? 3 : b.startT > now ? 0 : b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= now ? 2
-        : b.locks && this.gateLocked(b, now) ? 4 : 1;
-      if (stage === b.solidStage) continue;
-      b.solidStage = stage;
-      gone ||= stage === 3;
-      b.solid = this.#solidTiles(b, now);
-      const gate = this.#isGate(b);
-      const own = this.#side(b.player);
-      const change = (grid) => {
-        if (was) grid.put(was, -1);
-        if (b.solid) grid.put(b.solid, 1);
-      };
-      change(this.nav.land);
-      change(this.nav.water); // docks
-      const wasLocked = b.lockedSolid;
-      b.lockedSolid = gate && stage === 4 ? b.solid : null;
-      for (const [side, grid] of this.openGates) {
-        if (!gate || side !== own || b.player <= 0) change(grid);
-        else {
-          // Its own side walks through it, unless it is locked.
-          if (wasLocked) grid.put(wasLocked, -1);
-          if (b.lockedSolid) grid.put(b.lockedSolid, 1);
-        }
-      }
+      if (!this.#settleObstacle(b, now)) continue;
+      gone ||= b.solidStage === 3;
       if (b.solid && now > 0) for (const i of b.solid) (rising ??= new Set()).add(i);
     }
     if (gone) this.unsettled = this.unsettled.filter((b) => b.solidStage !== 3);
@@ -870,6 +847,37 @@ export class Replay {
       const to = u.nav.stepOut(at.x, at.y);
       u.moveTo(now, to.x, to.y, true);
     }
+  }
+
+  // A building's tiles on every side's grid as they are at `now`: false if
+  // nothing changed since the last time.
+  #settleObstacle(b, now) {
+    const was = b.solid;
+    // Same stage as before: nothing to do. 4: a locked gate.
+    const stage = b.removedAt <= now ? 3 : b.startT > now ? 0 : b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= now ? 2
+      : b.locks && this.gateLocked(b, now) ? 4 : 1;
+    if (stage === b.solidStage) return false;
+    b.solidStage = stage;
+    b.solid = this.#solidTiles(b, now);
+    const gate = this.#isGate(b);
+    const own = this.#side(b.player);
+    const change = (grid) => {
+      if (was) grid.put(was, -1);
+      if (b.solid) grid.put(b.solid, 1);
+    };
+    change(this.nav.land);
+    change(this.nav.water); // docks
+    const wasLocked = b.lockedSolid;
+    b.lockedSolid = gate && stage === 4 ? b.solid : null;
+    for (const [side, grid] of this.openGates) {
+      if (!gate || side !== own || b.player <= 0) change(grid);
+      else {
+        // Its own side walks through it, unless it is locked.
+        if (wasLocked) grid.put(wasLocked, -1);
+        if (b.lockedSolid) grid.put(b.lockedSolid, 1);
+      }
+    }
+    return true;
   }
 
   #anchor(id, t) {
@@ -1178,7 +1186,7 @@ export class Replay {
     for (const e of dry.data.timeline) {
       const pack = e.type === 'SPECIAL' && TREBUCHET_ORDERS.has(specialOrder(e));
       if (pack) for (const id of e.object_ids ?? []) trebuchets.add(id);
-      if (!pack && !UNIT_COMMANDS.has(e.type) && e.type !== 'STANCE' && !(e.type === 'UNGARRISON' && e.x >= 0)) continue;
+      if (!pack && !UNIT_COMMANDS.has(e.type) && !MILITARY_ORDERS.has(e.type) && !(e.type === 'UNGARRISON' && e.x >= 0)) continue;
       // Over all its orders: one villager order (gather, build) makes it a
       // villager, one to trade a trade cart; otherwise attacks, attack-moves,
       // patrols and stances make it a soldier. Its first order alone is often
@@ -1363,8 +1371,11 @@ export class Replay {
       } else if (e.type === 'GATE') {
         // Lock or unlock: each one switches it (#updateObstacles).
         for (const id of ids) {
-          const gate = this.buildingById.get(id) ?? this.#bindGate(id, e.player, e.t);
-          if (gate?.player === e.player && this.#isGate(gate)) (gate.locks ??= []).push(e.t);
+          const gate = this.buildingById.get(id) ?? this.gateGuess.get(id) ?? this.#guessGate(id, e.player, e.t);
+          if (gate?.player !== e.player || !this.#isGate(gate)) continue;
+          (gate.locks ??= []).push(e.t);
+          // Closed (or open) from now on: the next walks have to know.
+          if (this.nav && gate.solidStage != null && gate.solidStage !== 3) this.#settleObstacle(gate, e.t);
         }
         continue;
       } else if (e.type === 'TOWN_BELL') {
@@ -1423,11 +1434,7 @@ export class Replay {
       // Any new order for a unit interrupts what it was gathering (or the wall
       // it was building), and whatever it was fighting on its own.
       for (const id of KEEPS_WORKING.has(e.type) ? [] : ids) {
-        if (busyUntil?.has(id)) {
-          const unit = this.unitById.get(id);
-          unit.lastOrderT = e.t; // what it was to do after its building is off
-          continue;
-        }
+        if (busyUntil?.has(id)) continue; // see after #wall
         this.#leaveWall(id, e.t);
         const unit = this.unitById.get(id);
         if (unit) {
@@ -1469,8 +1476,13 @@ export class Replay {
         built = this.#build(e, samePlace);
         if (laterBuilder != null && built) this.#holdQueued(e, [laterBuilder], built);
       }
-      else if (e.type === 'WALL') built = this.#wall(e, ids, busyUntil);
-      else if (e.type === 'RESIGN') {
+      else if (e.type === 'WALL') {
+        built = this.#wall(e, ids, busyUntil);
+        // Builders still busy go on to it after: what they were to do once done
+        // is off. A wall with no room for a single piece isn't placed, and they keep at it.
+        for (const id of built ? busyUntil?.keys() ?? [] : []) this.unitById.get(id).lastOrderT = e.t;
+        if (busyUntil && !built) ids = ids.filter((id) => !busyUntil.has(id));
+      } else if (e.type === 'RESIGN') {
         if (!this.resignedAt.has(e.player)) {
           this.resignedAt.set(e.player, e.t);
           this.log.push({ t: e.t, player: e.player, kind: 'resign' });
@@ -1674,7 +1686,8 @@ export class Replay {
     while (when < t + SCOUT_MAX_MS && radius < size) {
       angle += Math.PI / 4;
       radius += SCOUT_LAP / 8;
-      unit.moveTo(when, inside(home.x + Math.cos(angle) * radius), inside(home.y + Math.sin(angle) * radius));
+      // Its own walk, not its player's: a Shift move replaces what is left of it.
+      unit.moveTo(when, inside(home.x + Math.cos(angle) * radius), inside(home.y + Math.sin(angle) * radius), true);
       when = Math.max(when + 1, unit.arrivalT());
     }
   }
@@ -2593,21 +2606,21 @@ export class Replay {
   }
 
   // A gate built during the match has an ID nobody clicked yet: the player's
-  // unbound gate placed when that ID was created (or the closest to then).
-  #bindGate(id, player, t) {
+  // unbound gate placed when that ID was created (or the closest to then). Only
+  // a guess, kept apart (gateGuess): it is not that building's ID for anything
+  // else (attacks, deletes), and a later click can still tell which one it is.
+  #guessGate(id, player, t) {
     if (id == null || this.unitById.has(id)) return null;
     const [from, to] = this.#idWindow(id);
+    const guessed = new Set(this.gateGuess.values());
     let best = null;
     let bestOff = Infinity;
     for (const b of this.buildings) {
-      if (b.id != null || b.player !== player || b.t > t || b.removedAt <= t || !this.#isGate(b)) continue;
+      if (b.id != null || guessed.has(b) || b.player !== player || b.t > t || b.removedAt <= t || !this.#isGate(b)) continue;
       const off = b.t < from ? from - b.t : b.t > to ? b.t - to : 0;
       if (off < bestOff) [best, bestOff] = [b, off];
     }
-    if (!best) return null;
-    best.id = id;
-    this.buildingById.set(id, best);
-    if (bestOff === 0) this.#anchor(id, best.t);
+    if (best) this.gateGuess.set(id, best);
     return best;
   }
 

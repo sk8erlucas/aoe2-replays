@@ -19,18 +19,20 @@ Medido en Chrome con `525175086` (minuto 10, cámara siguiendo la acción, bosqu
 | `GATE` | Se ignoraba | Traba y destraba la puerta: trabada, no abre ni para su bando. Se dibuja un candado chico encima |
 
 - Las formaciones (IDs de aocref: 2 línea, 4 caja, 7 escalonada, 8 flanco) cuentan solo para mover, atacar moviéndose y patrullar. Cada fila mantiene el orden de izquierda a derecha en que estaban, para que no se crucen. El ancho de la línea (√(1,5 × soldados)) salió de medir: con √(3 × soldados) las muertes a tiempo bajaban. No se modela que el grupo camine a la velocidad del más lento.
-- Las puertas construidas durante la partida no tenían ID: un `GATE` sobre un ID desconocido se vincula con la puerta del jugador colocada cuando se creó ese ID (13 de 15 en los replays de `fixtures/`).
-- Una muralla encolada que el jugador corta con otra orden también corta la anterior.
+- Las puertas construidas durante la partida no tenían ID: un `GATE` sobre un ID desconocido se aplica a la puerta del jugador colocada cuando se creó ese ID (13 de 15 en los replays de `fixtures/`). Es una suposición y se guarda aparte (`gateGuess`): no le da ese ID al edificio, así que un ataque o un `DELETE` posterior no lo usa, y un clic después todavía puede decir cuál es.
+- Trabar o destrabar cambia el mapa de caminos en ese momento, no en el próximo repaso de obstáculos (cada 2 s).
+- Una muralla encolada que el jugador corta con otra orden también corta la anterior. Una muralla encolada sin lugar para ningún tramo no se coloca, y el aldeano sigue con lo que estaba haciendo.
+- El explorador en automático camina por su cuenta (`auto`): una orden con Shift reemplaza lo que le queda de la vuelta, en vez de esperar a que termine. `FORMATION` y `DE_AUTOSCOUT` también cuentan como primera señal de un soldado al vincular IDs (`#planIds`).
 
 ## Medido
 Con `tools/measure/objects.mjs` sobre los 10 replays de `fixtures/`, antes y después:
 
 | | Antes | Ahora |
 |---|---|---|
-| Muertes a tiempo | 87,1 % | 87,3 % |
-| Muertes que no llegan | 2,8 % | 2,9 % |
-| Posición pasado el minuto 40 (típica) | 4,58 casillas | 4,6 casillas |
-| Tramos de muralla que quedan en cimientos o a medio hacer | 743 de 1524 (48,8 %) | 646 de 1521 (42,5 %) |
+| Muertes a tiempo | 87,1 % | 87,1 % |
+| Muertes que no llegan | 2,8 % | 3,0 % |
+| Posición pasado el minuto 40 (típica) | 4,58 casillas | 4,54 casillas |
+| Tramos de muralla que quedan en cimientos o a medio hacer | 743 de 1524 (48,8 %) | 646 de 1522 (42,4 %) |
 
 Las muertes y posiciones se mueven dentro del ruido de una corrida a otra (±0,5 %). En la cuenta de objetos del juego los cimientos ya contaban, así que las murallas terminadas no cambian esa medición; se ven en el visor.
 

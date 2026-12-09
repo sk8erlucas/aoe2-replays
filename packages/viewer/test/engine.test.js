@@ -2649,3 +2649,47 @@ test('a gate is locked and unlocked by its player', () => {
   assert.equal(r.gateLocked(gate, 15_000), true);
   assert.equal(r.gateLocked(gate, 25_000), false);
 });
+
+test('a Shift move after an auto scout replaces what is left of its round', () => {
+  const r = squad([
+    { t: 1_000, type: 'DE_AUTOSCOUT', player: 1, object_ids: [300] },
+    { t: 60_000, type: 'MOVE', player: 1, object_ids: [300], x: 30, y: 30, queued: true },
+  ]);
+  const at = r.unitById.get(300).positionAt(200_000);
+  assert.ok(Math.hypot(at.x - 30, at.y - 30) < 1, JSON.stringify(at));
+});
+
+test('locking a gate nobody clicked guesses which one, without giving it that ID', () => {
+  const r = squad([{ t: 10_000, type: 'GATE', player: 1, object_ids: [900] }]);
+  const gate = r.buildingById.get(400);
+  assert.equal(r.buildingById.has(900), false);
+  assert.equal(gate.id, 400);
+  // 400 was bound from the header: the unknown 900 finds no other gate.
+  assert.equal(r.gateLocked(gate, 20_000), false);
+});
+
+test('a Shift wall with no room for a piece leaves its builder on the wall it was on', () => {
+  const r = palisade([
+    { t: 0, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 10, y: 10, x_end: 12, y_end: 10 },
+    // Right over the first one: nothing to place.
+    { t: 1_000, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 10, y: 10, x_end: 12, y_end: 10, queued: true },
+  ]);
+  assert.deepEqual(pieces(r, 60_000), { 10: 1, 11: 1, 12: 1 });
+});
+
+test('a formation is the first sign of a trained soldier: it binds to the one already out', () => {
+  const r = new Replay({
+    game: { duration_ms: 200_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 10, y: 10 } }] },
+    map: { size: 40, terrain: [], elevation: [] },
+    initial_objects: [{ id: 100, player: 1, type_id: 12, x: 10, y: 10 }],
+    timeline: [
+      { t: 0, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 74, amount: 2 }, // out at 21 and 42 s
+      { t: 22_000, type: 'FORMATION', player: 1, formation_id: 2, object_ids: [500] },
+      { t: 60_000, type: 'MOVE', player: 1, object_ids: [500], x: 20, y: 20 },
+    ],
+    chat: [],
+    legend: { objects: { 12: { name: 'Barracks', category: 'building' }, 74: { name: 'Militia', category: 'unit' } } },
+  }, { gameData: { units: { 74: { speed: 0.9, class: 6, train: [[12, 21]] } }, buildings: {} } });
+  assert.equal(r.unitById.get(500)?.spawnT, 21_000);
+  assert.equal(r.stateAt(30_000).units.filter((u) => u.unit.player === 1).length, 1);
+});
