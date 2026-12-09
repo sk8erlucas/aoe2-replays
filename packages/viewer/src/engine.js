@@ -97,6 +97,18 @@ const SPECIAL_SHIFT = 256;
 // SPECIAL with this order_id: villagers take what they carry to the drop site, and go back to work.
 const DROP_OFF_ORDER = 8;
 const SHIFT_AMOUNT = 5;
+// FORMATION's formation_id (aocref). A group moved with one keeps that shape (#formationSlots).
+const FORMATIONS = { 2: 'line', 4: 'box', 7: 'staggered', 8: 'flank' };
+// Tiles between soldiers in formation (staggered: twice as far), and between
+// the two halves of a flank formation. Estimated.
+const FORMATION_GAP = 1;
+const FLANK_GAP = 5;
+// Auto scout (DE_AUTOSCOUT): the game sends the scout to the nearest place not
+// yet explored; here, an outward spiral around its player's start, this many
+// tiles further out each lap, for this long at most or until its next order. Estimated.
+const SCOUT_FIRST_RING = 12;
+const SCOUT_LAP = 10;
+const SCOUT_MAX_MS = 15 * 60_000;
 const specialOrder = (e) => (e.type === 'SPECIAL' ? e.order_id & ~SPECIAL_SHIFT : null);
 // A unit taken out of a queue this long after the engine had it come out was still
 // waiting (no room for more population). Estimated.
@@ -362,6 +374,7 @@ export class Unit {
     this.variant = undefined;
     this.amount = undefined;
     this.packs = undefined; // trebuchets: [{ t, unpack }] told to pack or unpack, chronological
+    this.formations = undefined; // soldiers: [{ t, formation }] picked by its player, chronological
   }
 
   hiddenAt(t) {
@@ -377,6 +390,16 @@ export class Unit {
       stance = s.stance;
     }
     return stance;
+  }
+
+  /** The formation its player picked for it by t ('line', 'box', 'staggered', 'flank'), or null. */
+  formationAt(t) {
+    let formation = null;
+    for (const f of this.formations ?? []) {
+      if (f.t > t) break;
+      formation = f.formation;
+    }
+    return formation;
   }
 
   /** Its type at t: the trained one, or the last upgrade done by then. */
@@ -767,14 +790,24 @@ export class Replay {
     let grid = this.openGates.get(side);
     if (!grid) {
       this.openGates.set(side, (grid = this.nav.land.fork()));
-      // Its gates already standing are closed on the map's grid.
-      for (const b of this.unsettled) if (b.solid && b.player > 0 && this.#side(b.player) === side && this.#isGate(b)) grid.put(b.solid, -1);
+      // Its gates already standing are closed on the map's grid (locked ones stay closed).
+      for (const b of this.unsettled) if (b.solid && !b.lockedSolid && b.player > 0 && this.#side(b.player) === side && this.#isGate(b)) grid.put(b.solid, -1);
     }
     return grid;
   }
 
   #isGate(b) {
     return /Gate/.test(this.objectName(b.typeId));
+  }
+
+  /** A gate its player locked by t: closed to its own side too. */
+  gateLocked(b, t) {
+    let locked = false;
+    for (const at of b.locks ?? []) {
+      if (at > t) break;
+      locked = !locked;
+    }
+    return locked;
   }
 
   // The tiles a building keeps others out of at `now`, or null. Foundations don't
@@ -800,8 +833,9 @@ export class Replay {
     let gone = false;
     for (const b of this.unsettled) {
       const was = b.solid;
-      // Same stage as before: nothing to do.
-      const stage = b.removedAt <= now ? 3 : b.startT > now ? 0 : b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= now ? 2 : 1;
+      // Same stage as before: nothing to do. 4: a locked gate.
+      const stage = b.removedAt <= now ? 3 : b.startT > now ? 0 : b.typeId === TC_FOUNDATION && b.startT + b.buildTime <= now ? 2
+        : b.locks && this.gateLocked(b, now) ? 4 : 1;
       if (stage === b.solidStage) continue;
       b.solidStage = stage;
       gone ||= stage === 3;
@@ -814,7 +848,16 @@ export class Replay {
       };
       change(this.nav.land);
       change(this.nav.water); // docks
-      for (const [side, grid] of this.openGates) if (!gate || side !== own || b.player <= 0) change(grid);
+      const wasLocked = b.lockedSolid;
+      b.lockedSolid = gate && stage === 4 ? b.solid : null;
+      for (const [side, grid] of this.openGates) {
+        if (!gate || side !== own || b.player <= 0) change(grid);
+        else {
+          // Its own side walks through it, unless it is locked.
+          if (wasLocked) grid.put(wasLocked, -1);
+          if (b.lockedSolid) grid.put(b.lockedSolid, 1);
+        }
+      }
       if (b.solid && now > 0) for (const i of b.solid) (rising ??= new Set()).add(i);
     }
     if (gone) this.unsettled = this.unsettled.filter((b) => b.solidStage !== 3);
@@ -1024,6 +1067,8 @@ export class Replay {
       queueEnd: 0,
       removedAt: Infinity, // deleted by its owner: leaves rubble
       ruinUntil: 0, // until when (#clearGround)
+      locks: null, // gates: times its player locked or unlocked it (GATE), chronological
+      lockedSolid: null, // gates: the tiles it closes to its own side while locked (#updateObstacles)
     };
     this.buildings.push(b);
     if (this.nav) this.unsettled.push(b);
@@ -1315,6 +1360,13 @@ export class Replay {
           if (work?.t1 > e.t && DROP_OFF[work.kind]) (work.returns ??= []).push(e.t);
         }
         continue;
+      } else if (e.type === 'GATE') {
+        // Lock or unlock: each one switches it (#updateObstacles).
+        for (const id of ids) {
+          const gate = this.buildingById.get(id) ?? this.#bindGate(id, e.player, e.t);
+          if (gate?.player === e.player && this.#isGate(gate)) (gate.locks ??= []).push(e.t);
+        }
+        continue;
       } else if (e.type === 'TOWN_BELL') {
         const tc = this.buildingById.get(e.building_id);
         if (tc && tc.player === e.player) {
@@ -1348,10 +1400,34 @@ export class Replay {
         }
         continue;
       }
+      if (e.type === 'FORMATION') {
+        const formation = FORMATIONS[e.formation_id];
+        for (const id of formation ? ids : []) {
+          const unit = this.#resolveUnit(id, e.player, e.t, 'military');
+          if (unit?.player === e.player) (unit.formations ??= []).push({ t: e.t, formation });
+        }
+        continue;
+      }
+
+      // A wall queued with Shift for villagers still building (another wall, a
+      // house): they finish that first and go on to this one (#wall).
+      let busyUntil = null;
+      if (e.type === 'WALL' && e.queued) {
+        for (const id of ids) {
+          const unit = this.unitById.get(id);
+          const until = unit?.player === e.player ? this.#busyUntil(unit, e.t) : null;
+          if (until) (busyUntil ??= new Map()).set(id, until);
+        }
+      }
 
       // Any new order for a unit interrupts what it was gathering (or the wall
       // it was building), and whatever it was fighting on its own.
       for (const id of KEEPS_WORKING.has(e.type) ? [] : ids) {
+        if (busyUntil?.has(id)) {
+          const unit = this.unitById.get(id);
+          unit.lastOrderT = e.t; // what it was to do after its building is off
+          continue;
+        }
         this.#leaveWall(id, e.t);
         const unit = this.unitById.get(id);
         if (unit) {
@@ -1379,13 +1455,21 @@ export class Replay {
         }
       }
 
+      if (e.type === 'DE_AUTOSCOUT') {
+        for (const id of ids) {
+          const unit = this.#resolveUnit(id, e.player, e.t, 'military');
+          if (unit?.player === e.player && unit.removedAt > e.t) this.#autoScout(unit, e.t);
+        }
+        continue;
+      }
+
       let built = null;
       if (e.type === 'DE_QUEUE') this.#queue(e, ids, index);
       else if (e.type === 'BUILD') {
         built = this.#build(e, samePlace);
         if (laterBuilder != null && built) this.#holdQueued(e, [laterBuilder], built);
       }
-      else if (e.type === 'WALL') built = this.#wall(e, ids);
+      else if (e.type === 'WALL') built = this.#wall(e, ids, busyUntil);
       else if (e.type === 'RESIGN') {
         if (!this.resignedAt.has(e.player)) {
           this.resignedAt.set(e.player, e.t);
@@ -1467,9 +1551,9 @@ export class Replay {
 
       if (MOVING_COMMANDS.has(e.type) && e.x != null && e.type !== 'GATHER_POINT') {
         const want = this.#orderWants(e);
-        ids.map((id) => this.#resolveUnit(id, e.player, e.t, want))
-          .filter(Boolean)
-          .forEach((unit, i) => this.#command(unit, e, i, built));
+        const units = ids.map((id) => this.#resolveUnit(id, e.player, e.t, want)).filter(Boolean);
+        const slots = this.#formationSlots(units, e);
+        units.forEach((unit, i) => this.#command(unit, e, i, built, slots?.get(unit)));
       }
     }
     this.#advanceGathering(this.duration);
@@ -1483,7 +1567,7 @@ export class Replay {
   // One unit's part of a command with a map position: gather the resource
   // clicked, engage what was clicked (#engage), or walk there; builders of
   // `built` then build it.
-  #command(unit, e, i, built = null) {
+  #command(unit, e, i, built = null, slot = null) {
     if (e.type === 'SPECIAL') { // garrison, after what it was building
       const into = this.buildingById.get(e.target_id);
       if (into && into.removedAt > e.t) this.#garrison([unit], into, e.t);
@@ -1497,12 +1581,13 @@ export class Replay {
     }
     if (e.type === 'ORDER' && this.#engage(unit, e, i)) return;
     const spread = this.isShip(unit.typeId) ? SHIP_SPREAD : 1;
-    const [ox, oy] = formationOffset(i).map((v) => v * spread);
+    const [ox, oy] = slot ?? formationOffset(i).map((v) => v * spread);
     const from = unit.positionAt(e.t);
     // A Shift move is the next leg of the way: it starts where the walk its
-    // player ordered ends.
+    // player ordered ends. A Shift wall, when its builders are done (#wall).
     const last = unit.path[unit.path.length - 1];
-    const start = e.queued && e.type === 'MOVE' && !last.auto ? Math.max(e.t, unit.arrivalT()) : e.t;
+    const start = e.queued && e.type === 'MOVE' && !last.auto ? Math.max(e.t, unit.arrivalT())
+      : e.type === 'WALL' && built?.line ? Math.max(e.t, built.line.startAt) : e.t;
     unit.moveTo(start, e.x + ox, e.y + oy);
     // Attack-move and patrol fight what they meet; patrol goes back and forth.
     if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL' || this.#unknownEnemy(unit, e)) {
@@ -1510,7 +1595,88 @@ export class Replay {
     }
     // Builders work until the building is done (or a new order comes);
     // whoever builds a farm then farms it, like in the game.
-    if (built) this.#buildThen(unit, built, e.t);
+    if (built) this.#buildThen(unit, built, start);
+  }
+
+  // Where each soldier of a group goes, around the clicked point, when its
+  // player picked a formation for them: a line across the way they walk (melee
+  // in front, ranged behind), the same twice as spread (staggered), a hollow
+  // square with the ranged inside (box), or a line split in two (flank). Null
+  // without one: the engine's usual spread. Moving in step at the slowest one's
+  // speed isn't modelled.
+  #formationSlots(units, e) {
+    if (units.length < 2 || !(e.type === 'MOVE' || e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL')) return null;
+    const formation = units[0].formationAt(e.t);
+    if (!formation || units.some((u) => u.player !== e.player || this.#kindOf(u) !== 'military')) return null;
+    const ships = units.some((u) => this.isShip(u.typeId));
+    let cx = 0;
+    let cy = 0;
+    const at = units.map((u) => u.positionAt(e.t));
+    for (const p of at) {
+      cx += p.x / units.length;
+      cy += p.y / units.length;
+    }
+    const len = Math.hypot(e.x - cx, e.y - cy);
+    const [fx, fy] = len > 0.5 ? [(e.x - cx) / len, (e.y - cy) / len] : [Math.SQRT1_2, Math.SQRT1_2];
+    const [sx, sy] = [-fy, fx]; // to its right
+    const ranged = (u) => RANGED_CLASSES.has(this.game?.units?.[u.typeAt(e.t)]?.class);
+    const across = (i) => (at[i].x - cx) * sx + (at[i].y - cy) * sy;
+    // Melee first; within each rank, from left to right as they stand, so nobody crosses over.
+    const order = units.map((u, i) => i).sort((a, b) => ranged(units[a]) - ranged(units[b]));
+    const gap = FORMATION_GAP * (ships ? SHIP_SPREAD : 1) * (formation === 'staggered' ? 2 : 1);
+    const n = units.length;
+    const slots = []; // [across, ahead], front rank first
+    if (formation === 'box' && n >= 5) {
+      const side = Math.ceil(Math.sqrt(n));
+      const cells = [];
+      for (let r = 0; r < side; r++) for (let c = 0; c < side; c++) cells.push([c, r]);
+      const edge = ([c, r]) => (c === 0 || r === 0 || c === side - 1 || r === side - 1 ? 0 : 1);
+      cells.sort((a, b) => edge(a) - edge(b) || a[1] - b[1] || a[0] - b[0]);
+      for (const [c, r] of cells.slice(0, n)) slots.push([(c - (side - 1) / 2) * gap, ((side - 1) / 2 - r) * gap, edge([c, r])]);
+    } else {
+      const width = Math.min(n, Math.max(2, Math.ceil(Math.sqrt(n * 1.5))));
+      const ranks = Math.ceil(n / width);
+      for (let k = 0; k < n; k++) {
+        const r = Math.floor(k / width);
+        const inRank = Math.min(width, n - r * width);
+        let c = (k % width) - (inRank - 1) / 2;
+        if (formation === 'flank') c += Math.sign(c || 1) * (FLANK_GAP / 2 / gap);
+        slots.push([c * gap, ((ranks - 1) / 2 - r) * gap, r]);
+      }
+    }
+    const out = new Map();
+    for (let k = 0; k < n;) {
+      const rank = slots[k][2];
+      let end = k;
+      while (end < n && slots[end][2] === rank) end++;
+      const who = order.slice(k, end).sort((a, b) => across(a) - across(b));
+      const where = slots.slice(k, end).sort((a, b) => a[0] - b[0]);
+      who.forEach((i, j) => {
+        const [a, f] = where[j];
+        out.set(units[i], [sx * a + fx * f, sy * a + fy * f]);
+      });
+      k = end;
+    }
+    return out;
+  }
+
+  // Auto scout: an outward spiral around its player's start (see SCOUT_LAP),
+  // from where it is, until its next order. The game looks for places nobody
+  // explored yet: this only covers ground the same way.
+  #autoScout(unit, t) {
+    const size = this.data.map.size;
+    const at = unit.positionAt(t);
+    const home = this.playerByNumber.get(unit.player)?.start ?? at;
+    let angle = Math.atan2(at.y - home.y, at.x - home.x);
+    let radius = Math.max(SCOUT_FIRST_RING, Math.hypot(at.x - home.x, at.y - home.y));
+    const inside = (v) => Math.min(size - 1.5, Math.max(1.5, v));
+    let when = t;
+    while (when < t + SCOUT_MAX_MS && radius < size) {
+      angle += Math.PI / 4;
+      radius += SCOUT_LAP / 8;
+      unit.moveTo(when, inside(home.x + Math.cos(angle) * radius), inside(home.y + Math.sin(angle) * radius));
+      when = Math.max(when + 1, unit.arrivalT());
+    }
   }
 
   // A soldier sent to something the engine can't place yet (an enemy with no
@@ -2426,6 +2592,25 @@ export class Replay {
     return building;
   }
 
+  // A gate built during the match has an ID nobody clicked yet: the player's
+  // unbound gate placed when that ID was created (or the closest to then).
+  #bindGate(id, player, t) {
+    if (id == null || this.unitById.has(id)) return null;
+    const [from, to] = this.#idWindow(id);
+    let best = null;
+    let bestOff = Infinity;
+    for (const b of this.buildings) {
+      if (b.id != null || b.player !== player || b.t > t || b.removedAt <= t || !this.#isGate(b)) continue;
+      const off = b.t < from ? from - b.t : b.t > to ? b.t - to : 0;
+      if (off < bestOff) [best, bestOff] = [b, off];
+    }
+    if (!best) return null;
+    best.id = id;
+    this.buildingById.set(id, best);
+    if (bestOff === 0) this.#anchor(id, best.t);
+    return best;
+  }
+
   // With several buildings selected, each unit goes to the one whose queue ends
   // first, like in the game.
   #queue(e, ids, index) {
@@ -2548,7 +2733,25 @@ export class Replay {
   // pieces one after another; extra builders speed each piece up (+1/3 each,
   // as for any building). What is left when they get other orders stays a
   // foundation (see #settleWalls).
-  #wall(e, ids) {
+  // When a villager is done with the wall or the building it was told to put up
+  // last (null if it isn't building), and where it ends up then.
+  #busyUntil(unit, t) {
+    let until = null;
+    let at = null;
+    const line = unit.id != null ? this.wallBuilder.get(unit.id) : null;
+    if (line && line.stoppedAt > t) {
+      const last = line.order[line.order.length - 1];
+      if (last.startT + last.buildTime > t) [until, at] = [last.startT + last.buildTime, last];
+    }
+    for (const g of this.afterBuild) {
+      if (g.unit === unit && g.orderT >= unit.lastOrderT && g.t > t && g.t > (until ?? -Infinity)) [until, at] = [g.t, g.building];
+    }
+    return until == null ? null : { t: until, at };
+  }
+
+  // `busyUntil`: builders of a Shift-queued wall still building something else
+  // (#busyUntil): the wall goes up after it, from where they end up.
+  #wall(e, ids, busyUntil = null) {
     const tiles = wallTiles(e);
     const [x0, x1] = [Math.min(...tiles.map((p) => p.x)), Math.max(...tiles.map((p) => p.x)) + 1];
     const [y0, y1] = [Math.min(...tiles.map((p) => p.y)), Math.max(...tiles.map((p) => p.y)) + 1];
@@ -2564,6 +2767,8 @@ export class Replay {
       .map((id) => (this.dry ? this.unitById.get(id) : this.#resolveUnit(id, e.player, e.t, 'villager')))
       .filter((u) => u && u.removedAt > e.t);
     const pieceTime = (this.#buildSeconds(e.building_id) * 1000 * 3) / (Math.max(1, builders.length) + 2);
+    const busy = builders.map((u) => busyUntil?.get(u.id)).filter(Boolean);
+    const startAt = Math.max(e.t, ...busy.map((b) => b.t));
     const placed = [];
     for (const tile of free) {
       placed.push(this.#addBuilding({
@@ -2571,20 +2776,23 @@ export class Replay {
       }));
     }
     if (!placed.length) return null;
-    const from = builders[0]?.positionAt(e.t);
+    const from = busy.length ? busy.reduce((a, b) => (b.t > a.t ? b : a)).at : builders[0]?.positionAt(e.t);
     const near = (b) => (from ? Math.hypot(b.x - from.x, b.y - from.y) : 0);
     const order = from && near(placed[placed.length - 1]) < near(placed[0]) ? [...placed].reverse() : placed;
     const walk = from ? (near(order[0]) / Math.max(0.1, builders[0].speed)) * 1000 : 0;
     order.forEach((b, i) => {
-      b.startT = e.t + walk + i * pieceTime;
+      b.startT = startAt + walk + i * pieceTime;
     });
     const entry = { t: e.t, player: e.player, kind: 'build', name: this.objectName(e.building_id), segments: placed.length };
     this.log.push(entry);
-    const line = { player: e.player, t: e.t, placed, order, gaps, entry, builders: new Set(), stoppedAt: Infinity };
+    const line = { player: e.player, t: e.t, startAt, placed, order, gaps, entry, builders: new Set(), stoppedAt: Infinity, before: null };
     for (const b of placed) b.line = line;
     for (const u of builders) {
       if (u.id == null) continue;
       line.builders.add(u.id);
+      // Still on the wall before this one: leaving this one leaves that one too (#leaveWall).
+      const before = busyUntil?.has(u.id) ? this.wallBuilder.get(u.id) : null;
+      if (before) (line.before ??= new Map()).set(u.id, before);
       this.wallBuilder.set(u.id, line);
     }
     this.wallLines.push(line);
@@ -2652,11 +2860,13 @@ export class Replay {
   }
 
   #leaveWall(id, t) {
-    const line = this.wallBuilder.get(id);
-    if (!line) return;
+    let line = this.wallBuilder.get(id);
     this.wallBuilder.delete(id);
-    line.builders.delete(id);
-    if (line.builders.size === 0) line.stoppedAt = Math.min(line.stoppedAt, t);
+    while (line) {
+      line.builders.delete(id);
+      if (line.builders.size === 0) line.stoppedAt = Math.min(line.stoppedAt, t);
+      line = line.before?.get(id);
+    }
   }
 
   #bindLine(line, firstId) {

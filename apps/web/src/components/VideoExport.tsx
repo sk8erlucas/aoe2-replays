@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  GIF_MAX_MS,
   estimateBytes,
+  estimateGifBytes,
   feedWindow,
   formatTime,
   videoLengthMs,
+  type GifHeight,
   type Quality,
   type Renderer,
   type Replay,
@@ -16,7 +19,7 @@ import {
   type FeedEntry,
 } from "@aoe2-replays/viewer";
 import type { Player, ReplayData } from "@aoe2-replays/shared";
-import type { VideoFeed, VideoFormat, VideoScoreLine, VideoTable } from "@aoe2-replays/viewer/video";
+import type { VideoFeed, VideoFormat, VideoOptions, VideoScoreLine, VideoTable } from "@aoe2-replays/viewer/video";
 import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -31,6 +34,10 @@ const SPEEDS = [4, 8, 16, 32];
 const ZOOMS: VideoZoom[] = ["close", "medium", "far", "map", "viewer"];
 // Above this the dialog warns: the file is made and kept on the person's device.
 const HEAVY_MB = 300;
+// A GIF over this is too big for many sites and chats (X takes 15 MB).
+const HEAVY_GIF_MB = 15;
+
+type Kind = "video" | "gif";
 
 type Props = {
   replay: Replay;
@@ -90,7 +97,9 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
   const [from, setFrom] = useState("0:00");
   const [to, setTo] = useState(() => formatTime(replay.duration));
   const [speed, setSpeed] = useState(16);
+  const [kind, setKind] = useState<Kind>("video");
   const [height, setHeight] = useState<VideoHeight>(720);
+  const [gifHeight, setGifHeight] = useState<GifHeight>(360);
   const [watermark, setWatermark] = useState(true);
   const [zoom, setZoom] = useState<VideoZoom>("medium");
   const [vertical, setVertical] = useState(false);
@@ -204,8 +213,11 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
     };
   }
 
+  // Without WebCodecs only a GIF can be made.
+  const gif = kind === "gif" || format === null;
+
   async function start() {
-    if (!range || !format) {
+    if (!range || (!gif && !format) || (gif && videoLengthMs({ ...range, speed }) > GIF_MAX_MS)) {
       setStatus({ kind: "error", message: "badRange" });
       return;
     }
@@ -215,11 +227,10 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
     setStatus({ kind: "recording", progress: 0 });
     let shown = 0;
     try {
-      const [[sprites, terrain], { recordVideo }] = await Promise.all([loadGraphics(), loadEncoder()]);
-      const { blob, extension } = await recordVideo(replay, {
+      const [[sprites, terrain], { recordVideo, recordGif }] = await Promise.all([loadGraphics(), loadEncoder()]);
+      const options: Omit<VideoOptions, "height"> = {
         ...range,
         speed,
-        height,
         quality,
         sprites,
         terrain,
@@ -245,7 +256,10 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
           shown = p;
           setStatus({ kind: "recording", progress: p });
         },
-      });
+      };
+      const { blob, extension } = gif
+        ? await recordGif(replay, { ...options, height: gifHeight, music: null })
+        : await recordVideo(replay, { ...options, height });
       if (lastUrl.current) URL.revokeObjectURL(lastUrl.current);
       const url = URL.createObjectURL(blob);
       lastUrl.current = url;
@@ -267,7 +281,11 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
   }
 
   const recording = status.kind === "recording";
-  const estimate = range && { ms: videoLengthMs({ ...range, speed }), mb: estimateBytes({ ...range, speed, height, music }) / 1e6 };
+  const estimate = range && {
+    ms: videoLengthMs({ ...range, speed }),
+    mb: (gif ? estimateGifBytes({ ...range, speed, height: gifHeight }) : estimateBytes({ ...range, speed, height, music })) / 1e6,
+  };
+  const tooLong = gif && !!estimate && estimate.ms > GIF_MAX_MS;
 
   return (
     <div className="topbar-popup video-export" ref={box}>
@@ -283,9 +301,8 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
       {(open || recording) && (
         <div className="topbar-panel video-panel" role="dialog" aria-label={v.title}>
           <h2>{v.title}</h2>
-          {format === null ? (
-            <p className="muted">{v.unsupported}</p>
-          ) : (
+          {format === null && <p className="muted">{v.gifOnly}</p>}
+          {format !== undefined && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -293,6 +310,15 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
               }}
             >
               <fieldset disabled={recording}>
+                {format !== null && (
+                  <label>
+                    {v.kind}{" "}
+                    <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+                      <option value="video">{v.kinds.video}</option>
+                      <option value="gif">{v.kinds.gif}</option>
+                    </select>
+                  </label>
+                )}
                 <div className="video-range">
                   <label>
                     {v.from}
@@ -318,10 +344,17 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
                 </label>
                 <label>
                   {v.resolution}{" "}
-                  <select value={height} onChange={(e) => setHeight(Number(e.target.value) as VideoHeight)}>
-                    <option value={720}>720p</option>
-                    <option value={1080}>1080p</option>
-                  </select>
+                  {gif ? (
+                    <select value={gifHeight} onChange={(e) => setGifHeight(Number(e.target.value) as GifHeight)}>
+                      <option value={360}>360p</option>
+                      <option value={480}>480p</option>
+                    </select>
+                  ) : (
+                    <select value={height} onChange={(e) => setHeight(Number(e.target.value) as VideoHeight)}>
+                      <option value={720}>720p</option>
+                      <option value={1080}>1080p</option>
+                    </select>
+                  )}
                 </label>
                 <label>
                   {v.follow}{" "}
@@ -365,10 +398,12 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
                     <option value="v">{v.portrait}</option>
                   </select>
                 </label>
-                <label className="video-check">
-                  <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
-                  {v.music}
-                </label>
+                {!gif && (
+                  <label className="video-check">
+                    <input type="checkbox" checked={music} onChange={(e) => setMusic(e.target.checked)} />
+                    {v.music}
+                  </label>
+                )}
                 <label className="video-check">
                   <input type="checkbox" checked={watermark} onChange={(e) => setWatermark(e.target.checked)} />
                   {v.watermark}
@@ -383,12 +418,23 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
                 </label>
               </fieldset>
               {estimate ? (
-                <>
-                  <p className="muted">
-                    {v.estimate(formatTime(estimate.ms), Math.max(1, Math.round(estimate.mb)), format?.extension.toUpperCase() ?? "")}
-                  </p>
-                  {estimate.mb > HEAVY_MB && <p className="form-warning">{v.heavy(Math.round(estimate.mb))}</p>}
-                </>
+                gif ? (
+                  tooLong ? (
+                    <p className="form-error">{v.gifTooLong(formatTime(GIF_MAX_MS))}</p>
+                  ) : (
+                    <>
+                      <p className="muted">{v.estimateGif(formatTime(estimate.ms), Math.max(1, Math.round(estimate.mb)))}</p>
+                      {estimate.mb > HEAVY_GIF_MB && <p className="form-warning">{v.gifHeavy}</p>}
+                    </>
+                  )
+                ) : (
+                  <>
+                    <p className="muted">
+                      {v.estimate(formatTime(estimate.ms), Math.max(1, Math.round(estimate.mb)), format?.extension.toUpperCase() ?? "")}
+                    </p>
+                    {estimate.mb > HEAVY_MB && <p className="form-warning">{v.heavy(Math.round(estimate.mb))}</p>}
+                  </>
+                )
               ) : (
                 <p className="form-error">{v.badRange}</p>
               )}
@@ -401,8 +447,8 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
                   </button>
                 </div>
               ) : (
-                <button type="submit" className="button-primary" disabled={!estimate || !format}>
-                  {v.start}
+                <button type="submit" className="button-primary" disabled={!estimate || tooLong || (!gif && !format)}>
+                  {gif ? v.startGif : v.start}
                 </button>
               )}
               {status.kind === "done" && (
@@ -415,7 +461,7 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
               )}
               {status.kind === "error" && (
                 <p className="form-error" role="alert">
-                  {status.message === "badRange" ? v.badRange : v.failed}
+                  {status.message === "badRange" ? v.badRange : gif ? v.failedGif : v.failed}
                 </p>
               )}
             </form>

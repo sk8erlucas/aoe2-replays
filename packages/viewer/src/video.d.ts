@@ -1,5 +1,5 @@
 // '@aoe2-replays/viewer/video': the video encoder (browser only, loads Mediabunny).
-import type { FeedEntry, HealthBarMode, Quality, Renderer, Replay, SpriteSet, TerrainSet, VideoHeight, VideoZoom } from './index';
+import type { FeedEntry, GifHeight, HealthBarMode, Quality, Renderer, Replay, SpriteSet, TerrainSet, VideoHeight, VideoZoom } from './index';
 
 export interface VideoFormat {
   codec: 'avc' | 'vp9' | 'vp8';
@@ -63,3 +63,8 @@ export interface VideoOptions {
 }
 /** Renders [from, to] of the match frame by frame; rejects with an AbortError when cancelled. */
 export function recordVideo(replay: Replay, options: VideoOptions): Promise<{ blob: Blob; extension: VideoFormat['extension'] }>;
+/**
+ * Renders [from, to] of the match as a looping GIF, without sound (10 frames a
+ * second); works without WebCodecs. `music` and `fps` are ignored.
+ */
+export function recordGif(replay: Replay, options: Omit<VideoOptions, 'height'> & { height?: GifHeight }): Promise<{ blob: Blob; extension: 'gif' }>;

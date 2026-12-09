@@ -20,8 +20,9 @@ import {
 } from 'mediabunny';
 import { Renderer } from './render.js';
 import { formatTime } from './engine.js';
+import { GifEncoder } from './gif.js';
 import { visibleFeed } from './notices.js';
-import { AUDIO_BITRATE, BITS_PER_PIXEL, VIDEO_ZOOMS, videoSize } from './videoPlan.js';
+import { AUDIO_BITRATE, BITS_PER_PIXEL, GIF_FPS, VIDEO_ZOOMS, gifSize, videoSize } from './videoPlan.js';
 
 // Best first: H.264 MP4 plays everywhere (phones, WhatsApp); WebM as a fallback.
 const FORMATS = [
@@ -68,38 +69,12 @@ function abortError() {
  * - `onProgress(fraction)` is called once per frame; `signal` cancels.
  */
 export async function recordVideo(replay, options) {
-  const {
-    from,
-    to,
-    speed,
-    height = 720,
-    fps = 30,
-    quality = 'high',
-    sprites = null,
-    terrain = null,
-    camera = null,
-    follow = 'auto',
-    fog = null,
-    healthBars = 'damaged',
-    zoom = 'medium',
-    vertical = false,
-    music = null,
-    overlay = {},
-    onProgress = () => {},
-    signal,
-  } = options;
+  // The rest of the options frame and draw it (stage).
+  const { from, to, speed, height = 720, fps = 30, vertical = false, music = null, onProgress = () => {}, signal } = options;
   const format = await videoFormat(height, vertical);
   if (!format) throw new Error('unsupported');
   const [w, h] = videoSize(height, vertical);
-
-  const canvas = document.createElement('canvas');
-  const r = new Renderer(canvas, replay, { quality });
-  r.setFixedSize(w, h);
-  if (sprites) r.setSprites(sprites);
-  if (terrain) await r.setTerrain(terrain);
-  placeCamera(r, camera, from, zoom, typeof follow === 'number' || follow === 'recorder' ? follow : 'auto');
-  if (fog != null) r.setFog(fog);
-  r.setHealthBars(healthBars);
+  const { canvas, r, paint, loading } = await stage(replay, options, w, h);
 
   const container = format.extension === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat();
   const output = new Output({ format: container, target: new BufferTarget() });
@@ -124,13 +99,6 @@ export async function recordVideo(replay, options) {
       output.addAudioTrack(audio);
     }
   }
-  const ctx = canvas.getContext('2d');
-  const paint = (t) => {
-    r.draw(replay.stateAt(t));
-    drawOverlay(ctx, w, h, t, overlay);
-  };
-  const loading = () => (sprites?.pending ?? 0) > 0 || r.pending;
-
   let done = false;
   try {
     await output.start();
@@ -142,22 +110,7 @@ export async function recordVideo(replay, options) {
       if (mix) await audio.add(mix);
       audio.close();
     }
-    for (let i = 0; i < frames; i++) {
-      if (signal?.aborted) throw abortError();
-      const t = Math.min(to, from + i * frameS * 1000 * speed);
-      r.update(frameS * 1000, t);
-      paint(t);
-      // Graphics still loading (a new area, a civilization's buildings): wait for them.
-      for (let waited = 0; loading() && waited < LOADING_WAIT_MS; waited += 50) {
-        await sleep(50);
-        if (signal?.aborted) throw abortError();
-        paint(t);
-      }
-      await source.add(i * frameS, frameS);
-      onProgress((i + 1) / frames);
-      // Let the page breathe (progress bar, cancel button) now and then.
-      if (i % 10 === 9) await sleep(0);
-    }
+    await eachFrame({ from, to, speed, fps, frames, r, paint, loading, signal, onProgress }, (i) => source.add(i * frameS, frameS));
     source.close();
     await output.finalize();
     done = true;
@@ -166,6 +119,78 @@ export async function recordVideo(replay, options) {
     r.setSprites(null);
   }
   return { blob: new Blob([output.target.buffer], { type: format.mimeType }), extension: format.extension };
+}
+
+/**
+ * Renders [from, to] of the match as a looping GIF, without sound: for forums
+ * and chats that only animate GIFs. Same options as recordVideo, with `height`
+ * 360 or 480; it works without WebCodecs.
+ */
+export async function recordGif(replay, options) {
+  const { from, to, speed, height = 360, vertical = false, signal, onProgress = () => {} } = options;
+  const [w, h] = gifSize(height, vertical);
+  const { canvas, r, paint, loading } = await stage(replay, { ...options, overlayScale: GIF_OVERLAY_SCALE }, w, h);
+  const ctx = canvas.getContext('2d'); // the renderer's own
+  const frameMs = 1000 / GIF_FPS;
+  const frames = Math.max(1, Math.ceil((to - from) / speed / frameMs));
+  const gif = new GifEncoder(w, h);
+  try {
+    await eachFrame({ from, to, speed, fps: GIF_FPS, frames, r, paint, loading, signal, onProgress }, () => {
+      gif.addFrame(ctx.getImageData(0, 0, w, h).data, frameMs);
+    });
+  } finally {
+    r.setSprites(null);
+  }
+  return { blob: new Blob(gif.finish(), { type: 'image/gif' }), extension: 'gif' };
+}
+
+// GIFs are small: the overlay's text is drawn bigger for its size than in a video.
+const GIF_OVERLAY_SCALE = 720 / 520;
+
+// A renderer on a canvas off the page, framed as asked, and what draws a frame
+// (the match and the overlay) at a game time.
+async function stage(replay, options, w, h) {
+  const {
+    from, quality = 'high', sprites = null, terrain = null, camera = null, follow = 'auto', fog = null,
+    healthBars = 'damaged', zoom = 'medium', overlay = {}, overlayScale = 1,
+  } = options;
+  const canvas = document.createElement('canvas');
+  const r = new Renderer(canvas, replay, { quality });
+  r.setFixedSize(w, h);
+  if (sprites) r.setSprites(sprites);
+  if (terrain) await r.setTerrain(terrain);
+  placeCamera(r, camera, from, zoom, typeof follow === 'number' || follow === 'recorder' ? follow : 'auto');
+  if (fog != null) r.setFog(fog);
+  r.setHealthBars(healthBars);
+  const ctx = canvas.getContext('2d');
+  const paint = (t) => {
+    r.draw(replay.stateAt(t));
+    drawOverlay(ctx, w, h, t, overlay, overlayScale);
+  };
+  const loading = () => (sprites?.pending ?? 0) > 0 || r.pending;
+  return { canvas, r, paint, loading };
+}
+
+// Draws each frame at its game time, waits for graphics still loading, and
+// hands it to `take(i)`.
+async function eachFrame({ from, to, speed, fps, frames, r, paint, loading, signal, onProgress }, take) {
+  const frameMs = 1000 / fps;
+  for (let i = 0; i < frames; i++) {
+    if (signal?.aborted) throw abortError();
+    const t = Math.min(to, from + i * frameMs * speed);
+    r.update(frameMs, t);
+    paint(t);
+    // Graphics still loading (a new area, a civilization's buildings): wait for them.
+    for (let waited = 0; loading() && waited < LOADING_WAIT_MS; waited += 50) {
+      await sleep(50);
+      if (signal?.aborted) throw abortError();
+      paint(t);
+    }
+    await take(i);
+    onProgress((i + 1) / frames);
+    // Let the page breathe (progress bar, cancel button) now and then.
+    if (i % 10 === 9) await sleep(0);
+  }
 }
 
 // Follows `follow` ('auto', 'recorder' or a player), framed as asked: the viewer's own
@@ -227,8 +252,8 @@ async function musicMix(urls, seconds, signal) {
   return ctx.startRendering();
 }
 
-function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'system-ui, sans-serif', table = null, feed = null, score = null }) {
-  const unit = Math.min(w, h) / 720; // sizes are designed for 720p (the short side)
+function drawOverlay(ctx, w, h, t, { players = [], watermark = null, font = 'system-ui, sans-serif', table = null, feed = null, score = null }, scale = 1) {
+  const unit = (Math.min(w, h) / 720) * scale; // sizes are designed for 720p (the short side)
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.textBaseline = 'middle';

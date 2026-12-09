@@ -756,6 +756,7 @@ export class Renderer {
         draw: () => {
           this.top = Infinity;
           this.#drawBuilding(bd, it.progress, state, it.planned);
+          if (bd.locks && this.replay.gateLocked(bd, state.t)) this.#drawLock(bd);
           this.#queueBar(it.health, bd.x, bd.y, bd.size, flat || bd.size <= 1);
         },
       });
@@ -985,6 +986,28 @@ export class Renderer {
         this.#drawUnit({ ...u, fading: (u.fading ?? 1) * 0.45 }, state, true);
       }
     }
+  }
+
+  // A gate its player locked: a small padlock over it (the game only says so
+  // when it is selected; its look doesn't change).
+  #drawLock(b) {
+    const { ctx } = this;
+    const s = Math.max(4, Math.min(12, this.cam.scale * 0.45));
+    const [x, y0] = this.toScreen(b.x, b.y);
+    const y = y0 - this.cam.scale * 1.6;
+    ctx.save();
+    ctx.lineWidth = Math.max(1.2, s * 0.22);
+    ctx.strokeStyle = 'rgba(11, 12, 13, 0.85)';
+    ctx.fillStyle = '#f3ead8';
+    ctx.beginPath();
+    ctx.arc(x, y - s * 0.35, s * 0.42, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillRect(x - s * 0.65, y - s * 0.35, s * 1.3, s);
+    ctx.lineWidth = Math.max(1, s * 0.12);
+    ctx.strokeRect(x - s * 0.65, y - s * 0.35, s * 1.3, s);
+    ctx.fillStyle = 'rgba(11, 12, 13, 0.85)';
+    ctx.fillRect(x - s * 0.08, y, s * 0.16, s * 0.35);
+    ctx.restore();
   }
 
   // Like selecting a building in the game: a dashed line to its gather point and a flag.

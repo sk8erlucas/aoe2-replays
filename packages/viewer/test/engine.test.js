@@ -801,6 +801,31 @@ test('wall pieces go up one after another and stay foundations when the builders
   assert.deepEqual(pieces(r, 60_000), { 10: 1, 11: 1, 12: 0.17, 13: 'planned', 14: 'planned' });
 });
 
+test('a wall queued with Shift goes up after the one its builder is on', () => {
+  const r = palisade([
+    { t: 0, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 10, y: 10, x_end: 12, y_end: 10 },
+    { t: 1_000, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 13, y: 10, x_end: 14, y_end: 10, queued: true },
+  ]);
+  // The first one (2 s walking, 6 s a piece) is done at 20 s; then the next one, piece by piece.
+  assert.deepEqual(pieces(r, 20_000), { 10: 1, 11: 1, 12: 1, 13: 'planned', 14: 'planned' });
+  assert.deepEqual(pieces(r, 60_000), { 10: 1, 11: 1, 12: 1, 13: 1, 14: 1 });
+  // Without Shift the new wall takes the builder away: the first stays a foundation.
+  const now = palisade([
+    { t: 0, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 10, y: 10, x_end: 12, y_end: 10 },
+    { t: 1_000, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 13, y: 10, x_end: 14, y_end: 10 },
+  ]);
+  assert.deepEqual(pieces(now, 60_000), { 10: 'planned', 11: 'planned', 12: 'planned', 13: 1, 14: 1 });
+});
+
+test('a queued wall left for another order stops with the one before it', () => {
+  const r = palisade([
+    { t: 0, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 10, y: 10, x_end: 12, y_end: 10 },
+    { t: 1_000, type: 'WALL', player: 1, building_id: 72, object_ids: [101], x: 13, y: 10, x_end: 14, y_end: 10, queued: true },
+    { t: 11_000, type: 'MOVE', player: 1, object_ids: [101], x: 2, y: 2 },
+  ]);
+  assert.deepEqual(pieces(r, 60_000), { 10: 1, 11: 0.5, 12: 'planned', 13: 'planned', 14: 'planned' });
+});
+
 test('a wall is a straight run and a 45° one, the longer first', () => {
   const tiles = (x, y, x1, y1) => wallTiles({ x, y, x_end: x1, y_end: y1 }).map((p) => `${p.x},${p.y}`).join(' ');
   // Real walls: the pieces players clicked later were on these tiles.
@@ -2563,4 +2588,64 @@ test('an attack on land does not make a ship a land unit', () => {
     { t: 60_000, type: 'ORDER', player: 1, object_ids: [300], target_id: 201, x: 10.5, y: 12.5 },
   ], { objects: [{ id: 201, player: 2, type_id: 83, class_id: 70, x: 10.5, y: 12.5 }], rival: true });
   assert.equal(r.unitById.get(300).typeId, 13);
+});
+
+// Four militia standing in a column at x = 10, sent east.
+function squad(timeline) {
+  return new Replay({
+    game: { duration_ms: 1_200_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 30, y: 30 } }] },
+    map: { size: 60, terrain: [], elevation: [] },
+    initial_objects: [
+      ...[0, 1, 2, 3].map((i) => ({ id: 200 + i, player: 1, type_id: 74, x: 10, y: 10 + i })),
+      { id: 300, player: 1, type_id: 448, x: 30, y: 32 },
+      { id: 400, player: 1, type_id: 487, x: 40, y: 40 },
+    ],
+    timeline,
+    chat: [],
+    legend: { objects: { 74: { name: 'Militia', category: 'unit' }, 448: { name: 'Scout Cavalry', category: 'unit' }, 487: { name: 'Gate', category: 'building' } } },
+  }, { gameData: { units: { 74: { speed: 1, class: 6 }, 448: { speed: 1.5, class: 12 } }, buildings: { 487: { size: 4 } } } });
+}
+
+test('a group in line formation stands across the way it walked', () => {
+  const ids = [200, 201, 202]; // one rank
+  const ends = (r) => ids.map((id) => r.unitById.get(id).positionAt(100_000));
+  const line = ends(squad([
+    { t: 0, type: 'FORMATION', player: 1, formation_id: 2, object_ids: ids },
+    { t: 1_000, type: 'MOVE', player: 1, object_ids: ids, x: 40, y: 11 },
+  ]));
+  // Walking east (+x), the line runs north-south: wide in y, shallow in x.
+  const spread = (ps, k) => Math.max(...ps.map((p) => p[k])) - Math.min(...ps.map((p) => p[k]));
+  assert.ok(spread(line, 'y') > spread(line, 'x'), JSON.stringify(line));
+  // Nobody crosses over: the one furthest north stays furthest north.
+  assert.equal(line[0].y, Math.min(...line.map((p) => p.y)));
+  assert.equal(line[2].y, Math.max(...line.map((p) => p.y)));
+  // A staggered one is twice as spread.
+  const staggered = ends(squad([
+    { t: 0, type: 'FORMATION', player: 1, formation_id: 7, object_ids: ids },
+    { t: 1_000, type: 'MOVE', player: 1, object_ids: ids, x: 40, y: 11 },
+  ]));
+  assert.ok(Math.abs(spread(staggered, 'y') - 2 * spread(line, 'y')) < 0.01);
+});
+
+test('an auto scout keeps going round its start until its next order', () => {
+  const r = squad([
+    { t: 1_000, type: 'DE_AUTOSCOUT', player: 1, object_ids: [300] },
+    { t: 600_000, type: 'MOVE', player: 1, object_ids: [300], x: 30, y: 30 },
+  ]);
+  const scout = r.unitById.get(300);
+  const far = (t) => Math.hypot(scout.positionAt(t).x - 30, scout.positionAt(t).y - 30);
+  assert.ok(scout.positionAt(60_000).moving);
+  assert.ok(far(300_000) > far(30_000), 'further out with each lap');
+  assert.ok(far(700_000) < 1, 'its next order ends it');
+});
+
+test('a gate is locked and unlocked by its player', () => {
+  const r = squad([
+    { t: 10_000, type: 'GATE', player: 1, object_ids: [400] },
+    { t: 20_000, type: 'GATE', player: 1, object_ids: [400] },
+  ]);
+  const gate = r.buildingById.get(400);
+  assert.equal(r.gateLocked(gate, 5_000), false);
+  assert.equal(r.gateLocked(gate, 15_000), true);
+  assert.equal(r.gateLocked(gate, 25_000), false);
 });

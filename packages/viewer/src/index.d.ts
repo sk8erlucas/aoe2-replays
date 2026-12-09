@@ -47,6 +47,8 @@ export class Unit {
   hiddenAt(t: number): boolean;
   /** Its type at t: `typeId` (trained, already upgraded if it came out after the research) or the last upgrade by then. */
   typeAt(t: number): number | null;
+  /** The formation its player picked for it by t (FORMATION), or null for the engine's usual spread. */
+  formationAt(t: number): 'line' | 'box' | 'staggered' | 'flank' | null;
 }
 
 export interface Building {
@@ -64,6 +66,8 @@ export interface Building {
   ruinUntil: number;
   /** Type whose sprite it uses, when not its own (a map's gate drawn as the built one). */
   drawAs?: number;
+  /** Gates: times its player locked or unlocked it (GATE), chronological; see Replay.gateLocked. */
+  locks: number[] | null;
 }
 
 export interface State {
@@ -233,6 +237,8 @@ export class Replay {
    * Null for Gaia or without combat data.
    */
   healthAt(obj: Unit | Building, t: number, progress?: number): number | null;
+  /** A gate its player locked by t (closed to its own side too). */
+  gateLocked(gate: Building, t: number): boolean;
   /**
    * Arrows and siege shots in the air at state.t (estimated, only drawn):
    * from (x0, y0, z0) to (x1, y1, z1), p of the way there; what flies depends on
@@ -487,3 +493,13 @@ export type VideoZoom = 'viewer' | 'close' | 'medium' | 'far' | 'map';
 export const VIDEO_ZOOMS: Record<'close' | 'medium' | 'far', number>;
 /** [width, height]: landscape, or 9:16 portrait. */
 export function videoSize(height?: VideoHeight, vertical?: boolean): [number, number];
+export type GifHeight = 360 | 480;
+export const GIF_SIZES: Record<GifHeight, [number, number]>;
+/** Frames per second of an exported GIF. */
+export const GIF_FPS: number;
+/** Longest GIF (ms of the GIF itself). */
+export const GIF_MAX_MS: number;
+/** [width, height] of the GIF: landscape, or portrait (9:16). */
+export function gifSize(height?: GifHeight, vertical?: boolean): [number, number];
+/** Rough size of a GIF in bytes, for the dialog. */
+export function estimateGifBytes(range: { from: number; to: number; speed: number; height: GifHeight }): number;

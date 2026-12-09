@@ -10,4 +10,4 @@ export { SpriteSet } from './sprites.js';
 export { TerrainSet } from './terrain.js';
 export { FpsWatch, QUALITIES, QUALITY_SETTINGS, lowerQuality, pickQuality } from './quality.js';
 // The encoder itself (Mediabunny) is a separate entry: '@aoe2-replays/viewer/video'.
-export { VIDEO_SIZES, VIDEO_ZOOMS, estimateBytes, videoLengthMs, videoSize } from './videoPlan.js';
+export { GIF_FPS, GIF_MAX_MS, GIF_SIZES, VIDEO_SIZES, VIDEO_ZOOMS, estimateBytes, estimateGifBytes, gifSize, videoLengthMs, videoSize } from './videoPlan.js';

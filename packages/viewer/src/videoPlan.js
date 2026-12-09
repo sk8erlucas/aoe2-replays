@@ -25,3 +25,25 @@ export function estimateBytes({ from, to, speed, height, music = false }) {
   const seconds = videoLengthMs({ from, to, speed }) / 1000;
   return seconds * ((w * h * BITS_PER_PIXEL) / 8 + (music ? AUDIO_BITRATE / 8 : 0));
 }
+
+// GIFs: smaller and choppier than a video, or they weigh far too much.
+export const GIF_SIZES = { 360: [640, 360], 480: [854, 480] };
+export const GIF_FPS = 10;
+// Longest GIF (ms of the GIF itself): past that a video is the thing (10 s
+// at 360p already weigh about 8 MB).
+export const GIF_MAX_MS = 30_000;
+// Bytes per pixel and frame, about: a few hundredths with the camera still,
+// 0.36 following the action over woods and grass (measured in Chrome).
+const GIF_BYTES_PER_PIXEL = 0.4;
+
+/** [width, height] of the GIF. */
+export function gifSize(height = 360, vertical = false) {
+  const [w, h] = GIF_SIZES[height] ?? GIF_SIZES[360];
+  return vertical ? [h, w] : [w, h];
+}
+
+/** Rough size of a GIF in bytes, for the dialog. */
+export function estimateGifBytes({ from, to, speed, height }) {
+  const [w, h] = GIF_SIZES[height] ?? GIF_SIZES[360];
+  return (videoLengthMs({ from, to, speed }) / 1000) * GIF_FPS * w * h * GIF_BYTES_PER_PIXEL;
+}

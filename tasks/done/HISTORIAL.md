@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 09/12/2026 (segunda tanda)
+- **GIF para compartir** ([36](./36-gif-y-ordenes.md)): el diálogo del video ahora también hace GIF animados (sin sonido, 360p o 480p, hasta 30 s), con un codificador propio y sin dependencias nuevas. Funciona aunque el navegador no pueda hacer video.
+- **Murallas encoladas con Shift** ([36](./36-gif-y-ordenes.md)): el aldeano termina lo que está construyendo y sigue con la próxima; antes la anterior quedaba en cimientos. Los tramos sin terminar bajan del 48,8 % al 42,5 %.
+- **Formaciones, exploración automática y puertas trabadas** ([36](./36-gif-y-ordenes.md)): los grupos llegan en línea, escalonados, en caja o en flanco según lo que eligió el jugador; el explorador en automático recorre el mapa en espiral; una puerta trabada no abre ni para su bando y lleva un candado.
+
 ## Hecho el 09/12/2026
 - **Proyectiles según quién dispara** ([35](./35-proyectiles-y-puntaje.md)): piedras que giran y dejan sombra (mangoneles, onagros, dromones), rocas grandes (trabuquetes), virotes, balas de cañón con humo, balas de pólvora y fuego. Antes todo el asedio tiraba una bolita negra. Arietes y monjes ya no disparan.
 - **Puntaje sobre el mapa** ([35](./35-proyectiles-y-puntaje.md)), abajo a la derecha como en el juego, con el promedio de cada equipo. Prendido por defecto, se oculta con el botón "Puntaje" o la tecla P. También sale en el video.
