@@ -44,3 +44,12 @@ El conteo de objetos no cambia y el motor tarda lo mismo.
 - Que un onagro que dispara a unidades o edificios también voltee los árboles alrededor, y el daño del disparo al suelo.
 - Usar el tipo mejorado (`#upgradedType`) en las peleas mientras se simula: hoy un Caballero pelea como Caballero hasta el final aunque ya sea Paladín.
 - El jabalí que persigue al aldeano que lo atrae (hoy solo se mueve con los clics sobre él) y el daño que le hace.
+
+## Correcciones de la revisión de CodeRabbit
+- `#upgradedType` cuenta también las investigaciones terminadas antes de que saliera la unidad: las órdenes de cola nombran siempre la unidad base.
+- Un onagro que dispara al suelo ya no cuenta como sitiador del último edificio que atacó.
+- La carcasa empieza a pudrirse cuando cae el animal (por los arcos o por las flechas de un edificio), no cuando alguien empieza a comerlo.
+- El recorte de las granjas y trampas caídas se hace antes de calcular las reservas, y otra vez después de `#razeMissing`; si cambió algo, `#settleRelics` recalcula las reservas.
+- El cazador no suma comida (`stockTimeline`) ni hace viajes al centro (`#tripAt`) mientras le dispara al animal: recién desde que cae.
+- Una granja cuenta como trabajada solo mientras su granjero vive.
+- `#groundFire` ignora puntos fuera del mapa, para que `#fellAround` no recorra una zona sin límite con un replay mal formado.

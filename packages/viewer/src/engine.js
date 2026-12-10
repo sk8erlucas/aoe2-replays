@@ -742,7 +742,7 @@ export class Replay {
     this.landings = []; // transports on their way to unload: { carrier, t, orderT, landing }
     this.boarding = []; // waiting for a transport to come for them: { unit, carrier, inside }
     this.trapWork = []; // fishing at a trap: { work, trap }
-    this.farmWork = []; // farming: { work, farm }
+    this.farmWork = []; // farming: { work, farm, unit }
     this.groundFire = new Map(); // unit shooting at the ground now -> { t, x, y, range, next, blast }
     this.groundShots = new Map(); // unit -> [{ t, x, y }]: every attack ground order it got, for the shots
     if (!dry) fixShiftedIds(data.timeline);
@@ -797,17 +797,29 @@ export class Replay {
     this.#enforcePopulationLimit();
     yield this.duration;
     this.#carryRelics();
+    this.#endFallenWork();
     this.#dropUnaffordable();
     this.#razeMissing();
-    this.#settleRelics();
+    this.#settleRelics(this.#endFallenWork());
     // Whoever was still inside a building that fell is out.
     for (const b of this.buildings) for (const h of b.inside ?? []) h.t1 = Math.max(h.t0, Math.min(h.t1, b.removedAt));
     this.#sinkPassengers();
-    // No fish from a trap that is gone.
-    for (const { work, trap } of this.trapWork) work.t1 = Math.max(work.t0, Math.min(work.t1, trap.removedAt));
-    // Nor from a farm: its farmer stands idle, as in the game.
-    for (const { work, farm } of this.farmWork) work.t1 = Math.max(work.t0, Math.min(work.t1, farm.removedAt));
     this.#clearGround();
+  }
+
+  // No fish from a trap that is gone, nor food from a farm: its farmer stands
+  // idle, as in the game. True if some work got shorter.
+  #endFallenWork() {
+    let changed = false;
+    const end = (work, at) => {
+      const t1 = Math.max(work.t0, Math.min(work.t1, at));
+      if (t1 === work.t1) return;
+      work.t1 = t1;
+      changed = true;
+    };
+    for (const { work, trap } of this.trapWork) end(work, trap.removedAt);
+    for (const { work, farm } of this.farmWork) end(work, farm.removedAt);
+    return changed;
   }
 
   objectName(typeId) {
@@ -2352,6 +2364,12 @@ export class Replay {
     unit.activities[unit.activities.length - 1].prey = food.animal;
   }
 
+  // Brought down: a carcass from now, which rots if nobody eats it (#rotCarcasses).
+  #downed(food, now) {
+    food.animal.killedAt = Math.min(food.animal.killedAt, now);
+    food.eatenAt ??= now;
+  }
+
   // An animal with hit points to bring down (the game's data), as food; else null.
   #prey(animal) {
     if (!animal || animal.player !== 0 || !this.game?.animals?.[animal.typeId]) return null;
@@ -2509,7 +2527,7 @@ export class Replay {
 
   #farm(unit, farm, t) {
     unit.startActivity(t, 'farm');
-    this.farmWork.push({ work: unit.activities[unit.activities.length - 1], farm });
+    this.farmWork.push({ work: unit.activities[unit.activities.length - 1], farm, unit });
     this.farmers.set(farm, unit);
     unit.farm = farm;
   }
@@ -2624,7 +2642,8 @@ export class Replay {
     let type = unit.typeId;
     if (type == null || !this.game?.techs) return type;
     for (const r of this.researches) {
-      if (r.player !== unit.player || r.t1 > now || r.t1 <= unit.spawnT) continue;
+      // Done before it came out too: queue orders always name the base unit.
+      if (r.player !== unit.player || r.t1 > now) continue;
       for (const [from, to] of this.game.techs[r.techId]?.up ?? []) if (from === type) type = to;
     }
     return type;
@@ -3253,7 +3272,7 @@ export class Replay {
         }
         if (alive) {
           resource.hp -= this.#huntDamage(resource) * (GATHER_STEP_MS / 1000);
-          if (resource.hp <= 0) animal.killedAt = Math.min(animal.killedAt, now);
+          if (resource.hp <= 0) this.#downed(resource, now);
           continue;
         }
         const rate = animal ? MEAT_RATE : unit.activities[unit.activities.length - 1]?.rate ?? GATHER_RATES[resource.category] ?? 0;
@@ -3282,6 +3301,9 @@ export class Replay {
     const type = this.#upgradedType(unit, e.t);
     const data = this.game?.units?.[type];
     if (!RANGED_CLASSES.has(data?.class) || !(data.range > 0)) return false;
+    // A point off the map (a malformed replay) would make #fellAround endless.
+    const size = this.data.map?.size ?? 0;
+    if (!(e.x >= 0 && e.y >= 0 && e.x <= size && e.y <= size)) return false;
     const range = Math.max(MELEE_STOP, this.attributeAt(unit.player, type, 'range', e.t) ?? data.range);
     this.#approach(unit, e.t, { x: e.x, y: e.y }, Math.max(MELEE_STOP, range - GROUND_FIRE_MARGIN), i);
     unit.startActivity(e.t, 'attack');
@@ -3418,7 +3440,9 @@ export class Replay {
     const healers = [];
     for (const u of this.#aliveAt(now)) {
       if (u.attackQueue?.length) this.#releaseAttackQueue(u, now);
-      if (u.targets && u.activityAt(now) === 'attack' && !(u.targets[u.targets.length - 1].target instanceof Unit)) besiegers.push(u);
+      // Not while it shoots at the ground: its last building is an earlier order.
+      if (u.targets && u.activityAt(now) === 'attack' && !this.groundFire.has(u)
+        && !(u.targets[u.targets.length - 1].target instanceof Unit)) besiegers.push(u);
       if (u.hidden.length && u.hiddenAt(now)) continue;
 
       const c = this.#combatType(u.upgrades.length ? u.typeAt(now) : u.typeId);
@@ -3503,7 +3527,7 @@ export class Replay {
           const at = o.target.positionAt(now);
           if (Math.hypot(at.x - b.x, at.y - b.y) <= fire.range + b.size / 2) {
             o.prey.hp -= this.#volleyDamage(b, o.prey, now) * this.#arrows(b, fire, now);
-            if (o.prey.hp <= 0) o.target.killedAt = Math.min(o.target.killedAt, now);
+            if (o.prey.hp <= 0) this.#downed(o.prey, now);
             continue;
           }
         }
@@ -4582,9 +4606,9 @@ export class Replay {
   }
 
   // Monasteries that fell after #carryRelics (#razeMissing) drop their relics
-  // then, and stop giving gold: the stock is worked out again if any did.
-  #settleRelics() {
-    let changed = false;
+  // then, and stop giving gold: the stock is worked out again if any did, or
+  // if some work ended earlier (`changed`: farms that fell then).
+  #settleRelics(changed = false) {
     for (const [record, b] of this.relicHolders ?? []) {
       if (b.removedAt >= record.t1) continue;
       changed = true;
@@ -4644,7 +4668,9 @@ export class Replay {
     // No order names a farm again while it is farmed, but its farmer shows it
     // stands, then and until then.
     const farmedUntil = new Map();
-    for (const { work, farm } of this.farmWork) farmedUntil.set(farm, Math.max(farmedUntil.get(farm) ?? -Infinity, work.t1));
+    for (const { work, farm, unit } of this.farmWork) {
+      farmedUntil.set(farm, Math.max(farmedUntil.get(farm) ?? -Infinity, Math.min(work.t1, unit.removedAt)));
+    }
     const worked = (b, t) => (farmedUntil.get(b) ?? -Infinity) > t;
     for (const { number: player } of this.players) {
       const units = this.units.filter((u) => u.player === player && !animal(u));
@@ -4755,6 +4781,9 @@ export class Replay {
   #tripAt(u, at, t) {
     const a = u.activities.length ? this.#activityRecord(u, t) : null;
     if (!a || !DROP_OFF[a.kind] || u.hidden.length && u.hiddenAt(t)) return null;
+    // A hunter carries nothing until its animal is down: it is still shooting.
+    const eatsFrom = a.prey ? Math.max(a.t0, a.prey.killedAt) : a.t0;
+    if (t < eatsFrom) return null;
     const ship = this.isShip(u.typeId);
     if (a.drop === undefined) a.drop = this.#dropSite(u, a.kind, at, a.t0, ship);
     const site = a.drop;
@@ -4772,7 +4801,7 @@ export class Replay {
     const work = (carry / rate) * 1000;
     const walk = (walkTiles / Math.max(0.1, speed)) * 1000;
     const round = work + 2 * walk;
-    let from = a.t0;
+    let from = eatsFrom;
     for (const r of a.returns ?? []) if (r <= t && (r - from) % round < work) from = r - work;
     const phase = (t - from) % round;
     if (phase < work) return null;
