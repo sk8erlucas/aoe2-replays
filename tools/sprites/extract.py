@@ -71,6 +71,8 @@ VILLAGER_ROLES = {
     'hunter': 'hunter',
     'shepherd': 'shepherd',
 }
+# Jobs with an attack too: hunters shoot the animal (bow) before they eat it.
+VILLAGER_ATTACKS = {'hunter'}
 
 
 def load_dat(game: Path, cache: Path):
@@ -384,7 +386,8 @@ def write_manifest(out: Path, manifest: dict):
 
 def villager_keys(by_name, col):
     """Villager jobs, by sex and role: work, walk with the tool and walk with a load
-    (carry; the miners' load is gold or stone, builders carry nothing)."""
+    (carry; the miners' load is gold or stone, builders carry nothing); hunters'
+    attack too (shooting)."""
     def animation(stem, frames_kept):
         g = by_name.get(stem)
         if not g:
@@ -398,8 +401,11 @@ def villager_keys(by_name, col):
     for sex in ('male', 'female'):
         for role, part in VILLAGER_ROLES.items():
             entry = {}
-            for kind, stem, frames in (('task', f'{part}_taskA', TASK_FRAMES), ('walk', f'{part}_walkA', WALK_FRAMES),
-                                       ('carry', f'{role}_carrywalkA', WALK_FRAMES)):
+            kinds = [('task', f'{part}_taskA', TASK_FRAMES), ('walk', f'{part}_walkA', WALK_FRAMES),
+                     ('carry', f'{role}_carrywalkA', WALK_FRAMES)]
+            if role in VILLAGER_ATTACKS:
+                kinds.append(('attack', f'{part}_attackA', ATTACK_FRAMES))
+            for kind, stem, frames in kinds:
                 keys = animation(f'u_vil_{sex}_{stem}_x1', frames)
                 if keys:
                     entry[kind] = keys

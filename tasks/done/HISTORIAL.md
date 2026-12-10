@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 10/12/2026 (segunda tanda)
+- **Onagros que abren el bosque** ([39](./39-onagros-caza-y-granjas.md)): atacar el suelo ahora lleva al asedio a su alcance y dispara ahí; los onagros voltean los árboles de su explosión, como en el juego. Los soldados mandados a un árbol ya no talan.
+- **Caza con arco** ([39](./39-onagros-caza-y-granjas.md)): los cazadores bajan al jabalí (y al alce y la morsa de Michi) a flechazos antes de comerlo, con el gráfico del juego, y el animal caído se ve como cadáver. El centro urbano también le dispara, y los aldeanos que salen sobre el punto de reunión van a cazarlo.
+- **Granjas que desaparecían** ([39](./39-onagros-caza-y-granjas.md)): la estimación de edificios caídos ya no tumba granjas con gente trabajando, y los que sobran al terminar una granja encolada van a la siguiente.
+
 ## Hecho el 10/12/2026
 - **Un grupo en formación se junta antes de salir** ([38](./38-formaciones-colas-y-reliquias.md)): toma la forma alrededor de donde está y sale cuando llega el último; los que van adelante quedan en la primera fila.
 - **Colas con Shift después de atacar una unidad** ([38](./38-formaciones-colas-y-reliquias.md)): lo encolado espera a que el objetivo caiga; antes el soldado dejaba la pelea enseguida.

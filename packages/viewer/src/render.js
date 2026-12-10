@@ -1562,14 +1562,16 @@ export class Renderer {
     this.ctx.globalAlpha = this.#alpha(unit.player, state, u.fading ?? 1);
     let ok = false;
     if (unit.player === 0) {
-      const keys = this.sprites.gaia(typeId);
+      const keys = this.#animalLook(unit, typeId, state.t);
       if (keys?.length) ok = this.#blit(keys[this.#angleIndex(unit, { t: state.t, dir: u.dir }, keys.length)], sx, sy, GAIA_TINT);
     } else {
       const civ = this.#civ(unit.player);
       const job = this.q.jobs && this.#villagerJob(unit, state.t);
       if (job) {
-        // With a load on the way to the drop site (builders carry nothing).
-        const anim = u.loaded && job.carry ? job.carry : u.moving ? job.walk : job.task;
+        // With a load on the way to the drop site (builders carry nothing); a
+        // hunter shoots the animal until it is down, then cuts it up.
+        const shooting = !u.moving && job.attack && this.replay.shootsPreyAt?.(unit, state.t);
+        const anim = u.loaded && job.carry ? job.carry : u.moving ? job.walk : shooting ? job.attack : job.task;
         if (anim) {
           const frames = anim[this.#angleIndex(unit, { t: state.t, dir: u.dir }, anim.length)];
           ok = this.#blit(this.#cycle(frames, state.t, u.moving ? 110 : 160), sx, sy, color);
@@ -1578,7 +1580,7 @@ export class Renderer {
         }
       }
       // Herdables a player took (sheep, turkeys...) keep their animal sprite, in the player's colour.
-      const herd = typeId != null && !this.sprites.unit(civ, typeId) && this.sprites.gaia(typeId);
+      const herd = typeId != null && !this.sprites.unit(civ, typeId) && this.#animalLook(unit, typeId, state.t);
       if (herd?.length) {
         ok = this.#blit(herd[this.#angleIndex(unit, { t: state.t, dir: u.dir }, herd.length)], sx, sy, color);
         this.ctx.globalAlpha = 1;
@@ -1613,6 +1615,12 @@ export class Renderer {
       if (keys[angle] != null) this.#blit(keys[angle], sx, sy, color, ...set.sailAt[i]);
     });
     return true;
+  }
+
+  // An animal's sprite: its carcass once hunters or shepherds brought it down.
+  #animalLook(unit, typeId, t) {
+    const dead = unit.killedAt <= t ? this.replay.carcassOf?.(typeId) : null;
+    return (dead != null && this.sprites.gaia(dead)) || this.sprites.gaia(typeId);
   }
 
   #villagerJob(unit, t) {

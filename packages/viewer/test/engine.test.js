@@ -135,7 +135,7 @@ test('focus follows the last positioned order of a player', () => {
   assert.equal(r.latestFocus(6000).t, 5000);
 });
 
-function forest(timeline, extraObjects = [], extraLegend = {}) {
+function forest(timeline, extraObjects = [], extraLegend = {}, gameData = null) {
   return new Replay({
     game: {
       duration_ms: 1_000_000,
@@ -161,7 +161,7 @@ function forest(timeline, extraObjects = [], extraLegend = {}) {
       },
       technologies: {},
     },
-  });
+  }, { gameData });
 }
 
 test('a villager Shift-sent to a tree after a house builds it first, then chops', () => {
@@ -2755,4 +2755,104 @@ test('a formation is the first sign of a trained soldier: it binds to the one al
   }, { gameData: { units: { 74: { speed: 0.9, class: 6, train: [[12, 21]] } }, buildings: {} } });
   assert.equal(r.unitById.get(500)?.spawnT, 21_000);
   assert.equal(r.stateAt(30_000).units.filter((u) => u.unit.player === 1).length, 1);
+});
+
+// The game's numbers for a boar and a hunter (tools/sprites game-data.json).
+const HUNT_DATA = {
+  units: {},
+  buildings: {},
+  animals: { 48: { hp: 75, arm: [[4, 0], [3, 0]], dead: 356 } },
+  hunter: { atk: [[11, 3], [4, 3]], reload: 2, range: 3 },
+};
+
+test('hunters bring a boar down with their bows before they eat it, then it is a carcass', () => {
+  const r = forest(
+    [{ t: 0, type: 'ORDER', player: 1, object_ids: [101, 102], target_id: 405, x: 22, y: 20 }],
+    [
+      { id: 102, player: 1, type_id: 83, class_id: 70, x: 20, y: 19 },
+      { id: 405, player: 0, type_id: 48, class_id: 58, x: 22, y: 20 },
+    ],
+    ANIMALS,
+    HUNT_DATA,
+  );
+  const boar = r.unitById.get(405);
+  const v = r.unitById.get(101);
+  // 75 hit points, 3 a hit every 2 s from each of two hunters: about 25 s.
+  assert.ok(boar.killedAt >= 20_000 && boar.killedAt <= 30_000, `down at ${boar.killedAt}`);
+  assert.equal(r.shootsPreyAt(v, 10_000), true);
+  assert.equal(v.activityAt(10_000), 'hunt');
+  assert.equal(r.shootsPreyAt(v, boar.killedAt + 5_000), false);
+  assert.equal(v.activityAt(boar.killedAt + 5_000), 'hunt'); // eating it now
+  assert.equal(r.carcassOf(48), 356);
+  // 340 food at 0.4/s each, from when it went down.
+  assert.ok(boar.removedAt > boar.killedAt + 400_000 && boar.removedAt < boar.killedAt + 440_000, `eaten by ${boar.removedAt}`);
+});
+
+const ONAGER_DATA = {
+  units: {
+    550: { speed: 0.6, class: 13, train: [], hp: 60, atk: [[4, 50]], reload: 6, range: 8, blast: [1.25, 1] },
+    280: { speed: 0.6, class: 13, train: [], hp: 50, atk: [[4, 40]], reload: 6, range: 7, blast: [1, 2] },
+  },
+  buildings: {},
+};
+const SIEGE_LEGEND = { 550: { name: 'Onager', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' } };
+const WOOD = [
+  { id: 210, player: 0, type_id: 349, class_id: 10, x: 30, y: 20 },
+  { id: 211, player: 0, type_id: 349, class_id: 10, x: 30, y: 21 },
+  { id: 212, player: 0, type_id: 349, class_id: 10, x: 31, y: 20 },
+  { id: 213, player: 0, type_id: 349, class_id: 10, x: 33, y: 23 }, // out of the blast
+];
+
+test('an onager told to attack the ground fells the trees in its blast; a mangonel does not', () => {
+  for (const [typeId, felled] of [[550, [210, 211, 212]], [280, []]]) {
+    const r = forest(
+      [{ t: 0, type: 'ATTACK_GROUND', player: 1, object_ids: [300], x: 30.5, y: 20.5 }],
+      [{ id: 300, player: 1, type_id: typeId, class_id: 70, x: 25, y: 20 }, ...WOOD],
+      SIEGE_LEGEND,
+      ONAGER_DATA,
+    );
+    const down = r.resources.filter((x) => x.depletedAt < Infinity).map((x) => x.id).sort();
+    assert.deepEqual(down, felled, r.objectName(typeId));
+    // In range already: it stays and shoots (stones fly to the point).
+    const onager = r.unitById.get(300);
+    assert.equal(onager.activityAt(30_000), 'attack');
+    const at = onager.positionAt(30_000);
+    assert.ok(Math.hypot(at.x - 25, at.y - 20) < 0.01, `${at.x},${at.y}`);
+  }
+});
+
+test('soldiers sent onto a tree only walk there', () => {
+  const r = forest(
+    [{ t: 0, type: 'ORDER', player: 1, object_ids: [300], target_id: 200, x: 20, y: 21 }],
+    [{ id: 300, player: 1, type_id: 550, class_id: 70, x: 25, y: 20 }],
+    SIEGE_LEGEND,
+    ONAGER_DATA,
+  );
+  assert.equal(r.unitById.get(300).activityAt(30_000), null);
+  assert.equal(r.resources.find((x) => x.id === 200).remaining > 0, true);
+});
+
+test('builders of a farm already farmed go on to build the next farm queued, and farm that one', () => {
+  const FARM = { 50: { name: 'Farm', category: 'building' } };
+  const r = forest(
+    [
+      // Three villagers, two farms queued with Shift: the first takes everyone,
+      // the second its second villager; the third is left over once the first stands.
+      { t: 0, type: 'BUILD', player: 1, building_id: 50, object_ids: [101, 102, 103], x: 15, y: 15, queued: true },
+      { t: 500, type: 'BUILD', player: 1, building_id: 50, object_ids: [101, 102, 103], x: 15, y: 25, queued: true },
+    ],
+    [
+      { id: 102, player: 1, type_id: 83, class_id: 70, x: 20, y: 20 },
+      { id: 103, player: 1, type_id: 83, class_id: 70, x: 20, y: 20 },
+    ],
+    FARM,
+    { units: { 83: { speed: 0.8, class: 4, train: [[109, 25]] } }, buildings: { 50: { size: 3, buildTime: 15 } } },
+  );
+  const at = (id) => r.unitById.get(id).positionAt(200_000);
+  const near = (p, x, y) => Math.hypot(p.x - x, p.y - y) < 2.5;
+  assert.ok(near(at(101), 15, 15), JSON.stringify(at(101)));
+  assert.ok(near(at(102), 15, 25), JSON.stringify(at(102)));
+  // Before, it stayed farming the first farm with the first villager.
+  assert.ok(near(at(103), 15, 25), JSON.stringify(at(103)));
+  assert.equal(r.unitById.get(103).activityAt(200_000), 'farm');
 });

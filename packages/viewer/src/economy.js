@@ -115,9 +115,11 @@ export function stockTimeline(replay) {
       const what = INCOME[a.kind];
       if (!what) continue;
       const t1 = Math.min(a.t1, u.removedAt);
-      if (t1 <= a.t0) continue;
+      // A hunter brings food in only once its animal is down (before, it shoots).
+      const t0 = a.prey ? Math.max(a.t0, a.prey.killedAt) : a.t0;
+      if (t1 <= t0) continue;
       const rate = (a.rate ?? what[1]) / 1000;
-      list.push({ t: a.t0, r: what[0], rate });
+      list.push({ t: t0, r: what[0], rate });
       if (Number.isFinite(t1)) list.push({ t: t1, r: what[0], rate: -rate });
     }
   }

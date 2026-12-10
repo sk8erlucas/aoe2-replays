@@ -34,6 +34,8 @@ export class Unit {
   fellExact?: { from: number; to: number; t: number };
   /** Hit points left, once it has been hit. */
   hp?: number;
+  /** A hunted animal: when it was brought down (then it is a carcass being eaten), else Infinity. */
+  killedAt: number;
   approx: boolean;
   positionAt(t: number): { x: number; y: number; moving: boolean; target: { x: number; y: number } | null };
   /**
@@ -41,6 +43,8 @@ export class Unit {
    * 'build', 'farm', 'hunt', 'shepherd', 'attack', or null.
    */
   activityAt(t: number): string | null;
+  /** The activity running at t (kind as in activityAt; prey: the animal a hunter or shepherd is after), or null. */
+  workAt(t: number): { t0: number; t1: number; kind: string; prey?: Unit } | null;
   /** Upgrades it got while alive (Knight -> Cavalier), chronological. */
   upgrades: Array<{ t: number; typeId: number }>;
   /** Inside a building or a transport (garrisoned) at t: not drawn. */
@@ -107,8 +111,11 @@ export type Cost = [number, number, number, number];
 
 /** Game data made by tools/sprites (game-data.json). */
 export interface GameData {
-  /** cost: [food, wood, gold, stone] (missing if free); pop: population it takes, only if not 1; r: room it takes, tiles from its centre. */
-  units: Record<string, { speed: number; class: number; r?: number; train: Array<[number, number]>; cost?: Cost; pop?: number }>;
+  /**
+   * cost: [food, wood, gold, stone] (missing if free); pop: population it takes, only if not 1; r: room it takes, tiles from its centre;
+   * blast: splash radius (tiles) and the game's blast level (1 or less also fells trees: onagers).
+   */
+  units: Record<string, { speed: number; class: number; r?: number; train: Array<[number, number]>; cost?: Cost; pop?: number; blast?: [number, number] }>;
   /** pop: population room it gives (a house 5). */
   buildings: Record<string, { size: number; buildTime: number; cost?: Cost; pop?: number }>;
   /** Tech id -> where it is researched ([building type, seconds]), its cost and the units it upgrades ([from, to]). */
@@ -117,6 +124,10 @@ export interface GameData {
   gaia?: Record<string, number>;
   /** English names of the units techs upgrade to (no replay command names them). */
   names?: Record<string, string>;
+  /** Hunted and herded animals: hit points, armours ([class, amount]) and the carcass object they leave (dead). */
+  animals?: Record<string, { hp: number; arm: Array<[number, number]>; dead?: number }>;
+  /** A hunting villager's attacks ([class, amount]), reload (s) and range (tiles). */
+  hunter?: { atk: Array<[number, number]>; reload: number; range: number };
 }
 
 export interface VillagerJobs {
@@ -197,6 +208,10 @@ export class Replay {
   ageUps: Map<number, Array<{ age: number; t: number }>>;
   /** A villager (unknown trained units too: they almost always are). */
   isVillager(unit: Unit): boolean;
+  /** A hunter still bringing its animal down at t: it shoots (it eats once the animal is down). */
+  shootsPreyAt(unit: Unit, t: number): boolean;
+  /** What a hunted animal leaves when brought down (its carcass object type), or null. */
+  carcassOf(typeId: number | null): number | null;
   log: LogEntry[];
   /** Each tech once per player (a repeated click is ignored), in click order. */
   researches: Research[];

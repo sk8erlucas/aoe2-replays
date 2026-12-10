@@ -241,7 +241,7 @@ export class SpriteSet {
     return this.#civ(civId)?.units?.[typeId] ?? null;
   }
 
-  /** Villager job animations: { task: [[keys per angle]], walk: [[keys per angle]] }. */
+  /** Villager job animations: { task, walk, carry, attack (hunters) }, each [[keys per angle]]. */
   villager(sex, role) {
     return this.m.villagers?.[sex]?.[role] ?? null;
   }
