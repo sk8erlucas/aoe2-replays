@@ -2,7 +2,8 @@
 //
 // The replay's syncs carry each player's exact total (food + wood + gold +
 // stone), about every 17 s, but not how it splits. Between two syncs this
-// estimates what came in (the engine's gatherers at estimated rates) and what
+// estimates what came in (the engine's gatherers at estimated rates, and the
+// gold of the relics in monasteries) and what
 // went out (the game's costs of what was queued, built and researched, market
 // trades and tributes, all in the replay), and then
 // corrects the estimate to the exact total: whatever is missing is added where
@@ -11,7 +12,7 @@
 // far, since it is corrected every sync.
 
 import {
-  FARM_RATE, GATHER_RATES, MARKET_START_PRICE, MARKET_STEP, MEAT_RATE, STARTING_STOCK, TRIBUTE_FEE,
+  FARM_RATE, GATHER_RATES, MARKET_START_PRICE, MARKET_STEP, MEAT_RATE, RELIC_GOLD, STARTING_STOCK, TRIBUTE_FEE,
 } from './palette.js';
 
 export const RESOURCES = ['food', 'wood', 'gold', 'stone'];
@@ -119,6 +120,12 @@ export function stockTimeline(replay) {
       list.push({ t: a.t0, r: what[0], rate });
       if (Number.isFinite(t1)) list.push({ t: t1, r: what[0], rate: -rate });
     }
+  }
+  for (const r of replay.relics ?? []) {
+    const list = rates.get(r.player);
+    if (!list || r.t1 <= r.t0) continue;
+    list.push({ t: r.t0, r: GOLD, rate: RELIC_GOLD / 1000 });
+    if (Number.isFinite(r.t1)) list.push({ t: r.t1, r: GOLD, rate: -RELIC_GOLD / 1000 });
   }
 
   // One sweep through time per player: income accrues, each purchase is

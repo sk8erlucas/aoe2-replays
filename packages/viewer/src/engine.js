@@ -103,6 +103,11 @@ const FORMATIONS = { 2: 'line', 4: 'box', 7: 'staggered', 8: 'flank' };
 // the two halves of a flank formation. Estimated.
 const FORMATION_GAP = 1;
 const FLANK_GAP = 5;
+// A group in formation first gets into shape around where it stands, then sets
+// off together: unless one of them is farther than this from the others' middle
+// (tiles), or all are already within the slack of their place. Estimated.
+const FORM_UP_REACH = 12;
+const FORM_UP_SLACK = 1;
 // Auto scout (DE_AUTOSCOUT): the game sends the scout to the nearest place not
 // yet explored; here, an outward spiral around its player's start, this many
 // tiles further out each lap, for this long at most or until its next order. Estimated.
@@ -131,6 +136,15 @@ const SHELTERS = /^(Town Center|Castle|Watch Tower|Guard Tower|Keep|Krepost|Donj
 const MILITARY_ORDERS = new Set(['STANCE', 'DE_ATTACK_MOVE', 'PATROL', 'FORMATION', 'DE_AUTOSCOUT']);
 const TRADE_CLASS = 19;
 const MONK_CLASS = 18;
+const MONK_NAME = /Monk|Missionary/;
+// Relics (#carryRelics): where they go, the orders that take a monk elsewhere,
+// and how near (tiles) a monk picks one up or leaves it, looked for every so
+// often for so long after the order. Estimated.
+const RELIC_HOLDERS = /^(Monastery|Fortified Church)/;
+const RELIC_INTERRUPTS = new Set(['MOVE', 'ORDER', 'STOP', 'SPECIAL', 'FOLLOW', 'GUARD', 'PATROL', 'DE_ATTACK_MOVE']);
+const RELIC_REACH = 2;
+const RELIC_STEP_MS = 500;
+const RELIC_WALK_MS = 600_000;
 // A group ordered again: these orders select units, so a unit missing from one
 // is no longer selectable (dead). See #deathEvidence.
 const GROUP_ORDERS = new Set(['MOVE', 'ORDER', 'DE_ATTACK_MOVE', 'PATROL', 'STANCE', 'FORMATION', 'STOP', 'GUARD', 'FOLLOW', 'ATTACK_GROUND']);
@@ -283,6 +297,16 @@ export function formatTime(ms) {
 }
 
 // Spread a group around its target so units don't stack on one point.
+/** Where a relic is at t, and whether it is out of sight (carried, or in a monastery). */
+export function relicAt(r, t) {
+  let at = { x: r.x, y: r.y, hidden: false };
+  for (const m of r.moves ?? []) {
+    if (m.t > t) break;
+    at = m.hidden ? { ...at, hidden: true } : { x: m.x, y: m.y, hidden: false };
+  }
+  return at;
+}
+
 export function formationOffset(index) {
   if (index === 0) return [0, 0];
   const ring = Math.ceil((Math.sqrt(index + 1) - 1) / 2);
@@ -686,6 +710,7 @@ export class Replay {
     this.researches = [];
     // Taken out of a queue: { player, t, at (when queued), unitId | techId }. Paid, then given back.
     this.cancelled = [];
+    this.relics = []; // { id, player, t0, t1 }: a relic in a monastery of `player` (#carryRelics)
     // Castles and towers told to shoot at something: { from, target, t }, chronological.
     this.buildingShots = [];
 
@@ -749,6 +774,7 @@ export class Replay {
     yield this.duration;
     this.#enforcePopulationLimit();
     yield this.duration;
+    this.#carryRelics();
     this.#dropUnaffordable();
     this.#razeMissing();
     // Whoever was still inside a building that fell is out.
@@ -1105,7 +1131,7 @@ export class Replay {
     // order), then one already out of its building, then the kind the order wants.
     const [from, to] = this.#idWindow(id);
     const gap = (u) => (u.spawnT < from ? from - u.spawnT : u.spawnT > to ? u.spawnT - to : 0);
-    const kindMiss = (u) => (want && this.#kindOf(u) !== want ? 1 : 0);
+    const kindMiss = (u) => (want && !this.#isKind(u, want) ? 1 : 0);
     // A ship is never what builds or chops, nor a soldier what sails.
     const afloat = this.idAfloat?.get(id) ?? (want === 'villager' ? false : null);
     const fits = (u) => u.id == null && u.player === player && u.removedAt > t && (afloat == null || this.isShip(u.typeId) === afloat);
@@ -1199,7 +1225,7 @@ export class Replay {
         if (dry.unitById.has(id) || dry.buildingById.has(id)) continue;
         const known = seen.get(id);
         if (!known) seen.set(id, { id, t: e.t, player: e.player, want });
-        else if (want && (!known.want || known.want === 'military')) known.want = want;
+        else if (want && (!known.want || known.want === 'military' || want === 'monk')) known.want = want; // a relic says it all
       }
       if (!want && (e.object_ids?.length ?? 0) >= 3) groups.push(e.object_ids);
     }
@@ -1258,7 +1284,7 @@ export class Replay {
         const id = ids[i];
         const u = units[j];
         if (u.spawnT > id.t + BIND_SLACK_MS) return 0;
-        if (id.want && dry.#kindOf(u) !== id.want) return 0;
+        if (id.want && !dry.#isKind(u, id.want)) return 0;
         if (id.afloat != null && dry.isShip(u.typeId) !== id.afloat) return 0;
         if (id.type != null && u.queuedType !== id.type) return 0;
         if (trebuchets.has(id.id) && !TREBUCHET.test(dry.objectName(u.typeId))) return 0;
@@ -1568,9 +1594,10 @@ export class Replay {
         const want = this.#orderWants(e);
         const units = ids.map((id) => this.#resolveUnit(id, e.player, e.t, want)).filter(Boolean);
         const slots = this.#formationSlots(units, e);
-        // In formation, the group walks at its slowest one's speed.
+        // In formation, the group gets into shape and then walks at its slowest one's speed.
         const pace = slots ? Math.min(...units.map((u) => (u.speedAt ? u.speedAt(e.t) : u.speed))) : Infinity;
-        units.forEach((unit, i) => this.#command(unit, e, i, built, slots?.get(unit), pace));
+        const setOff = slots && !e.queued ? this.#formUp(units, slots, e.t) : e.t;
+        units.forEach((unit, i) => this.#command(unit, e, i, built, slots?.get(unit), pace, setOff));
       }
     }
     this.#advanceGathering(this.duration);
@@ -1584,7 +1611,8 @@ export class Replay {
   // One unit's part of a command with a map position: gather the resource
   // clicked, engage what was clicked (#engage), or walk there; builders of
   // `built` then build it.
-  #command(unit, e, i, built = null, slot = null, pace = Infinity) {
+  // `setOff`: when it leaves for there (a group in formation, once in shape).
+  #command(unit, e, i, built = null, slot = null, pace = Infinity, setOff = e.t) {
     if (e.type === 'SPECIAL') { // garrison, after what it was building
       const into = this.buildingById.get(e.target_id);
       if (into && into.removedAt > e.t) this.#garrison([unit], into, e.t);
@@ -1596,15 +1624,17 @@ export class Replay {
       this.#gather(unit, target, e.t);
       return;
     }
-    if (e.type === 'ORDER' && this.#engage(unit, e, i)) return;
+    if (e.type === 'ORDER' && target?.category !== 'relic' && this.#engage(unit, e, i)) return;
     const spread = this.isShip(unit.typeId) ? SHIP_SPREAD : 1;
     const [ox, oy] = slot ?? formationOffset(i).map((v) => v * spread);
     const from = unit.positionAt(e.t);
     // A Shift move is the next leg of the way: it starts where the walk its
-    // player ordered ends. A Shift wall, when its builders are done (#wall).
+    // player ordered ends; a monk's errands too (relics, its monastery). A
+    // Shift wall, when its builders are done (#wall).
     const last = unit.path[unit.path.length - 1];
-    const start = e.queued && e.type === 'MOVE' && !last.auto ? Math.max(e.t, unit.arrivalT())
-      : e.type === 'WALL' && built?.line ? Math.max(e.t, built.line.startAt) : e.t;
+    const leg = e.type === 'MOVE' || (e.type === 'ORDER' && this.#isKind(unit, 'monk'));
+    const start = e.queued && leg && !last.auto ? Math.max(e.t, unit.arrivalT())
+      : e.type === 'WALL' && built?.line ? Math.max(e.t, built.line.startAt) : setOff;
     unit.moveTo(start, e.x + ox, e.y + oy, false, pace);
     // Attack-move and patrol fight what they meet; patrol goes back and forth.
     if (e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL' || this.#unknownEnemy(unit, e)) {
@@ -1619,8 +1649,8 @@ export class Replay {
   // player picked a formation for them: a line across the way they walk (melee
   // in front, ranged behind), the same twice as spread (staggered), a hollow
   // square with the ranged inside (box), or a line split in two (flank). Null
-  // without one: the engine's usual spread. They walk at the slowest one's speed
-  // (#command); the game also has them gather into shape first, which isn't modelled.
+  // without one: the engine's usual spread. They get into shape first (#formUp)
+  // and walk at the slowest one's speed (#command).
   #formationSlots(units, e) {
     if (units.length < 2 || !(e.type === 'MOVE' || e.type === 'DE_ATTACK_MOVE' || e.type === 'PATROL')) return null;
     const formation = units[0].formationAt(e.t);
@@ -1638,8 +1668,10 @@ export class Replay {
     const [sx, sy] = [-fy, fx]; // to its right
     const ranged = (u) => RANGED_CLASSES.has(this.game?.units?.[u.typeAt(e.t)]?.class);
     const across = (i) => (at[i].x - cx) * sx + (at[i].y - cy) * sy;
-    // Melee first; within each rank, from left to right as they stand, so nobody crosses over.
-    const order = units.map((u, i) => i).sort((a, b) => ranged(units[a]) - ranged(units[b]));
+    const ahead = (i) => (at[i].x - cx) * fx + (at[i].y - cy) * fy;
+    // Melee first, the ones further ahead in the front ranks; within each rank,
+    // from left to right as they stand, so nobody crosses over.
+    const order = units.map((u, i) => i).sort((a, b) => ranged(units[a]) - ranged(units[b]) || ahead(b) - ahead(a));
     const gap = FORMATION_GAP * (ships ? SHIP_SPREAD : 1) * (formation === 'staggered' ? 2 : 1);
     const n = units.length;
     const slots = []; // [across, ahead], front rank first
@@ -1675,6 +1707,29 @@ export class Replay {
       k = end;
     }
     return out;
+  }
+
+  // A group in formation takes its shape (`slots`, around the clicked point)
+  // around the middle of where its soldiers stand, each at its own speed, and
+  // sets off when the last one is in place: that time, or `t` if it doesn't
+  // need to (see FORM_UP_REACH). The game forms up around its own leader.
+  #formUp(units, slots, t) {
+    const at = units.map((u) => u.positionAt(t));
+    const cx = at.reduce((sum, p) => sum + p.x, 0) / at.length;
+    const cy = at.reduce((sum, p) => sum + p.y, 0) / at.length;
+    if (at.some((p) => Math.hypot(p.x - cx, p.y - cy) > FORM_UP_REACH)) return t;
+    const place = (u) => {
+      const [ox, oy] = slots.get(u);
+      return { x: cx + ox, y: cy + oy };
+    };
+    if (units.every((u, i) => Math.hypot(at[i].x - place(u).x, at[i].y - place(u).y) <= FORM_UP_SLACK)) return t;
+    let ready = t;
+    for (const unit of units) {
+      const p = place(unit);
+      unit.moveTo(t, p.x, p.y);
+      ready = Math.max(ready, unit.arrivalT());
+    }
+    return ready;
   }
 
   // Auto scout: an outward spiral around its player's start (see SCOUT_LAP),
@@ -1739,8 +1794,10 @@ export class Replay {
         return false;
       }
       if (e.type === 'SPECIAL') return true;
+      // After an attack it waits until the target falls (#nextAttack): a unit
+      // falls in the simulation, a building with hit points too.
       const target = unit.activityAt(e.t) === 'attack' ? unit.targets?.[unit.targets.length - 1]?.target : null;
-      if (target && !(target instanceof Unit) && target.removedAt > e.t && this.game?.buildings?.[target.typeId]?.hp) {
+      if (target && target.removedAt > e.t && (target instanceof Unit || this.game?.buildings?.[target.typeId]?.hp)) {
         (unit.attackQueue ??= []).push(e);
         return false;
       }
@@ -1771,7 +1828,8 @@ export class Replay {
     if (e.type !== 'ORDER' || e.target_id == null) return null;
     const resource = this.resourceById.get(e.target_id);
     if (resource?.category === 'fish') return SHORE_FISH.has(resource.type_id) ? null : 'fishing';
-    if (resource) return 'villager';
+    // Only monks pick up relics.
+    if (resource) return resource.category === 'relic' ? 'monk' : 'villager';
     const other = this.unitById.get(e.target_id);
     if (other) return other.player === 0 ? null : this.#enemies(e.player, other.player) ? 'military' : null;
     const place = this.buildingById.get(e.target_id);
@@ -1800,6 +1858,13 @@ export class Replay {
       if (/^Trade C/.test(name)) return 'trade';
     }
     return cls === TRADE_CLASS || cls === COG_CLASS ? 'trade' : 'military';
+  }
+
+  // Whether a unit is what an order wants (#orderWants): a kind (#kindOf), or a
+  // monk (one kind of 'military' for the rest).
+  #isKind(unit, want) {
+    if (want !== 'monk') return this.#kindOf(unit) === want;
+    return unit.typeId != null && (this.game?.units?.[unit.typeId]?.class === MONK_CLASS || MONK_NAME.test(this.objectName(unit.typeId)));
   }
 
   #isVillager(unit) {
@@ -2099,6 +2164,7 @@ export class Replay {
   }
 
   #canGather(unit, resource) {
+    if (resource.category === 'relic') return false; // a monk picks it up (#carryRelics)
     if (resource.category !== 'fish') return !this.isShip(unit.typeId);
     const kind = this.#kindOf(unit);
     return kind === 'fishing' || (kind === 'villager' && SHORE_FISH.has(resource.type_id));
@@ -3368,10 +3434,7 @@ export class Replay {
       if (!b || !this.game?.buildings?.[b.typeId]?.hp) continue;
       if (b.removedAt <= now) {
         u.stopActivity(now);
-        // On to what its player queued with Shift meanwhile (skipping what fell already).
-        let next = u.attackQueue?.shift();
-        while (next && this.buildingById.get(next.target_id)?.removedAt <= now) next = u.attackQueue.shift();
-        if (next) this.#command(u, { ...next, t: now }, 0);
+        this.#nextAttack(u, now);
         continue;
       }
       if (u.hidden.length && u.hiddenAt(now)) continue;
@@ -3383,6 +3446,19 @@ export class Replay {
       if (u.removedAt <= now) continue; // blew up
       if (!at.moving) this.#takeSpot(u, at, b, b.size / 2, b.size / 2 + reach, now);
     }
+  }
+
+  // On to what its player queued with Shift after an attack (#holdQueued), now
+  // that its target fell, skipping what fell already: false if nothing is left.
+  #nextAttack(u, now) {
+    let next = u.attackQueue?.shift();
+    const gone = (x) => (this.buildingById.get(x.target_id) ?? this.unitById.get(x.target_id))?.removedAt <= now;
+    while (next && gone(next)) next = u.attackQueue.shift();
+    if (!next) return false;
+    u.sweep = null;
+    u.fight = null;
+    this.#command(u, { ...next, t: now }, 0);
+    return true;
   }
 
   // Castles and towers told to shoot at an enemy building keep at it (in
@@ -3730,13 +3806,14 @@ export class Replay {
   }
 
   // Told to attack: keeps after that unit while it is in sight, and hits it once
-  // there. False when it fell. Buildings are for #attackBuildings.
+  // there. False when it fell, unless its player had queued something after it
+  // (then on to that). Buildings are for #attackBuildings.
   #chase(u, at, now) {
     const other = u.targets?.[u.targets.length - 1]?.target;
     if (!(other instanceof Unit)) return true;
     if (other.removedAt <= now) {
       u.stopActivity(now);
-      return false;
+      return !!u.attackQueue?.length && this.#nextAttack(u, now);
     }
     const reach = this.#reach(u, now);
     const to = other.positionAt(now);
@@ -3754,6 +3831,8 @@ export class Replay {
     const last = u.activities[u.activities.length - 1];
     // Once the one it was told to attack falls, on to the next one around.
     if (u.activityAt(now) === 'attack' && !last?.auto && this.#chase(u, at, now)) return;
+    // Its attack ran out (ATTACK_HOLD_MS) with the target still up: on to what was queued.
+    if (last?.kind === 'attack' && !last.auto && last.t1 <= now && u.attackQueue?.length && this.#nextAttack(u, now)) return;
     if (u.activityAt(now) && !last?.auto) return; // busy with something else
     if (at.moving && !u.sweep && !u.fight) return; // a plain move walks past enemies
 
@@ -4207,6 +4286,95 @@ export class Replay {
         born.stalled = true;
       }
     }
+  }
+
+  // Relics: a monk sent to one picks it up when it gets there (unless another
+  // got it first), and leaves it in a monastery of its player it is then sent
+  // to; from then the relic gives that player gold (RELIC_GOLD, in stockAt)
+  // until the monastery falls and drops it. A monk that dies with one drops it
+  // where it falls. Played after the fights, on the monks' final walks, in the
+  // order the orders came: two monks after one relic, the first sent gets it
+  // (estimated). Fills `relics` and each relic's `moves`.
+  #carryRelics() {
+    this.relics = [];
+    const relicIds = new Set(this.resources.filter((r) => r.category === 'relic').map((r) => r.id));
+    if (!relicIds.size) return;
+    const monk = (u, t) => this.game?.units?.[u.typeAt(t)]?.class === MONK_CLASS || MONK_NAME.test(this.objectName(u.typeAt(t)));
+    const orders = new Map(); // monk -> [{ e }] its orders that send it somewhere
+    for (const e of this.data.timeline) {
+      if (!RELIC_INTERRUPTS.has(e.type) || !e.object_ids?.length) continue;
+      for (const id of e.object_ids) {
+        const u = this.unitById.get(id);
+        if (!u || u.player !== e.player || !monk(u, e.t)) continue;
+        if (!orders.has(u)) orders.set(u, []);
+        orders.get(u).push(e);
+      }
+    }
+    const steps = [];
+    // Each step lasts until an order that isn't queued with Shift replaces it.
+    for (const [u, list] of orders) {
+      let until = Math.min(u.removedAt, this.duration);
+      for (let k = list.length - 1; k >= 0; k--) {
+        steps.push({ u, e: list[k], until });
+        if (!list[k].queued) until = Math.min(until, list[k].t);
+      }
+    }
+    steps.sort((a, b) => a.e.t - b.e.t);
+    const carrying = new Map(); // monk -> relic
+    // A queued step starts once the one before it got there.
+    const ready = new Map(); // monk -> when it got to its last stop
+    const fromOf = (u, e) => (e.queued ? Math.max(e.t, ready.get(u) ?? e.t) : e.t);
+    const move = (r, m) => {
+      (r.moves ??= []).push(m);
+      r.moves.sort((a, b) => a.t - b.t);
+    };
+    for (const { u, e, until } of steps) {
+      const held = carrying.get(u);
+      if (!held && e.type === 'ORDER' && relicIds.has(e.target_id)) {
+        const r = this.resourceById.get(e.target_id);
+        const there = relicAt(r, e.t);
+        if (there.hidden) continue;
+        const t = this.#reachedAt(u, there, 0, fromOf(u, e), until);
+        if (t == null || relicAt(r, t).hidden) continue;
+        ready.set(u, t);
+        move(r, { t, hidden: true });
+        // Dropped where it dies, unless it leaves it in a monastery first.
+        if (u.removedAt < this.duration) {
+          const at = u.positionAt(u.removedAt);
+          move(r, { t: u.removedAt, x: at.x, y: at.y, hidden: false, by: u });
+        }
+        carrying.set(u, r);
+      } else if (held) {
+        const b = this.buildingById.get(e.target_id);
+        if (!b || b.player !== u.player || !RELIC_HOLDERS.test(this.objectName(b.typeId))) continue;
+        if (b.removedAt <= e.t || e.t < b.startT + b.buildTime) continue;
+        const t = this.#reachedAt(u, b, b.size / 2, fromOf(u, e), until);
+        if (t == null) continue;
+        ready.set(u, t);
+        held.moves = held.moves.filter((m) => m.by !== u);
+        if (b.removedAt < this.duration) move(held, { t: b.removedAt, x: b.x, y: b.y, hidden: false });
+        this.relics.push({ id: held.id, player: u.player, t0: t, t1: Math.min(b.removedAt, this.duration) });
+        carrying.delete(u);
+      }
+    }
+  }
+
+  // When a unit first gets within `reach` (plus RELIC_REACH) of a place between
+  // `from` and `until`, on its walks: null if it doesn't.
+  #reachedAt(u, place, reach, from, until) {
+    const end = Math.min(until, from + RELIC_WALK_MS);
+    for (let t = from; t <= end; t += RELIC_STEP_MS) {
+      const at = u.positionAt(t);
+      if (Math.hypot(at.x - place.x, at.y - place.y) <= reach + RELIC_REACH) return t;
+    }
+    return null;
+  }
+
+  /** Relics in a monastery of `player` at t (estimated). */
+  relicsAt(player, t) {
+    let n = 0;
+    for (const r of this.relics ?? []) if (r.player === player && r.t0 <= t && r.t1 > t) n++;
+    return n;
   }
 
   // A click the player couldn't pay for is refused by the game: a trained unit
@@ -4805,6 +4973,7 @@ export class Replay {
         buildings: 0,
         walls: 0,
         farms: 0,
+        relics: this.relicsAt(p.number, t),
       });
     }
     for (const u of this.units) {

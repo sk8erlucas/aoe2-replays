@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reconcile, stockTimeline } from '../src/economy.js';
-import { Replay } from '../src/engine.js';
+import { Replay, relicAt } from '../src/engine.js';
 
 test('reconcile adds what is missing where the income was', () => {
   const stock = [100, 200, 100, 200];
@@ -95,4 +95,58 @@ test('a tribute costs 30 % more, 20 % with Coinage and nothing with Banking', ()
     return points.at(-1).drift; // what the estimate took off
   };
   assert.deepEqual([[], [23], [23, 17]].map((r) => Math.round(sent(r))), [130, 120, 100]);
+});
+
+// A monk, a relic 10 tiles east and a monastery 10 tiles west.
+function relicMatch(timeline, { monasteryFalls = null } = {}) {
+  return new Replay({
+    game: { duration_ms: 400_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 2, start: { x: 20, y: 20 } }] },
+    map: { size: 60, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 100, player: 1, type_id: 104, x: 10, y: 20 },
+      { id: 150, player: 1, type_id: 125, x: 20, y: 20 },
+      { id: 300, player: 0, type_id: 285, x: 30, y: 20 },
+    ],
+    timeline: [
+      ...timeline,
+      ...(monasteryFalls ? [{ t: monasteryFalls, type: 'DELETE', player: 1, object_id: 100 }] : []),
+    ],
+    chat: [],
+    // A relic's gold: 50 every 100 s.
+    resource_totals: [{ t: 100_000, players: { 1: 730 } }, { t: 200_000, players: { 1: 780 } }, { t: 300_000, players: { 1: 830 } }],
+    legend: {
+      objects: {
+        104: { name: 'Monastery', category: 'building' }, 125: { name: 'Monk', category: 'unit' },
+        285: { name: 'Relic', category: 'relic' },
+      },
+    },
+  }, { gameData: { units: { 125: { speed: 1, class: 18 } }, buildings: { 104: { size: 3, buildTime: 0 } }, techs: {} } });
+}
+
+test('a monk takes a relic to its monastery, and it gives gold from then', () => {
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 100, x: 10, y: 20 },
+  ]);
+  assert.equal(r.relics.length, 1);
+  const [held] = r.relics;
+  assert.equal(held.player, 1);
+  // About 10 s there and 18 back, to the monastery's edge.
+  assert.ok(held.t0 > 30_000 && held.t0 < 45_000, String(held.t0));
+  assert.equal(r.relicsAt(1, held.t0 - 1), 0);
+  assert.equal(r.relicsAt(1, held.t0 + 1), 1);
+  const relic = r.resourceById.get(300);
+  assert.equal(relicAt(relic, 5_000).hidden, false);
+  assert.equal(relicAt(relic, 15_000).hidden, true);
+  // The estimate already has that gold: nothing left to correct, and it is gold.
+  const last = stockTimeline(r).players.get(1).at(-1);
+  assert.ok(Math.abs(last.drift) < 1, String(last.drift));
+  assert.equal(r.stockAt(300_000).get(1).gold - r.stockAt(200_000).get(1).gold, 50);
+});
+
+test('a relic nobody takes to a monastery gives nothing', () => {
+  const r = relicMatch([{ t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 }]);
+  assert.equal(r.relics.length, 0);
+  assert.ok(Math.abs(stockTimeline(r).players.get(1).at(-1).drift - 50) < 1, 'the totals grow, the estimate does not');
+  assert.equal(relicAt(r.resourceById.get(300), 100_000).hidden, true, 'the monk still has it');
 });

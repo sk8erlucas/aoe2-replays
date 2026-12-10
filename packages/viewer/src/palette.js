@@ -128,6 +128,10 @@ export const RUIN_MS = 60_000;
 
 // Farmers, per game second, walks included. Estimated like the rest.
 export const FARM_RATE = 0.31;
+// Gold a relic in a monastery gives its player, per game second (the game's).
+// Civilization bonuses (Aztecs more gold, Burgundians food too) are left to the
+// reconciliation with the replay's totals.
+export const RELIC_GOLD = 0.5;
 // What each player starts with in a standard game: food, wood, gold, stone.
 // Civilization bonuses are left to the reconciliation with the replay's totals.
 export const STARTING_STOCK = [200, 200, 100, 200];

@@ -10,7 +10,7 @@
 import { ANIMAL_COLOR, PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from './palette.js';
 import { QUALITY_SETTINGS } from './quality.js';
 import { Fog, SEEN } from './fog.js';
-import { CAMERA_JUMP } from './engine.js';
+import { CAMERA_JUMP, relicAt } from './engine.js';
 
 // How dark the fog is: never seen (black, like the game) and seen before.
 const FOG_UNSEEN = 255;
@@ -733,7 +733,13 @@ export class Renderer {
 
     // Painter's algorithm: everything that stands up is sorted by depth.
     const items = [];
-    for (const r of this.replay.resources) {
+    for (let r of this.replay.resources) {
+      if (r.moves) {
+        // A relic picked up, put in a monastery or dropped again.
+        const at = relicAt(r, state.t);
+        if (at.hidden) continue;
+        r = { ...r, x: at.x, y: at.y };
+      }
       if (!inView(r.x, r.y)) continue;
       const gone = r.depletedAt <= state.t;
       if (r.category === 'tree' && !detail) continue; // forest terrain already reads as forest
