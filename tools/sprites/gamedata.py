@@ -25,7 +25,10 @@
 - carry: what each villager task unit carries at once (hunters 35, the rest 10),
   and buildings' class, which some of those effects target (towers);
 - solid: the map's own objects nobody walks through (cliffs, trees, the bushes
-  of some woods): the tiles they take along x and y.
+  of some woods): the tiles they take along x and y;
+- animals: what a hunted animal takes to bring down (hp, armours) and what it
+  leaves (dead: the carcass object, drawn while it is eaten); hunter: the
+  attack, reload and range a villager hunts with.
 
 Run on its own to refresh only this file (fast), or from extract.py.
 """
@@ -42,6 +45,7 @@ UNIT, BUILDING = 70, 80
 FX_TYPES = {0, 4, 5}
 FX_ATTRIBUTES = {0, 1, 5, 8, 9, 10, 12, 14, 108, 109}
 VILLAGER_CLASS = 4
+HUNTER = 122  # the male hunter: the female one (216) fights the same
 UPGRADE_UNIT = 3
 # Villagers build the foundation (621), which turns into this one when done: it
 # has no builder of its own, but it is the one that fights and heals.
@@ -109,6 +113,9 @@ def _combat(unit):
         out['range'] = round(t50.max_range, 2)
         if t50.accuracy_percent < 100:
             out['acc'] = t50.accuracy_percent
+        # Splash: radius (tiles) and level (1 also fells trees: onagers).
+        if t50.blast_width > 0:
+            out['blast'] = [round(t50.blast_width, 2), t50.blast_attack_level]
     return out
 
 
@@ -185,6 +192,17 @@ def game_data(dat, game: Path):
              if unit is not None and unit.class_ == VILLAGER_CLASS and unit.resource_capacity > 0}
     solid = {unit.id: [round(unit.collision_size_x * 2), round(unit.collision_size_y * 2)] for unit in gaia
              if unit is not None and unit.class_ in (CLIFF_CLASS, TREE_CLASS) and unit.obstruction_type == SOLID}
+    animals = {}
+    for unit in gaia:
+        if unit is None or unit.id not in carries or unit.hit_points <= 0 or unit.type != UNIT:
+            continue
+        t50 = getattr(unit, 'type_50', None)
+        entry = {'hp': unit.hit_points, 'arm': [[a.class_, a.amount] for a in t50.armours] if t50 else []}
+        if unit.dead_unit_id >= 0:
+            entry['dead'] = unit.dead_unit_id
+        animals[unit.id] = entry
+    hunter = _combat(dat.civs[1].units[HUNTER])
+    hunter = {'atk': hunter['atk'], 'reload': hunter['reload'], 'range': hunter['range']}
     names = {}
     for entry in techs.values():
         for _, to in entry.get('up', []):
@@ -221,7 +239,7 @@ def game_data(dat, game: Path):
         if bonuses:
             civs[civ_id] = bonuses
     return {'units': units, 'buildings': buildings, 'techs': techs, 'gaia': carries, 'names': names, 'civs': civs,
-            'carry': carry, 'solid': solid}
+            'carry': carry, 'solid': solid, 'animals': animals, 'hunter': hunter}
 
 
 def write(dat, game: Path, out: Path):
