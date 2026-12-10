@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 10/12/2026
+- **Un grupo en formación se junta antes de salir** ([38](./38-formaciones-colas-y-reliquias.md)): toma la forma alrededor de donde está y sale cuando llega el último; los que van adelante quedan en la primera fila.
+- **Colas con Shift después de atacar una unidad** ([38](./38-formaciones-colas-y-reliquias.md)): lo encolado espera a que el objetivo caiga; antes el soldado dejaba la pelea enseguida.
+- **Reliquias** ([38](./38-formaciones-colas-y-reliquias.md)): los monjes las llevan al monasterio (también con órdenes encoladas), dan oro en el stock estimado, desaparecen del mapa mientras las llevan y se cuentan en la pestaña Resumen.
+
 ## Hecho el 09/12/2026 (tercera tanda)
 - **Formaciones al paso del más lento y aldeanos con su carga** ([37](./37-formaciones-y-cargas.md)): un grupo en formación camina junto a la velocidad del más lento, y los aldeanos van al punto de depósito con el gráfico del juego cargando lo que juntaron (`tools/sprites/villagers.py`).
 

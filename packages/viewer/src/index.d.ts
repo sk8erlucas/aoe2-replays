@@ -150,6 +150,8 @@ export interface PlayerOverview {
   buildings: number;
   walls: number;
   farms: number;
+  /** Relics in its monasteries (estimated). */
+  relics: number;
 }
 
 /** A research as the engine places it: started when its building's queue frees up, done after its research time (estimated). */
@@ -199,6 +201,10 @@ export class Replay {
   /** Each tech once per player (a repeated click is ignored), in click order. */
   researches: Research[];
   cancelled: Cancelled[];
+  /** Each relic a player put in one of its monasteries, from then until it fell (estimated). */
+  relics: Array<{ id: number; player: number; t0: number; t1: number }>;
+  /** Relics in a monastery of `player` at t (estimated). */
+  relicsAt(player: number, t: number): number;
   objectName(typeId: number): string;
   /** What a player is researching at t (estimated), with progress 0..1. */
   researchesAt(player: number, t: number): Array<{ techId: number; name: string; t0: number; t1: number; progress: number }>;
@@ -361,6 +367,8 @@ export class SpriteSet {
 
 export function formatTime(ms: number): string;
 export function formationOffset(index: number): [number, number];
+/** Where a relic is at t, and whether it is out of sight (carried, or in a monastery). */
+export function relicAt(relic: { x: number; y: number }, t: number): { x: number; y: number; hidden: boolean };
 /** Tiles of a WALL command, in the order the game creates its pieces. */
 export function wallTiles(wall: { x: number; y: number; x_end: number; y_end: number }): { x: number; y: number }[];
 

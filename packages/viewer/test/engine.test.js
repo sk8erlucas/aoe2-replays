@@ -1686,6 +1686,35 @@ test('a soldier kills an enemy villager it fights, by hit points', () => {
   assert.equal(r.unitById.get(150).removedAt, Infinity);
 });
 
+test('a Shift order after an attack on a unit waits until that one falls', () => {
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 53, y: 50 },
+    { t: 2000, type: 'MOVE', player: 1, object_ids: [150], x: 30, y: 50, queued: true },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], { objects: [
+    { id: 150, player: 1, type_id: 74, x: 50, y: 50 },
+    { id: 250, player: 2, type_id: 83, x: 53, y: 50 },
+  ], combat: COMBAT });
+  const target = r.unitById.get(250);
+  const militia = r.unitById.get(150);
+  assert.ok(target.removedAt < 60_000, String(target.removedAt));
+  // Still at it a moment before it falls, then off to where it was queued.
+  const before = militia.positionAt(target.removedAt - 1000);
+  assert.ok(before.x > 50, JSON.stringify(before));
+  const after = militia.positionAt(300_000);
+  assert.ok(Math.hypot(after.x - 30, after.y - 50) < 1.5, JSON.stringify(after));
+});
+
+test('a villager\'s Shift move after an attack goes on once the attack runs out', () => {
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 250, x: 60, y: 10 },
+    { t: 2000, type: 'MOVE', player: 1, object_ids: [101], x: 12, y: 30, queued: true },
+  ], { objects: [{ id: 250, player: 2, type_id: 74, x: 60, y: 10 }], combat: COMBAT });
+  const at = r.unitById.get(101).positionAt(400_000);
+  assert.ok(Math.hypot(at.x - 12, at.y - 30) < 1.5, JSON.stringify(at));
+});
+
 test('a soldier whose target falls goes on to the next enemy around', () => {
   const r = battle([
     { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 53, y: 50 },
@@ -2640,6 +2669,25 @@ test('a group in formation walks at its slowest one\'s speed', () => {
   // 10 s after the order: 15 tiles alone, 10 in step with the militia.
   assert.ok(Math.abs(Math.hypot(loose.x - 30, loose.y - 32) - 15) < 1, JSON.stringify(loose));
   assert.ok(Math.abs(Math.hypot(kept.x - 30, kept.y - 32) - 10) < 1, JSON.stringify(kept));
+});
+
+test('a group in formation gets into shape before it sets off', () => {
+  const ids = [200, 201, 202, 203]; // a column at x = 10, sent north (+y): the line runs east-west
+  const move = { t: 1_000, type: 'MOVE', player: 1, object_ids: ids, x: 10, y: 50 };
+  const r = squad([{ t: 0, type: 'FORMATION', player: 1, formation_id: 2, object_ids: ids }, move]);
+  const units = ids.map((id) => r.unitById.get(id));
+  // All set off together, after forming up.
+  const setOff = units.map((u) => u.path[u.path.length - 1].t0);
+  assert.ok(setOff.every((t) => t === setOff[0]) && setOff[0] > 1_000, JSON.stringify(setOff));
+  // Then they stand in two ranks across the way, no longer a column.
+  const at = units.map((u) => u.positionAt(setOff[0]));
+  const spread = (k) => Math.max(...at.map((p) => p[k])) - Math.min(...at.map((p) => p[k]));
+  assert.ok(spread('x') >= 1.5 && spread('y') <= 1.01, JSON.stringify(at));
+  // The one at the head of the column waited for the others.
+  assert.ok(Math.abs(units[3].positionAt(setOff[0]).y - 13) < 2);
+  // Without a formation, each one leaves at once.
+  const loose = squad([move]);
+  assert.ok(ids.every((id) => loose.unitById.get(id).path.at(-1).t0 <= 1_000));
 });
 
 test('an auto scout keeps going round its start until its next order', () => {
