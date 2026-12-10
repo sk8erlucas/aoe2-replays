@@ -10,7 +10,7 @@ Pedido de Lucas del 10/12/2026: avanzar pendientes, y después "meter más mejor
 
 ## Colas con Shift después de atacar una unidad
 - [x] Lo que el jugador encola con Shift mientras su unidad ataca a otra unidad espera a que esa caiga (`attackQueue`, `#nextAttack`), como ya pasaba con los edificios. Antes se cumplía en el momento: el soldado dejaba de pelear y se iba.
-- Si el ataque se corta por el tope del motor (`ATTACK_HOLD_MS`, 25 s) con el objetivo todavía en pie, sigue con lo encolado.
+- Si el ataque se corta por el tope del motor (`ATTACK_HOLD_MS`, 25 s) con el objetivo todavía en pie, sigue con lo encolado. Vale para cualquier unidad, también aldeanos y unidades lejos de enemigos (`#releaseAttackQueue`, revisión de CodeRabbit: antes podían quedar esperando para siempre).
 - Lo encolado después de recolectar se sigue descartando (recolectar no termina en el motor).
 
 ## Reliquias
@@ -20,20 +20,28 @@ Pedido de Lucas del 10/12/2026: avanzar pendientes, y después "meter más mejor
 - [x] **En el panel**: columna "Rel." en la pestaña Resumen, con las reliquias en monasterios de cada jugador (`relicsAt`).
 - [x] **IDs de monjes**: una orden sobre una reliquia dice que el ID es un monje (`#orderWants` → `'monk'`, `#isKind`). Antes muchos monjes se ligaban a aldeanos, porque su primera orden era un clic en el monasterio.
 - Una reliquia ya no se "recolecta": antes cualquier unidad de tierra mandada a una entraba como recolectando.
+- [x] **Correcciones de la revisión de CodeRabbit**:
+  - Una orden sin IDs vale para los monjes elegidos antes (`selectionTracker`).
+  - Órdenes del mismo momento, en el orden del replay.
+  - Un `MOVE` encolado entre medio también corre la hora de salida de lo que sigue.
+  - Una reliquia la tiene un solo monje a la vez: si otro ya la reclamó, el segundo no la levanta.
+  - El monasterio tiene que estar en pie cuando el monje llega, no cuando se da la orden.
+  - Una reliquia que sigue en el monasterio al final cuenta hasta el final (antes `relicsAt` daba 0 en el último instante).
+  - Los monasterios que el motor tira después (`#razeMissing`) también sueltan sus reliquias y dejan de dar oro (`#settleRelics`, que vuelve a calcular el stock).
 
 ## Medido
 Con `tools/measure/objects.mjs` sobre los 10 replays de `fixtures/` (parseados de nuevo, para tener `object_totals`), antes y después de todo:
 
 | | Antes | Ahora |
 |---|---|---|
-| Muertes a tiempo | 86,8 % | 87,0 % |
-| Muertes que no llegan | 3,4 % | 3,2 % |
-| Posición pasado el minuto 40 (típica) | 4,48 casillas | 4,56 casillas |
+| Muertes a tiempo | 86,8 % | 87,2 % |
+| Muertes que no llegan | 3,4 % | 3,3 % |
+| Posición pasado el minuto 40 (típica) | 4,48 casillas | 4,50 casillas |
 | IDs en la unidad entrenada cuando se crearon | 90,39 % | 90,22 % |
 
-Lo demás, dentro del ruido. La posición tardía empeora un poco: los soldados que antes se iban apenas recibían la orden encolada ahora se quedan peleando, y las peleas del motor no son exactas (ver Peleas en [`PENDIENTES.md`](../PENDIENTES.md)).
+Lo demás, dentro del ruido (la posición tardía, con las correcciones de la revisión, vuelve casi a lo de antes).
 
-Reliquias: 18 en monasterios en 6 de las 10 partidas (ninguna antes). El `drift` (lo que el juego tiene de más sobre la estimación) no baja: con el oro de las reliquias el stock paga compras que antes se daban por rechazadas (31 y 12 más en dos de las partidas), y esas compras bajan el stock. Lo que mejora es de qué recurso es lo que entra.
+Reliquias: 25 en monasterios en 7 de las 10 partidas (ninguna antes). El `drift` (lo que el juego tiene de más sobre la estimación) no baja: con el oro de las reliquias el stock paga compras que antes se daban por rechazadas (31 y 12 más en dos de las partidas), y esas compras bajan el stock. Lo que mejora es de qué recurso es lo que entra.
 
 ## Quedó para después
 - Las puertas abiertas y cerradas según las unidades que pasan: los gráficos de las puertas abiertas no están entre los que se extrajeron (488, 491, 666 y 674 son las puertas reforzadas, con 4000 de vida). Necesita otra corrida del extractor con el juego.

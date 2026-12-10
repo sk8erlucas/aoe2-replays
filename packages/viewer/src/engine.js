@@ -777,6 +777,7 @@ export class Replay {
     this.#carryRelics();
     this.#dropUnaffordable();
     this.#razeMissing();
+    this.#settleRelics();
     // Whoever was still inside a building that fell is out.
     for (const b of this.buildings) for (const h of b.inside ?? []) h.t1 = Math.max(h.t0, Math.min(h.t1, b.removedAt));
     this.#sinkPassengers();
@@ -3235,6 +3236,7 @@ export class Replay {
     const blasters = []; // only fight when told to (see #combatType)
     const healers = [];
     for (const u of this.#aliveAt(now)) {
+      if (u.attackQueue?.length) this.#releaseAttackQueue(u, now);
       if (u.targets && u.activityAt(now) === 'attack' && !(u.targets[u.targets.length - 1].target instanceof Unit)) besiegers.push(u);
       if (u.hidden.length && u.hiddenAt(now)) continue;
 
@@ -3446,6 +3448,20 @@ export class Replay {
       if (u.removedAt <= now) continue; // blew up
       if (!at.moving) this.#takeSpot(u, at, b, b.size / 2, b.size / 2 + reach, now);
     }
+  }
+
+  // What was queued behind an attack on a unit goes on once that unit is down,
+  // or once the attack ran out (ATTACK_HOLD_MS) with it still up: for every
+  // attacker, soldier or not, near enemies or not (#chase does it right away
+  // for the soldiers it moves).
+  #releaseAttackQueue(u, now) {
+    const last = u.activities[u.activities.length - 1];
+    if (last?.kind !== 'attack' || last.auto) return;
+    const target = u.targets?.[u.targets.length - 1]?.target;
+    if (!(target instanceof Unit)) return; // buildings: #attackBuildings
+    if (target.removedAt > now && last.t1 > now) return;
+    u.stopActivity(now);
+    this.#nextAttack(u, now);
   }
 
   // On to what its player queued with Shift after an attack (#holdQueued), now
@@ -3831,8 +3847,6 @@ export class Replay {
     const last = u.activities[u.activities.length - 1];
     // Once the one it was told to attack falls, on to the next one around.
     if (u.activityAt(now) === 'attack' && !last?.auto && this.#chase(u, at, now)) return;
-    // Its attack ran out (ATTACK_HOLD_MS) with the target still up: on to what was queued.
-    if (last?.kind === 'attack' && !last.auto && last.t1 <= now && u.attackQueue?.length && this.#nextAttack(u, now)) return;
     if (u.activityAt(now) && !last?.auto) return; // busy with something else
     if (at.moving && !u.sweep && !u.fight) return; // a plain move walks past enemies
 
@@ -4288,40 +4302,46 @@ export class Replay {
     }
   }
 
-  // Relics: a monk sent to one picks it up when it gets there (unless another
-  // got it first), and leaves it in a monastery of its player it is then sent
-  // to; from then the relic gives that player gold (RELIC_GOLD, in stockAt)
-  // until the monastery falls and drops it. A monk that dies with one drops it
-  // where it falls. Played after the fights, on the monks' final walks, in the
-  // order the orders came: two monks after one relic, the first sent gets it
-  // (estimated). Fills `relics` and each relic's `moves`.
+  // Relics: a monk sent to one picks it up when it gets there, and leaves it in
+  // a monastery of its player it is then sent to (standing when it arrives);
+  // from then the relic gives that player gold (RELIC_GOLD, in stockAt) until
+  // the monastery falls and drops it. A monk that dies with one drops it where
+  // it falls. Played after the fights, on the monks' final walks, in the order
+  // the orders came: with two monks after one relic, the one whose order came
+  // first keeps it, even if the other would get there first (estimated). Fills
+  // `relics` and each relic's `moves`; #settleRelics follows the monasteries
+  // that fall later in the build.
   #carryRelics() {
     this.relics = [];
+    this.relicHolders = new Map(); // record in `relics` -> the monastery
     const relicIds = new Set(this.resources.filter((r) => r.category === 'relic').map((r) => r.id));
     if (!relicIds.size) return;
     const monk = (u, t) => this.game?.units?.[u.typeAt(t)]?.class === MONK_CLASS || MONK_NAME.test(this.objectName(u.typeAt(t)));
-    const orders = new Map(); // monk -> [{ e }] its orders that send it somewhere
-    for (const e of this.data.timeline) {
-      if (!RELIC_INTERRUPTS.has(e.type) || !e.object_ids?.length) continue;
-      for (const id of e.object_ids) {
+    const orders = new Map(); // monk -> [{ e, index }] its orders that send it somewhere
+    const selected = selectionTracker(); // an order with no IDs is for the units selected before
+    this.data.timeline.forEach((e, index) => {
+      const ids = selected(e);
+      if (!RELIC_INTERRUPTS.has(e.type)) return;
+      for (const id of ids) {
         const u = this.unitById.get(id);
         if (!u || u.player !== e.player || !monk(u, e.t)) continue;
         if (!orders.has(u)) orders.set(u, []);
-        orders.get(u).push(e);
+        orders.get(u).push({ e, index });
       }
-    }
+    });
     const steps = [];
     // Each step lasts until an order that isn't queued with Shift replaces it.
     for (const [u, list] of orders) {
       let until = Math.min(u.removedAt, this.duration);
       for (let k = list.length - 1; k >= 0; k--) {
-        steps.push({ u, e: list[k], until });
-        if (!list[k].queued) until = Math.min(until, list[k].t);
+        steps.push({ u, ...list[k], until });
+        if (!list[k].e.queued) until = Math.min(until, list[k].e.t);
       }
     }
-    steps.sort((a, b) => a.e.t - b.e.t);
+    steps.sort((a, b) => a.e.t - b.e.t || a.index - b.index);
     const carrying = new Map(); // monk -> relic
-    // A queued step starts once the one before it got there.
+    // A queued step starts once the one before it got there (a relic, a
+    // monastery or a point on the map).
     const ready = new Map(); // monk -> when it got to its last stop
     const fromOf = (u, e) => (e.queued ? Math.max(e.t, ready.get(u) ?? e.t) : e.t);
     const move = (r, m) => {
@@ -4330,12 +4350,17 @@ export class Replay {
     };
     for (const { u, e, until } of steps) {
       const held = carrying.get(u);
-      if (!held && e.type === 'ORDER' && relicIds.has(e.target_id)) {
+      if (e.type === 'MOVE' && e.x != null) {
+        const t = this.#reachedAt(u, e, 0, fromOf(u, e), until);
+        if (t != null) ready.set(u, t);
+      } else if (!held && e.type === 'ORDER' && relicIds.has(e.target_id)) {
         const r = this.resourceById.get(e.target_id);
-        const there = relicAt(r, e.t);
+        const from = fromOf(u, e);
+        const there = relicAt(r, from);
         if (there.hidden) continue;
-        const t = this.#reachedAt(u, there, 0, fromOf(u, e), until);
-        if (t == null || relicAt(r, t).hidden) continue;
+        const t = this.#reachedAt(u, there, 0, from, until);
+        // Free when it gets there, and nobody else's later on: one monk at a time.
+        if (t == null || relicAt(r, t).hidden || r.moves?.some((m) => m.t >= t && m.hidden)) continue;
         ready.set(u, t);
         move(r, { t, hidden: true });
         // Dropped where it dies, unless it leaves it in a monastery first.
@@ -4347,16 +4372,36 @@ export class Replay {
       } else if (held) {
         const b = this.buildingById.get(e.target_id);
         if (!b || b.player !== u.player || !RELIC_HOLDERS.test(this.objectName(b.typeId))) continue;
-        if (b.removedAt <= e.t || e.t < b.startT + b.buildTime) continue;
         const t = this.#reachedAt(u, b, b.size / 2, fromOf(u, e), until);
-        if (t == null) continue;
+        // Standing and finished when it gets there.
+        if (t == null || t >= b.removedAt || t < b.startT + b.buildTime) continue;
         ready.set(u, t);
         held.moves = held.moves.filter((m) => m.by !== u);
-        if (b.removedAt < this.duration) move(held, { t: b.removedAt, x: b.x, y: b.y, hidden: false });
-        this.relics.push({ id: held.id, player: u.player, t0: t, t1: Math.min(b.removedAt, this.duration) });
+        if (b.removedAt < this.duration) move(held, { t: b.removedAt, x: b.x, y: b.y, hidden: false, in: b });
+        const record = { id: held.id, player: u.player, t0: t, t1: b.removedAt };
+        this.relics.push(record);
+        this.relicHolders.set(record, b);
         carrying.delete(u);
       }
     }
+  }
+
+  // Monasteries that fell after #carryRelics (#razeMissing) drop their relics
+  // then, and stop giving gold: the stock is worked out again if any did.
+  #settleRelics() {
+    let changed = false;
+    for (const [record, b] of this.relicHolders ?? []) {
+      if (b.removedAt >= record.t1) continue;
+      changed = true;
+      const r = this.resourceById.get(record.id);
+      const at = Math.max(record.t0, b.removedAt);
+      record.t1 = at;
+      r.moves = r.moves.filter((m) => m.in !== b);
+      r.moves.push({ t: at, x: b.x, y: b.y, hidden: false, in: b });
+      r.moves.sort((x, y) => x.t - y.t);
+    }
+    this.relics = this.relics.filter((record) => record.t1 > record.t0);
+    if (changed && this.stock !== undefined) this.stock = stockTimeline(this)?.players ?? null;
   }
 
   // When a unit first gets within `reach` (plus RELIC_REACH) of a place between

@@ -98,7 +98,7 @@ test('a tribute costs 30 % more, 20 % with Coinage and nothing with Banking', ()
 });
 
 // A monk, a relic 10 tiles east and a monastery 10 tiles west.
-function relicMatch(timeline, { monasteryFalls = null } = {}) {
+function relicMatch(timeline, { monasteryFalls = null, objects = [] } = {}) {
   return new Replay({
     game: { duration_ms: 400_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 2, start: { x: 20, y: 20 } }] },
     map: { size: 60, terrain: [], elevation: [] },
@@ -106,10 +106,11 @@ function relicMatch(timeline, { monasteryFalls = null } = {}) {
       { id: 100, player: 1, type_id: 104, x: 10, y: 20 },
       { id: 150, player: 1, type_id: 125, x: 20, y: 20 },
       { id: 300, player: 0, type_id: 285, x: 30, y: 20 },
+      ...objects,
     ],
     timeline: [
       ...timeline,
-      ...(monasteryFalls ? [{ t: monasteryFalls, type: 'DELETE', player: 1, object_id: 100 }] : []),
+      ...(monasteryFalls ? [{ t: monasteryFalls, type: 'DELETE', player: 1, object_ids: [100] }] : []),
     ],
     chat: [],
     // A relic's gold: 50 every 100 s.
@@ -149,4 +150,41 @@ test('a relic nobody takes to a monastery gives nothing', () => {
   assert.equal(r.relics.length, 0);
   assert.ok(Math.abs(stockTimeline(r).players.get(1).at(-1).drift - 50) < 1, 'the totals grow, the estimate does not');
   assert.equal(relicAt(r.resourceById.get(300), 100_000).hidden, true, 'the monk still has it');
+});
+
+test('a relic kept to the end still counts at the end', () => {
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 100, x: 10, y: 20, queued: true },
+  ]);
+  assert.equal(r.relics[0].t1, Infinity);
+  assert.equal(r.relicsAt(1, r.duration), 1);
+});
+
+test('an order with no IDs is for the monk selected before', () => {
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [], target_id: 100, x: 10, y: 20 },
+  ]);
+  assert.equal(r.relics.length, 1);
+});
+
+test('no relic goes into a monastery that fell before the monk got there', () => {
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 100, x: 10, y: 20 },
+  ], { monasteryFalls: 25_000 });
+  assert.equal(r.relics.length, 0);
+  assert.equal(relicAt(r.resourceById.get(300), 100_000).hidden, true, 'the monk keeps it');
+});
+
+test('two monks after one relic: only one takes it', () => {
+  // 151 is sent later but stands right by it.
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 2000, type: 'ORDER', player: 1, object_ids: [151], target_id: 300, x: 30, y: 20 },
+    { t: 40_000, type: 'ORDER', player: 1, object_ids: [150, 151], target_id: 100, x: 10, y: 20 },
+  ], { objects: [{ id: 151, player: 1, type_id: 125, x: 31, y: 21 }] });
+  assert.equal(r.relics.length, 1);
+  assert.equal(r.relicsAt(1, 200_000), 1);
 });

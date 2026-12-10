@@ -1706,6 +1706,15 @@ test('a Shift order after an attack on a unit waits until that one falls', () =>
   assert.ok(Math.hypot(after.x - 30, after.y - 50) < 1.5, JSON.stringify(after));
 });
 
+test('a villager\'s Shift move after an attack goes on once the attack runs out', () => {
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 250, x: 60, y: 10 },
+    { t: 2000, type: 'MOVE', player: 1, object_ids: [101], x: 12, y: 30, queued: true },
+  ], { objects: [{ id: 250, player: 2, type_id: 74, x: 60, y: 10 }], combat: COMBAT });
+  const at = r.unitById.get(101).positionAt(400_000);
+  assert.ok(Math.hypot(at.x - 12, at.y - 30) < 1.5, JSON.stringify(at));
+});
+
 test('a soldier whose target falls goes on to the next enemy around', () => {
   const r = battle([
     { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 53, y: 50 },
