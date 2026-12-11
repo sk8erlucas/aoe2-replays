@@ -2821,15 +2821,94 @@ test('an onager told to attack the ground fells the trees in its blast; a mangon
   }
 });
 
-test('soldiers sent onto a tree only walk there', () => {
-  const r = forest(
-    [{ t: 0, type: 'ORDER', player: 1, object_ids: [300], target_id: 200, x: 20, y: 21 }],
-    [{ id: 300, player: 1, type_id: 550, class_id: 70, x: 25, y: 20 }],
-    SIEGE_LEGEND,
-    ONAGER_DATA,
+test('an onager sent onto a tree shoots it down and stops; other soldiers only walk there', () => {
+  for (const [typeId, falls] of [[550, true], [280, false]]) {
+    const r = forest(
+      [{ t: 0, type: 'ORDER', player: 1, object_ids: [300], target_id: 200, x: 20, y: 21 }],
+      [{ id: 300, player: 1, type_id: typeId, class_id: 70, x: 25, y: 20 }],
+      SIEGE_LEGEND,
+      ONAGER_DATA,
+    );
+    const unit = r.unitById.get(300);
+    assert.equal(unit.activityAt(30_000), null);
+    assert.equal(r.resources.find((x) => x.id === 200).depletedAt < 10_000, falls, r.objectName(typeId));
+    if (falls) assert.ok(unit.positionAt(30_000).x > 24, 'it shoots from where it was');
+  }
+});
+
+// Two players: the second one's soldier or house in the onager's way.
+const DUEL = {
+  units: { ...ONAGER_DATA.units, 74: { speed: 0.9, class: 6, train: [], hp: 40, atk: [], arm: [[4, 0]], reload: 2, range: 0 } },
+  buildings: { 70: { hp: 100, size: 2, buildTime: 1, arm: [[4, 0]] } },
+};
+const duel = (timeline, objects, extra = {}) => new Replay({
+  game: {
+    duration_ms: 300_000,
+    players: [1, 2].map((n) => ({ number: n, name: `P${n}`, color_id: n, team_id: n + 1, start: { x: 10 * n, y: 10 } })),
+  },
+  map: { size: 60, terrain: [], elevation: [] },
+  initial_objects: [...objects, ...WOOD],
+  timeline,
+  chat: [],
+  legend: {
+    objects: { ...SIEGE_LEGEND, 349: { name: 'Tree', category: 'tree' }, 74: { name: 'Militia', category: 'unit' }, 70: { name: 'House', category: 'building' } },
+    technologies: {},
+  },
+  ...extra,
+}, { gameData: DUEL });
+
+test('a shot at the ground hurts the enemies there, and only them', () => {
+  const r = duel(
+    [{ t: 0, type: 'ATTACK_GROUND', player: 1, object_ids: [300], x: 40.5, y: 40.5 }],
+    [
+      { id: 300, player: 1, type_id: 280, class_id: 70, x: 35, y: 40 },
+      { id: 400, player: 2, type_id: 70, class_id: 80, x: 41, y: 41 },
+      { id: 401, player: 1, type_id: 70, class_id: 80, x: 40, y: 43 },
+    ],
   );
-  assert.equal(r.unitById.get(300).activityAt(30_000), null);
-  assert.equal(r.resources.find((x) => x.id === 200).remaining > 0, true);
+  assert.ok(r.buildingById.get(400).removedAt < 60_000);
+  assert.equal(r.buildingById.get(401).removedAt, Infinity);
+});
+
+test('an onager fighting next to the woods brings trees down', () => {
+  const r = duel(
+    [{ t: 0, type: 'ORDER', player: 1, object_ids: [300], target_id: 400, x: 29.5, y: 20.5 }],
+    [
+      { id: 300, player: 1, type_id: 550, class_id: 70, x: 25, y: 20.5 },
+      { id: 400, player: 2, type_id: 74, class_id: 70, x: 29.5, y: 20.5 },
+    ],
+  );
+  assert.ok(r.resources.find((x) => x.id === 210).depletedAt < 30_000);
+});
+
+test('walks ordered onto trees mean they were down, once someone has onagers', () => {
+  const walks = [
+    { t: 10_000, type: 'MOVE', player: 1, object_ids: [301], x: 30.5, y: 20.5 },
+    { t: 12_000, type: 'MOVE', player: 1, object_ids: [301], x: 31.5, y: 20.5 },
+  ];
+  const run = (timeline, typeId) => duel(timeline, [
+    { id: 300, player: 1, type_id: typeId, class_id: 70, x: 5, y: 50 },
+    { id: 301, player: 1, type_id: 74, class_id: 70, x: 20, y: 20 },
+  ]).resources.find((x) => x.id === 210).depletedAt;
+  assert.equal(run(walks, 550), 10_000);
+  assert.equal(run(walks, 280), Infinity); // nobody can have felled it
+  assert.equal(run(walks.slice(0, 1), 550), Infinity); // one alone may be a stray click
+});
+
+test('who shoots at the ground is not a villager, though its player clicked trees with it', () => {
+  const train = (t, unit_id) => ({ t, type: 'DE_QUEUE', player: 1, object_ids: [100], building_id: 100, unit_id, amount: 1 });
+  const r = forest(
+    [
+      train(0, 83), train(0, 550),
+      { t: 100_000, type: 'ORDER', player: 1, object_ids: [500], target_id: 202, x: 35, y: 35 },
+      { t: 160_000, type: 'ATTACK_GROUND', player: 1, object_ids: [500], x: 30.5, y: 20.5 },
+    ],
+    WOOD,
+    SIEGE_LEGEND,
+    { ...ONAGER_DATA, units: { ...ONAGER_DATA.units, 83: { speed: 0.8, class: 4, train: [[109, 25]] }, 550: { ...ONAGER_DATA.units[550], train: [[109, 30]] } } },
+  );
+  assert.equal(r.unitById.get(500).typeId, 550);
+  assert.ok(r.resources.find((x) => x.id === 202).depletedAt < 160_000);
 });
 
 test('builders of a farm already farmed go on to build the next farm queued, and farm that one', () => {
