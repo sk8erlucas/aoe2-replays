@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 11/12/2026
+- **Caminos que abren los onagros** ([40](./40-onagros-y-caminos-en-el-bosque.md)): los onagros mandados a un árbol lo voltean (antes el motor los tomaba por aldeanos talando), también al pelear, y las órdenes de caminar sobre árboles muestran los caminos ya abiertos. Falta reconocer a los entrenados en la partida que solo hacen clic en árboles y nunca atacan el suelo: pueden seguir pareciendo aldeanos.
+- **Peleas** ([40](./40-onagros-y-caminos-en-el-bosque.md)): disparar al suelo lastima a los enemigos que están ahí, y cada unidad pelea con su tipo mejorado.
+
 ## Hecho el 10/12/2026 (segunda tanda)
 - **Onagros que abren el bosque** ([39](./39-onagros-caza-y-granjas.md)): atacar el suelo ahora lleva al asedio a su alcance y dispara ahí; los onagros voltean los árboles de su explosión, como en el juego. Los soldados mandados a un árbol ya no talan.
 - **Caza con arco** ([39](./39-onagros-caza-y-granjas.md)): los cazadores bajan al jabalí (y al alce y la morsa de Michi) a flechazos antes de comerlo, con el gráfico del juego, y el animal caído se ve como cadáver. El centro urbano también le dispara, y los aldeanos que salen sobre el punto de reunión van a cazarlo.

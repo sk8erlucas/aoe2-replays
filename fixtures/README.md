@@ -17,5 +17,6 @@ Los tests del parser esperan:
 | `AgeIIDE_Replay_525175086.aoe2record` | save 68.9 | 3v3 Black Forest (bambú), 41 min: tapires (se cazan como jabalíes), cerdos que se llevan a casa y comen minutos después, y peleas para las barras de vida. `https://aoe.ms/replay/?gameId=525175086&profileId=5675276` (ZIP) |
 
 | `AgeIIDE_Replay_526764330.aoe2record` | save 68.9 | 4v4 Michi (bosque cerrado y nieve), 49 min: onagros que abren el bosque, alces y morsas que se cazan como jabalíes, y las granjas de Dekaryn ([39](../tasks/done/39-onagros-caza-y-granjas.md)). `https://aoe.ms/replay/?gameId=526764330&profileId=5675276` (ZIP) |
+| `AgeIIDE_Replay_526965921.aoe2record` | save 68.9 | 4v4 Michi, 94 min: onagros que abren caminos en el bosque ([40](../tasks/done/40-onagros-y-caminos-en-el-bosque.md)). `https://aoe.ms/replay/?gameId=526965921&profileId=397671` (ZIP) |
 
 Si falta un archivo, los tests que lo usan se saltean.
