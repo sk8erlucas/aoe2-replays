@@ -28,13 +28,23 @@ En la partida del reporte, órdenes de atacar el suelo de Pablo y mostlyharmless
 
 | | Antes | Ahora |
 |---|---|---|
-| Muertes a tiempo | 87,9 % | 88,8 % |
-| Muertes tarde | 11,3 % | 10,4 % |
-| Unidades encimadas al atacar | 0,6 % | 0,4 % |
-| Posición pasado el minuto 40 (típica) | 6,15 casillas | 5,91 casillas |
+| Muertes a tiempo | 87,9 % | 88,1 % |
+| Muertes tarde | 11,3 % | 11,1 % |
+| Unidades encimadas al atacar | 0,6 % | 0,5 % |
+| Posición pasado el minuto 40 (típica) | 6,15 casillas | 5,94 casillas |
 | Posición 30-40 min (típica) | 1,96 casillas | 1,98 casillas |
-| Motor, partida del reporte | 12,6 s | 11,6 s |
+| Motor, partida del reporte | 12,6 s | 11,8 s |
 
 ## Quedó para después
 - Onagros que nunca atacan el suelo y solo hacen clic en árboles: siguen pareciendo aldeanos.
 - Las alabardas de ferrics_helm que figuran atacando el suelo junto a sus Houfnice: son 6 IDs que seguramente son asedio.
+
+## Correcciones de la revisión de CodeRabbit
+- Una orden de atacar el suelo sin IDs es para la selección anterior: esas unidades también se reconocen como asedio (`selectionTracker` en `#planIds`).
+- Al mejorar una unidad herida, su vida se recalcula con el máximo nuevo menos lo que perdió, igual que la barra (`#upgradeOne`).
+- Un onagro que terminó de voltear un árbol y no recibe más órdenes ya no se da por caído (`clearing`, `#estimateFalls`).
+- Una mejora a Onagro que terminaría después de que su jugador se rinde no abre bosques (`#treesFall`), y el disparo al suelo termina cuando el jugador se rinde (`#fireAtGround`).
+- Un disparo al suelo solo voltea los árboles alrededor del punto, no también alrededor de cada herido (`#hit` con `atGround`).
+- `#openedWood` agrupa en celdas donde dos órdenes cualesquiera ya están cerca: recorre cada lista una cantidad fija de veces.
+
+Los números de arriba ya las incluyen. Antes de ellas las muertes a tiempo daban 88,8 %: no se midió cuál de las correcciones explica la diferencia.

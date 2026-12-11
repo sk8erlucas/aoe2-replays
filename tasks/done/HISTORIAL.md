@@ -3,7 +3,7 @@
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
 ## Hecho el 11/12/2026
-- **Caminos que abren los onagros** ([40](./40-onagros-y-caminos-en-el-bosque.md)): los onagros mandados a un árbol lo voltean (antes el motor los tomaba por aldeanos talando), también al pelear, y las órdenes de caminar sobre árboles muestran los caminos ya abiertos.
+- **Caminos que abren los onagros** ([40](./40-onagros-y-caminos-en-el-bosque.md)): los onagros mandados a un árbol lo voltean (antes el motor los tomaba por aldeanos talando), también al pelear, y las órdenes de caminar sobre árboles muestran los caminos ya abiertos. Falta reconocer a los entrenados en la partida que solo hacen clic en árboles y nunca atacan el suelo: pueden seguir pareciendo aldeanos.
 - **Peleas** ([40](./40-onagros-y-caminos-en-el-bosque.md)): disparar al suelo lastima a los enemigos que están ahí, y cada unidad pelea con su tipo mejorado.
 
 ## Hecho el 10/12/2026 (segunda tanda)

@@ -2896,19 +2896,22 @@ test('walks ordered onto trees mean they were down, once someone has onagers', (
 });
 
 test('who shoots at the ground is not a villager, though its player clicked trees with it', () => {
-  const train = (t, unit_id) => ({ t, type: 'DE_QUEUE', player: 1, object_ids: [100], building_id: 100, unit_id, amount: 1 });
-  const r = forest(
-    [
-      train(0, 83), train(0, 550),
-      { t: 100_000, type: 'ORDER', player: 1, object_ids: [500], target_id: 202, x: 35, y: 35 },
-      { t: 160_000, type: 'ATTACK_GROUND', player: 1, object_ids: [500], x: 30.5, y: 20.5 },
-    ],
-    WOOD,
-    SIEGE_LEGEND,
-    { ...ONAGER_DATA, units: { ...ONAGER_DATA.units, 83: { speed: 0.8, class: 4, train: [[109, 25]] }, 550: { ...ONAGER_DATA.units[550], train: [[109, 30]] } } },
-  );
-  assert.equal(r.unitById.get(500).typeId, 550);
-  assert.ok(r.resources.find((x) => x.id === 202).depletedAt < 160_000);
+  // The second time, the order has no IDs: it is for the units selected before.
+  for (const shooters of [[500], []]) {
+    const train = (t, unit_id) => ({ t, type: 'DE_QUEUE', player: 1, object_ids: [100], building_id: 100, unit_id, amount: 1 });
+    const r = forest(
+      [
+        train(0, 83), train(0, 550),
+        { t: 100_000, type: 'ORDER', player: 1, object_ids: [500], target_id: 202, x: 35, y: 35 },
+        { t: 160_000, type: 'ATTACK_GROUND', player: 1, object_ids: shooters, x: 30.5, y: 20.5 },
+      ],
+      WOOD,
+      SIEGE_LEGEND,
+      { ...ONAGER_DATA, units: { ...ONAGER_DATA.units, 83: { speed: 0.8, class: 4, train: [[109, 25]] }, 550: { ...ONAGER_DATA.units[550], train: [[109, 30]] } } },
+    );
+    assert.equal(r.unitById.get(500).typeId, 550);
+    assert.ok(r.resources.find((x) => x.id === 202).depletedAt < 160_000);
+  }
 });
 
 test('builders of a farm already farmed go on to build the next farm queued, and farm that one', () => {
@@ -2934,4 +2937,104 @@ test('builders of a farm already farmed go on to build the next farm queued, and
   // Before, it stayed farming the first farm with the first villager.
   assert.ok(near(at(103), 15, 25), JSON.stringify(at(103)));
   assert.equal(r.unitById.get(103).activityAt(200_000), 'farm');
+});
+
+test('a shot at the ground only fells the trees around its point, not around who it hits', () => {
+  const r = duel(
+    [{ t: 0, type: 'ATTACK_GROUND', player: 1, object_ids: [300], x: 30.5, y: 20.5 }],
+    [
+      { id: 300, player: 1, type_id: 550, class_id: 70, x: 25, y: 20.5 },
+      { id: 400, player: 2, type_id: 74, class_id: 70, x: 31.5, y: 20.5 },
+      { id: 214, player: 0, type_id: 349, class_id: 10, x: 32, y: 20 },
+    ],
+  );
+  assert.ok(r.unitById.get(400).removedAt < 60_000);
+  assert.ok(r.resources.find((x) => x.id === 210).depletedAt < 10_000);
+  assert.equal(r.resources.find((x) => x.id === 214).depletedAt, Infinity);
+});
+
+test('shooting at the ground ends when its player resigns', () => {
+  const r = duel(
+    [
+      { t: 0, type: 'ATTACK_GROUND', player: 1, object_ids: [300], x: 40.5, y: 40.5 },
+      { t: 1_500, type: 'RESIGN', player: 1 },
+    ],
+    [
+      { id: 300, player: 1, type_id: 280, class_id: 70, x: 25, y: 40 }, // not in range by then
+      { id: 400, player: 2, type_id: 70, class_id: 80, x: 41, y: 41 },
+    ],
+  );
+  assert.ok(r.resignedAt.get(1) <= 1_500);
+  assert.equal(r.buildingById.get(400).removedAt, Infinity);
+});
+
+test('an onager left alone after bringing a tree down is not taken as fallen', () => {
+  const r = duel(
+    [
+      { t: 0, type: 'ORDER', player: 1, object_ids: [300], target_id: 210, x: 30.5, y: 20.5 },
+      { t: 290_000, type: 'MOVE', player: 1, object_ids: [301], x: 12, y: 12 },
+    ],
+    [
+      { id: 300, player: 1, type_id: 550, class_id: 70, x: 25, y: 20.5 },
+      { id: 301, player: 1, type_id: 74, class_id: 70, x: 10, y: 10 },
+    ],
+  );
+  assert.ok(r.resources.find((x) => x.id === 210).depletedAt < 10_000);
+  assert.equal(r.unitById.get(300).removedAt, Infinity);
+});
+
+// Onager (320) upgrades Mangonels; researched at the siege workshop 500.
+const UPGRADE = { ...DUEL, techs: { 320: { at: [[49, 20]], up: [[280, 550]] } }, buildings: { ...DUEL.buildings, 49: { hp: 1000, size: 4, buildTime: 1 } } };
+const upgrading = (timeline, objects) => new Replay({
+  game: {
+    duration_ms: 300_000,
+    players: [1, 2].map((n) => ({ number: n, name: `P${n}`, color_id: n, team_id: n + 1, start: { x: 10 * n, y: 10 } })),
+  },
+  map: { size: 60, terrain: [], elevation: [] },
+  initial_objects: [{ id: 500, player: 1, type_id: 49, class_id: 80, x: 10, y: 50 }, ...objects, ...WOOD],
+  timeline: [{ t: 0, type: 'RESEARCH', player: 1, object_ids: [500], technology_id: 320 }, ...timeline],
+  chat: [],
+  legend: {
+    objects: { ...SIEGE_LEGEND, 349: { name: 'Tree', category: 'tree' }, 74: { name: 'Militia', category: 'unit' }, 49: { name: 'Siege Workshop', category: 'building' } },
+    technologies: { 320: 'Onager' },
+  },
+}, { gameData: UPGRADE });
+
+test('a hurt unit that is upgraded keeps what it lost, off its new hit points', () => {
+  const data = UPGRADE.units[74];
+  data.atk = [[4, 10]];
+  UPGRADE.units[280].arm = UPGRADE.units[550].arm = [[4, 0]];
+  try {
+    const r = upgrading(
+      [{ t: 0, type: 'ORDER', player: 2, object_ids: [400], target_id: 300, x: 30, y: 50 },
+        { t: 5_000, type: 'MOVE', player: 2, object_ids: [400], x: 55, y: 5 },
+        { t: 5_000, type: 'STANCE', player: 2, object_ids: [400], stance_id: 3 },
+        { t: 5_000, type: 'STANCE', player: 1, object_ids: [300], stance_id: 3 }],
+      [
+        { id: 300, player: 1, type_id: 280, class_id: 70, x: 30, y: 50 },
+        { id: 400, player: 2, type_id: 74, class_id: 70, x: 30.8, y: 50 },
+      ],
+    );
+    const u = r.unitById.get(300);
+    assert.equal(u.typeAt(60_000), 550);
+    const lost = u.damage.at(-1);
+    assert.ok(lost > 0 && u.damage.at(-2) < 20_000, `lost ${lost}`);
+    assert.equal(u.hp, 60 - lost);
+    assert.ok(Math.abs(r.healthAt(u, 60_000) - u.hp / 60) < 1e-9);
+  } finally {
+    data.atk = [];
+    delete UPGRADE.units[280].arm;
+    delete UPGRADE.units[550].arm;
+  }
+});
+
+test('onagers researched after their player resigned open no woods', () => {
+  const walks = [
+    { t: 50_000, type: 'MOVE', player: 2, object_ids: [400], x: 30.5, y: 20.5 },
+    { t: 52_000, type: 'MOVE', player: 2, object_ids: [400], x: 31.5, y: 20.5 },
+  ];
+  const soldier = [{ id: 400, player: 2, type_id: 74, class_id: 70, x: 20, y: 20 }];
+  const fellAt = (timeline) => upgrading(timeline, soldier).resources.find((x) => x.id === 210).depletedAt;
+  assert.equal(fellAt(walks), 50_000);
+  assert.equal(fellAt([{ t: 10_000, type: 'RESIGN', player: 1 }, ...walks]), Infinity);
 });

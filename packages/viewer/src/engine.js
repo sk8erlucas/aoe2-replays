@@ -1238,7 +1238,11 @@ export class Replay {
     // Who shoots at the ground is never a villager, and a click of theirs on a
     // tree is to bring it down, not to chop it; nor are those sent with them.
     const shooters = new Set();
-    for (const e of dry.data.timeline) if (e.type === 'ATTACK_GROUND') for (const id of e.object_ids ?? []) shooters.add(id);
+    const shooting = selectionTracker(); // an order with no IDs is for the units selected before
+    for (const e of dry.data.timeline) {
+      const ids = shooting(e);
+      if (e.type === 'ATTACK_GROUND') for (const id of ids) shooters.add(id);
+    }
     const clearing = (e) => e.type === 'ORDER' && shooters.size > 0 && dry.resourceById.get(e.target_id)?.category === 'tree'
       && e.object_ids?.length > 0 && e.object_ids.filter((id) => shooters.has(id)).length * 2 >= e.object_ids.length;
     // Where each ID's orders are (but attacks on land: ships shoot at it too): on tiles only ships can be on, or only land units.
@@ -1291,7 +1295,7 @@ export class Replay {
       }
     }
     for (const x of seen.values()) {
-      if (x.inArmy) x.want = 'military';
+      if (x.inArmy || (!x.want && shooters.has(x.id))) x.want = 'military';
       x.afloat = afloat(x.id);
       if (x.want === 'fishing' || x.want === 'transport') x.afloat = true;
       // Villagers are sent to the water only to build a dock or fish from the shore.
@@ -2685,7 +2689,11 @@ export class Replay {
   }
 
   #upgradeOne(u, { player, from, to }, now) {
-    if (u.player === player && u.typeAt(now) === from) u.upgrades.push({ t: now, typeId: to });
+    if (u.player !== player || u.typeAt(now) !== from) return;
+    u.upgrades.push({ t: now, typeId: to });
+    // Hurt already: it keeps what it lost, off its new hit points (as healthAt shows it).
+    const max = u.hp == null ? null : this.#stats(player, to, now)?.hp;
+    if (max) u.hp = Math.max(1, max - (u.damage?.[u.damage.length - 1] ?? 0));
   }
 
   #applyUpgrades() {
@@ -3348,6 +3356,7 @@ export class Replay {
     const range = Math.max(MELEE_STOP, this.attributeAt(unit.player, type, 'range', e.t) ?? data.range);
     this.#approach(unit, e.t, { x: e.x, y: e.y }, Math.max(MELEE_STOP, range - GROUND_FIRE_MARGIN), i);
     unit.startActivity(e.t, 'attack');
+    if (tree) unit.activities[unit.activities.length - 1].clearing = true; // no fight (#estimateFalls)
     this.groundFire.set(unit, { t: e.t, x: e.x, y: e.y, range, next: 0, tree });
     const shots = this.groundShots.get(unit) ?? this.groundShots.set(unit, []).get(unit);
     shots.push({ t: e.t, x: e.x, y: e.y });
@@ -3361,7 +3370,8 @@ export class Replay {
   // fells is lost (estimated). Enemies there are hit too (#hitGround).
   #fireAtGround(now) {
     for (const [unit, g] of this.groundFire) {
-      if (unit.lastOrderT > g.t || unit.removedAt <= now || unit.activityAt(now) !== 'attack') {
+      if (unit.lastOrderT > g.t || unit.removedAt <= now || unit.activityAt(now) !== 'attack'
+        || (this.resignedAt.get(unit.player) ?? Infinity) <= now) {
         this.groundFire.delete(unit);
         continue;
       }
@@ -3391,11 +3401,11 @@ export class Replay {
     for (const o of this.#aliveAt(now)) {
       if (o.removedAt <= now || !this.#enemies(unit.player, o.player) || (o.hidden.length && o.hiddenAt(now))) continue;
       const at = o.positionAt(now);
-      if (Math.hypot(at.x - x, at.y - y) <= radius + this.#combatType(o.typeAt(now)).room) this.#hit(unit, o, now, volleys);
+      if (Math.hypot(at.x - x, at.y - y) <= radius + this.#combatType(o.typeAt(now)).room) this.#hit(unit, o, now, volleys, true);
     }
     for (const b of this.buildings) {
       if (b.startT > now || b.removedAt <= now || !this.#enemies(unit.player, b.player) || !this.game.buildings?.[b.typeId]?.hp) continue;
-      if (Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) <= radius + b.size / 2) this.#hit(unit, b, now, volleys);
+      if (Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) <= radius + b.size / 2) this.#hit(unit, b, now, volleys, true);
     }
   }
 
@@ -3414,21 +3424,24 @@ export class Replay {
   #openedWood() {
     const trees = new Set();
     for (const r of this.resources) if (r.category === 'tree') trees.add(cellKey(Math.floor(r.x), Math.floor(r.y)));
+    // Two in the same cell are near enough: only one alone in its own looks around.
+    const side = OPENED_PAIR_REACH * Math.SQRT1_2;
     const cells = new Map();
     const found = [];
     for (const e of this.data.timeline) {
       if (e.type !== 'MOVE' && e.type !== 'DE_ATTACK_MOVE' && e.type !== 'PATROL') continue;
       if (!(e.x >= 0 && e.y >= 0) || !trees.has(cellKey(Math.floor(e.x), Math.floor(e.y)))) continue;
       found.push(e);
-      const key = cellKey(Math.floor(e.x / OPENED_PAIR_REACH), Math.floor(e.y / OPENED_PAIR_REACH));
+      const key = cellKey(Math.floor(e.x / side), Math.floor(e.y / side));
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(e);
     }
     return new Set(found.filter((e) => {
-      const cx = Math.floor(e.x / OPENED_PAIR_REACH);
-      const cy = Math.floor(e.y / OPENED_PAIR_REACH);
-      for (let gx = cx - 1; gx <= cx + 1; gx++) {
-        for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      const cx = Math.floor(e.x / side);
+      const cy = Math.floor(e.y / side);
+      if (cells.get(cellKey(cx, cy)).length > 1) return true;
+      for (let gx = cx - 2; gx <= cx + 2; gx++) {
+        for (let gy = cy - 2; gy <= cy + 2; gy++) {
           if (cells.get(cellKey(gx, gy))?.some((o) => o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= OPENED_PAIR_REACH)) return true;
         }
       }
@@ -3439,7 +3452,7 @@ export class Replay {
   // Since somebody has what fells trees: one finished its upgrade, or the map gave it.
   #treesFall(now) {
     if (this.fellersOut) return true;
-    this.fellersOut = this.researches.some((r) => r.t1 <= now && this.game?.techs?.[r.techId]?.up?.some(([, to]) => this.#fellsTrees(to)))
+    this.fellersOut = this.researches.some((r) => r.t1 <= now && r.t1 <= (this.resignedAt.get(r.player) ?? Infinity) && this.game?.techs?.[r.techId]?.up?.some(([, to]) => this.#fellsTrees(to)))
       || this.units.some((u) => u.player > 0 && u.spawnT <= now && this.#fellsTrees(u.typeId));
     return this.fellersOut;
   }
@@ -3851,9 +3864,10 @@ export class Replay {
    * ranged ones times their accuracy), with both sides' upgrades and
    * civilization bonuses at `now`. A unit at 0 falls, but never before the
    * orders last name it (then it holds on at 1). Estimated: who hits whom is
-   * the engine's guess, and positions are too.
+   * the engine's guess, and positions are too. `atGround`: caught by a shot at
+   * the ground, which felled its trees already.
    */
-  #hit(attacker, target, now, volleys = 1) {
+  #hit(attacker, target, now, volleys = 1, atGround = false) {
     if (target.removedAt <= now) return; // already down in this step
     const a = this.#stats(attacker.player, attacker instanceof Unit ? attacker.typeAt(now) : attacker.typeId, now, !(attacker instanceof Unit));
     const building = !(target instanceof Unit);
@@ -3866,7 +3880,7 @@ export class Replay {
       if (this.#seenAt(attacker) > now) return;
       this.#kill(attacker, now);
     }
-    if (attacker instanceof Unit && this.#fellsTrees(attacker.typeAt(now))) {
+    if (!atGround && attacker instanceof Unit && this.#fellsTrees(attacker.typeAt(now))) {
       const at = building ? target : target.positionAt(now);
       this.#fellAround(at.x, at.y, this.game.units[attacker.typeAt(now)].blast[0], now);
     }
@@ -4336,7 +4350,7 @@ export class Replay {
       // take) say nothing about how it ended.
       const last = u.activities.findLast((a) => !a.auto);
       let fellAt = null;
-      if (last?.kind === 'attack' && u.lastOrderT <= last.t0) {
+      if (last?.kind === 'attack' && !last.clearing && u.lastOrderT <= last.t0) {
         fellAt = last.t1;
       } else if (!last || last.t1 <= u.lastOrderT) {
         // Last sent somewhere enemy (next to their buildings or base) and left there.
