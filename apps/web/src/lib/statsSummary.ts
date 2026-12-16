@@ -121,7 +121,7 @@ export type Entry = { key: string; count: number };
 /** Biggest first; same counts by name, so the order doesn't jump between visits. */
 export const byCount = (a: Entry, b: Entry) => b.count - a.count || a.key.localeCompare(b.key);
 
-/** `peak`: the most on one day. */
+/** `peak`: the most different addresses seen on one day. */
 export type CountryEntry = Entry & { peak: number };
 
 /** Countries that can be named, and everyone else (small countries and unknown ones) in one number. */

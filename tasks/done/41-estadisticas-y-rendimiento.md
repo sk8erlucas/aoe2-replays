@@ -18,8 +18,8 @@ Pedido de Lucas del 16/12/2026: una página pública con las visitas, los replay
 ### Para tener en cuenta
 - "Visitantes" suma los de cada día: alguien que entra tres días cuenta tres veces. Es el precio de no poder reconocerlo.
 - Las visitas empiezan de cero con el deploy. Las subidas y descargas anteriores se recuperaron de lo que seguía guardado (la migración las cuenta), así que son un mínimo.
-- Los números los manda el navegador: alguien puede inflarlos a mano. Hay un tope por dirección (60 avisos por minuto y 1000 por día) y cada replay cuenta una vez por visitante y día. Los países y el ranking de partidas cuentan direcciones, no navegadores, porque el nombre del navegador se cambia fácil. Quien use muchas direcciones igual puede inflarlos: son una referencia, no una auditoría.
-- Un deploy o reinicio cambia la clave: quien vuelve ese mismo día cuenta de nuevo. Con más de una instancia de la web habría que compartirla.
+- Los números los manda el navegador: alguien puede inflarlos a mano. Hay un tope por dirección (60 avisos por minuto y 1000 por día), otro para todo el sitio (1200 por minuto; lo que pasa de ahí no se cuenta) y cada replay cuenta una vez por visitante y día. Los países y el ranking de partidas cuentan direcciones, no navegadores, porque el nombre del navegador se cambia fácil. Quien use muchas direcciones igual puede inflarlos: son una referencia, no una auditoría.
+- Un deploy o reinicio cambia la clave: quien vuelve ese mismo día cuenta de nuevo. Eso no alcanza para nombrar un país: las 3 direcciones se cuentan por separado con cada clave (`country_run`). Con más de una instancia de la web habría que compartirla.
 - Se guardan dos años de totales.
 - En el celular el pie no mostraba ningún enlace (tampoco Privacidad): ahora sí, salvo en el visor. Entre 760 y 960 px la barra de arriba se desbordaba: ahí se ocultan Estadísticas y GitHub, que están en el pie.
 

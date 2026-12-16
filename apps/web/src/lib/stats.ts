@@ -87,7 +87,7 @@ async function load(range: Range): Promise<Stats> {
   const today = dayOf(new Date());
   const from = rangeStart(today, range);
   const since = new Date(from);
-  const [first, daily, keyed, top, users] = await Promise.all([
+  const [first, daily, keyed, peaks, top, users] = await Promise.all([
     db().dailyStat.aggregate({ where: { metric: "views" }, _min: { day: true } }),
     db().dailyStat.groupBy({
       by: ["metric", "day"],
@@ -98,8 +98,11 @@ async function load(range: Range): Promise<Stats> {
       by: ["metric", "key"],
       where: { metric: { in: ["country", "section", "plays", "device", "language"] }, day: { gte: since } },
       _sum: { count: true },
-      _max: { count: true },
     }),
+    // The most addresses told apart with a single key, per country ("AR <run>", see visits.ts).
+    db().$queryRaw<Array<{ country: string; peak: number }>>`
+      SELECT split_part(key, ' ', 1) AS country, max(count) AS peak
+      FROM daily_stats WHERE metric = 'country_run' AND day >= ${from}::date GROUP BY 1`,
     topMatches(since),
     // Only how many accounts were created each day. Deleted ones are gone, so they don't count.
     db().$queryRaw<Array<{ day: string; count: number }>>`
@@ -110,8 +113,9 @@ async function load(range: Range): Promise<Stats> {
   const entries = (metric: string) =>
     keyed
       .filter((r) => r.metric === metric)
-      .map((r) => ({ key: r.key, count: r._sum.count ?? 0, peak: r._max.count ?? 0 }))
+      .map((r) => ({ key: r.key, count: r._sum.count ?? 0 }))
       .sort(byCount);
+  const peakOf = new Map(peaks.map((r) => [r.country, r.peak]));
   return {
     since: first._min.day && dayOf(first._min.day),
     from,
@@ -121,7 +125,7 @@ async function load(range: Range): Promise<Stats> {
     plays: series(days, ["plays"], from, today),
     uploads: series(days, ["uploads"], from, today),
     downloads: series(days, ["downloads"], from, today),
-    countries: countries(entries("country")),
+    countries: countries(entries("country").map((e) => ({ ...e, peak: peakOf.get(e.key) ?? 0 }))),
     sections: entries("section"),
     playKinds: entries("plays"),
     devices: entries("device"),

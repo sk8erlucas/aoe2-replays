@@ -46,11 +46,12 @@ export async function countEvent(metric: "uploads" | "downloads") {
   await add(dayOf(new Date()), [{ metric }]).catch((err) => console.error("could not count", metric, err));
 }
 
-let today = { day: "", key: "" };
+let today = { day: "", key: "", run: "" };
 
-function keyOf(day: string): string {
-  if (today.day !== day) today = { day, key: randomBytes(32).toString("base64url") };
-  return today.key;
+/** The day's key, and a random name for it (`run`) that can be stored: it says nothing about the key. */
+function keyOf(day: string) {
+  if (today.day !== day) today = { day, key: randomBytes(32).toString("base64url"), run: randomBytes(6).toString("base64url") };
+  return today;
 }
 
 type Visitor = { address: string; userAgent: string };
@@ -63,6 +64,8 @@ function visitorOf(headers: Headers): Visitor | null {
   const address = ip ? limitAddress(ip) : "local";
   // Nobody opens this many pages: it keeps one address from inflating the totals or filling the table.
   if (!allow(`visit:${address}`, 60, 60_000) || !allow(`visits:${address}`, 1000, 86400_000)) return null;
+  // Nor does the whole site get this many: counting must never slow down the database for the rest.
+  if (!allow("visits:all", 1200, 60_000)) return null;
   return { address, userAgent };
 }
 
@@ -72,7 +75,7 @@ function visitorOf(headers: Headers): Visitor | null {
  * a browser's name is easy to change.
  */
 function marksFor(day: string, what: string, { address, userAgent }: Visitor) {
-  const mark = (...who: string[]) => hmac(keyOf(day), JSON.stringify([what, ...who]));
+  const mark = (...who: string[]) => hmac(keyOf(day).key, JSON.stringify([what, ...who]));
   return { visitor: mark(address, userAgent), address: mark(address) };
 }
 
@@ -82,6 +85,7 @@ export async function countPage(request: Request, section: Section) {
   if (!visitor) return;
   const day = dayOf(new Date());
   const mark = marksFor(day, "visit", visitor);
+  const country = visitorCountry(request.headers);
   const cookie = /(?:^|;\s*)lang=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
   await add(day, [
     { metric: "views" },
@@ -89,7 +93,9 @@ export async function countPage(request: Request, section: Section) {
     { metric: "visitors", mark: mark.visitor },
     { metric: "device", key: deviceOf(visitor.userAgent), mark: mark.visitor },
     { metric: "language", key: pickLocale(cookie, request.headers.get("accept-language")), mark: mark.visitor },
-    { metric: "country", key: visitorCountry(request.headers) ?? "", mark: mark.address },
+    { metric: "country", key: country ?? "", mark: mark.address },
+    // Apart for each key: after a restart the same address counts again, and it must not pass for another one.
+    ...(country ? [{ metric: "country_run", key: `${country} ${keyOf(day).run}`, mark: mark.address }] : []),
   ]);
 }
 
@@ -97,7 +103,8 @@ export async function countPage(request: Request, section: Section) {
 export async function countPlay(request: Request, kind: PlayKind, id: string) {
   const visitor = visitorOf(request.headers);
   if (!visitor) return;
-  if (kind !== "upload" && (await db().match.count({ where: { id } })) === 0) return;
+  const stored = kind === "upload" ? await db().replay.count({ where: { id } }) : await db().match.count({ where: { id } });
+  if (stored === 0) return;
   const day = dayOf(new Date());
   const mark = marksFor(day, `play:${id}`, visitor);
   await add(day, [

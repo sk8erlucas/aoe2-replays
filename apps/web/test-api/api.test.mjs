@@ -757,6 +757,8 @@ test("a visit adds to the totals, and the visitor counts once a day", async () =
   const many = Array.from({ length: 20 }, () => visitor("ES"));
   for (const res of await Promise.all(many.map((v) => v({ section: "home" })))) expect(res, 204);
   assert.equal(await counted("country", "ES"), 20);
+  const runs = (await site.sql.query("SELECT key, count FROM daily_stats WHERE metric = 'country_run' AND key LIKE 'ES %'")).rows;
+  assert.deepEqual(runs.map((r) => r.count), [20]);
 });
 
 test("changing browsers doesn't add to a country or to a match's ranking", async () => {
@@ -798,14 +800,16 @@ test("bots, other sites and anything malformed don't count", async () => {
 
 test("a replay watched counts once per visitor, and an uploaded one never says which", async () => {
   const watch = visitor("AR");
-  const upload = randomBytes(16).toString("base64url");
+  const upload = expect(await browser().upload(), 201).json.id;
   const totals = async () => [await counted("plays", "match"), await counted("plays", "upload"), await counted("match", MATCH)];
   const before = await totals();
   for (let i = 0; i < 2; i++) {
     expect(await watch({ play: "match", id: MATCH }), 204);
     expect(await watch({ play: "upload", id: upload }), 204);
   }
-  expect(await watch({ play: "match", id: "999999999" }), 204); // not stored: not a match
+  // Not stored: nothing was watched.
+  expect(await watch({ play: "match", id: "999999999" }), 204);
+  expect(await watch({ play: "upload", id: randomBytes(16).toString("base64url") }), 204);
   assert.deepEqual(await totals(), before.map((n) => n + 1));
   assert.equal(await counted("match", "999999999"), 0);
   const stored = JSON.stringify((await site.sql.query("SELECT * FROM daily_stats")).rows) + JSON.stringify((await site.sql.query("SELECT * FROM visit_marks")).rows);
@@ -826,6 +830,10 @@ test("the statistics page is public and shows no small country and no match with
     site.sql.query("INSERT INTO daily_stats VALUES (now() AT TIME ZONE 'UTC', $1, $2, $3) ON CONFLICT (metric, day, key) DO UPDATE SET count = $3", [metric, key, count]);
   await add("country", "IS", 4);
   await add("country", "JP", 1234);
+  await add("country_run", "JP first", 3);
+  // One person who came back after each of five restarts.
+  await add("country", "NZ", 5);
+  for (let i = 0; i < 5; i++) await add("country_run", `NZ ${i}`, 1);
   await add("match", RATED_MATCHES[0], 50);
   await add("match", RATED_MATCHES[1], 60);
   await add("match", RATED_MATCHES[2], 2);
@@ -834,7 +842,7 @@ test("the statistics page is public and shows no small country and no match with
   await site.sql.query("UPDATE matches SET players = jsonb_set(players, '{0,profile_id}', $2) WHERE id = $1", [RATED_MATCHES[1], HIDDEN]);
   const html = expect(await browser().call("GET", "/stats", { headers: { "accept-language": "en" } }), 200).bytes.toString();
   assert.ok(html.includes("Japan") && html.includes("1,234"));
-  assert.ok(!html.includes("Iceland") && !html.includes("country-IS"));
+  assert.ok(!html.includes("Iceland") && !html.includes("country-IS") && !html.includes("New Zealand"));
   assert.ok(html.includes(`/m/${RATED_MATCHES[0]}-`) && html.includes("50 views"));
   assert.ok(!html.includes(RATED_MATCHES[1]) && !html.includes(RATED_MATCHES[2]));
   assert.ok(!html.includes("@example.com"));
