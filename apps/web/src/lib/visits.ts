@@ -10,7 +10,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { pickLocale } from "@/i18n/messages";
 import { clientIp, limitAddress, visitorCountry } from "@/lib/clientIp";
 import { db } from "@/lib/db";
-import { allow } from "@/lib/ratelimit";
+import { type Windows, allow } from "@/lib/ratelimit";
 import { type PlayKind, type Section, dayOf, deviceOf, isBot } from "@/lib/statsSummary";
 
 /** Adds one to a total. With `mark`, only if nobody left that mark today. */
@@ -54,6 +54,10 @@ function keyOf(day: string) {
   return today;
 }
 
+// Apart from the other limits: visits from many addresses must not push out the login's.
+const windows: Windows = new Map();
+const allowVisit = (key: string, limit: number, windowMs: number) => allow(key, limit, windowMs, Date.now(), windows);
+
 type Visitor = { address: string; userAgent: string };
 
 /** Who to count, or null for bots and whoever sends too many. */
@@ -63,9 +67,9 @@ function visitorOf(headers: Headers): Visitor | null {
   const ip = clientIp(headers);
   const address = ip ? limitAddress(ip) : "local";
   // Nobody opens this many pages: it keeps one address from inflating the totals or filling the table.
-  if (!allow(`visit:${address}`, 60, 60_000) || !allow(`visits:${address}`, 1000, 86400_000)) return null;
+  if (!allowVisit(`visit:${address}`, 60, 60_000) || !allowVisit(`visits:${address}`, 1000, 86400_000)) return null;
   // Nor does the whole site get this many: counting must never slow down the database for the rest.
-  if (!allow("visits:all", 1200, 60_000)) return null;
+  if (!allowVisit("visits:all", 1200, 60_000)) return null;
   return { address, userAgent };
 }
 
