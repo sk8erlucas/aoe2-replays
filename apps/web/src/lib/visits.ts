@@ -55,8 +55,9 @@ function keyOf(day: string) {
 }
 
 // Apart from the other limits: visits from many addresses must not push out the login's.
-const windows: Windows = new Map();
-const allowVisit = (key: string, limit: number, windowMs: number) => allow(key, limit, windowMs, Date.now(), windows);
+// The site's own limit is apart too, or the addresses it holds back could push it out.
+const perAddress: Windows = new Map();
+const siteWide: Windows = new Map();
 
 type Visitor = { address: string; userAgent: string };
 
@@ -66,10 +67,11 @@ function visitorOf(headers: Headers): Visitor | null {
   if (!userAgent || isBot(userAgent)) return null;
   const ip = clientIp(headers);
   const address = ip ? limitAddress(ip) : "local";
+  const now = Date.now();
   // Nobody opens this many pages: it keeps one address from inflating the totals or filling the table.
-  if (!allowVisit(`visit:${address}`, 60, 60_000) || !allowVisit(`visits:${address}`, 1000, 86400_000)) return null;
+  if (!allow(`minute:${address}`, 60, 60_000, now, perAddress) || !allow(`day:${address}`, 1000, 86400_000, now, perAddress)) return null;
   // Nor does the whole site get this many: counting must never slow down the database for the rest.
-  if (!allowVisit("visits:all", 1200, 60_000)) return null;
+  if (!allow("all", 1200, 60_000, now, siteWide)) return null;
   return { address, userAgent };
 }
 
