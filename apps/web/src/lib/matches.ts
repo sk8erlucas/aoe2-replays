@@ -11,6 +11,7 @@ import { storedGame } from "@/lib/replays";
 import { extractReplay, replayUrl } from "@/lib/replayZip";
 import { allow } from "@/lib/ratelimit";
 import { LIMITS, envInt } from "@/lib/validate";
+import { countEvent } from "@/lib/visits";
 
 const MAX_ZIP_BYTES = MAX_UPLOAD_BYTES;
 // Anyone can make the site store a match (~230 KB), so the ones nobody opens go.
@@ -256,6 +257,7 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
       },
       update: {},
     });
+    void countEvent("downloads");
     void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});
   })();
   inFlight.set(matchId, job);

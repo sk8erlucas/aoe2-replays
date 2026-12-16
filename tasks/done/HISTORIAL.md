@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 16/12/2026
+- **Estadísticas públicas en `/stats`** ([41](./41-estadisticas-y-rendimiento.md)): visitas, replays vistos, mapa de visitantes por país, partidas más vistas, secciones, dispositivo, idioma, subidas, descargas y cuentas. Medición propia, sin cookies ni terceros, y solo con totales por día.
+- **Portada más liviana en celular** ([41](./41-estadisticas-y-rendimiento.md)): la imagen principal aparece en 1,9 s en vez de 3,7 s (red móvil simulada). Lighthouse corre en el CI.
+- **Diálogo de video y GIF** ([41](./41-estadisticas-y-rendimiento.md)): se salía de la ventana por la derecha y por arriba; ahora entra siempre. El GIF quedó probado dentro de la web.
+
 ## Hecho el 11/12/2026
 - **Caminos que abren los onagros** ([40](./40-onagros-y-caminos-en-el-bosque.md)): los onagros mandados a un árbol lo voltean (antes el motor los tomaba por aldeanos talando), también al pelear, y las órdenes de caminar sobre árboles muestran los caminos ya abiertos. Falta reconocer a los entrenados en la partida que solo hacen clic en árboles y nunca atacan el suelo: pueden seguir pareciendo aldeanos.
 - **Peleas** ([40](./40-onagros-y-caminos-en-el-bosque.md)): disparar al suelo lastima a los enemigos que están ahí, y cada unidad pelea con su tipo mejorado.

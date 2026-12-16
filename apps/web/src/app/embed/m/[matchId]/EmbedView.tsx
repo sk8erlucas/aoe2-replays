@@ -7,6 +7,7 @@ import { ReplayViewer } from "@/components/ReplayViewer";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MatchIntro } from "@/lib/matchIntro";
 import { readReplayJson } from "@/lib/replayJson";
+import { sendVisit } from "@/lib/sendVisit";
 
 type Props = { matchId: string; stored: boolean; path: string; intro: MatchIntro | null };
 type Load = { kind: "cover" | "loading" | "error" } | { kind: "ready"; data: ReplayData };
@@ -22,6 +23,7 @@ export function EmbedView({ matchId, stored, path, intro }: Props) {
       const res = await fetch(`/api/matches/${matchId}/data?stored=1`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setLoad({ kind: "ready", data: await readReplayJson(res) });
+      sendVisit({ play: "embed", id: matchId });
     } catch {
       setLoad({ kind: "error" });
     }

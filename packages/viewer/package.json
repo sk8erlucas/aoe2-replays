@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Replay engine and canvas renderer, shared by the web app and the static prototype.",
   "license": "MIT",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./src/index.d.ts",

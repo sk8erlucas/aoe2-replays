@@ -18,6 +18,20 @@ for (const range of CLOUDFLARE) {
 
 const isCloudflare = (ip: string) => isIP(ip) !== 0 && cloudflare.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
 
+const proxyIp = (headers: Headers) =>
+  headers.get("x-real-ip")?.trim() || headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null;
+
+/**
+ * The visitor's country as Cloudflare sees it (two letters), or null if the
+ * request didn't come through it or it doesn't know: "XX", or "T1" for Tor.
+ */
+export function visitorCountry(headers: Headers): string | null {
+  const proxy = proxyIp(headers);
+  if (!proxy || !isCloudflare(proxy)) return null;
+  const country = headers.get("cf-ipcountry")?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : null;
+}
+
 /**
  * The client can write any header it wants, so only what the reverse proxy
  * (Traefik) adds is trusted: X-Real-IP, or the last X-Forwarded-For entry. When
@@ -25,7 +39,7 @@ const isCloudflare = (ip: string) => isIP(ip) !== 0 && cloudflare.check(ip, isIP
  * always overwrites; from anyone else that header is ignored.
  */
 export function clientIp(headers: Headers): string | null {
-  const proxy = headers.get("x-real-ip")?.trim() || headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null;
+  const proxy = proxyIp(headers);
   if (!proxy || !isCloudflare(proxy)) return proxy;
   const visitor = headers.get("cf-connecting-ip")?.trim() ?? "";
   return isIP(visitor) ? visitor : proxy;

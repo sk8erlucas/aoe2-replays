@@ -727,3 +727,130 @@ test("link previews are images, for a stored match and for an unknown one", asyn
     assert.equal(res.bytes.readUInt32BE(16), 1200);
   }
 });
+
+const PC = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36";
+/** A browser that comes through Cloudflare from a country. */
+function visitor(country, userAgent = PC, address = `10.${[...randomBytes(3)].join(".")}`) {
+  const b = browser();
+  const headers = {
+    "x-real-ip": "172.68.10.20",
+    "cf-connecting-ip": address,
+    "cf-ipcountry": country,
+    "user-agent": userAgent,
+    "accept-language": "es",
+  };
+  return (json, options = {}) => b.call("POST", "/api/visits", { json, headers, ...options });
+}
+const counted = async (metric, key = "") =>
+  (await site.sql.query("SELECT COALESCE(sum(count), 0)::int AS n FROM daily_stats WHERE metric = $1 AND key = $2", [metric, key])).rows[0].n;
+
+test("a visit adds to the totals, and the visitor counts once a day", async () => {
+  const visit = visitor("AR");
+  const before = { views: await counted("views"), visitors: await counted("visitors") };
+  expect(await visit({ section: "home" }), 204);
+  expect(await visit({ section: "maps" }), 204);
+  assert.equal(await counted("views"), before.views + 2);
+  assert.equal(await counted("visitors"), before.visitors + 1);
+  assert.deepEqual([await counted("country", "AR"), await counted("section", "maps"), await counted("device", "desktop"), await counted("language", "es")], [1, 1, 1, 1]);
+
+  // Visits at the same time neither fail nor get lost.
+  const many = Array.from({ length: 20 }, () => visitor("ES"));
+  for (const res of await Promise.all(many.map((v) => v({ section: "home" })))) expect(res, 204);
+  assert.equal(await counted("country", "ES"), 20);
+  const runs = (await site.sql.query("SELECT key, count FROM daily_stats WHERE metric = 'country_run' AND key LIKE 'ES %'")).rows;
+  assert.deepEqual(runs.map((r) => r.count), [20]);
+});
+
+test("changing browsers doesn't add to a country or to a match's ranking", async () => {
+  const before = [await counted("visitors"), await counted("country", "CL"), await counted("match", OLD_PARSER_MATCH)];
+  for (let i = 0; i < 4; i++) {
+    const visit = visitor("CL", `${PC} Edg/${i}`, "10.9.8.7");
+    expect(await visit({ section: "home" }), 204);
+    expect(await visit({ play: "match", id: OLD_PARSER_MATCH }), 204);
+  }
+  const after = [await counted("visitors"), await counted("country", "CL"), await counted("match", OLD_PARSER_MATCH)];
+  assert.deepEqual(after.map((n, i) => n - before[i]), [4, 1, 1]);
+});
+
+test("a visit whose totals can't be stored leaves no mark, so the next one counts", async () => {
+  const visit = visitor("PE");
+  const marks = async () => (await site.sql.query("SELECT count(*)::int AS n FROM visit_marks")).rows[0].n;
+  const before = await marks();
+  await site.sql.query("ALTER TABLE daily_stats ADD CONSTRAINT broken CHECK (key <> 'PE')");
+  try {
+    expect(await visit({ section: "home" }), 503);
+  } finally {
+    await site.sql.query("ALTER TABLE daily_stats DROP CONSTRAINT broken");
+  }
+  assert.equal(await marks(), before);
+  expect(await visit({ section: "home" }), 204);
+  assert.equal(await counted("country", "PE"), 1);
+});
+
+test("bots, other sites and anything malformed don't count", async () => {
+  const views = await counted("views");
+  expect(await visitor("US", "Mozilla/5.0 (compatible; Googlebot/2.1)")({ section: "home" }), 204);
+  expect(await visitor("US")({ section: "home" }, { origin: ANOTHER_SITE }), 403, "forbidden");
+  for (const bad of [{}, { section: "/r/secret" }, { play: "match", id: "x" }, { play: "nothing", id: MATCH }]) {
+    expect(await visitor("US")(bad), 400, "bad_request");
+  }
+  assert.equal(await counted("views"), views);
+  assert.equal(await counted("country", "US"), 0);
+});
+
+test("a replay watched counts once per visitor, and an uploaded one never says which", async () => {
+  const watch = visitor("AR");
+  const owner = browser();
+  const { id: upload, token } = expect(await owner.upload(), 201).json;
+  const read = (b, options) => b.call("GET", `/api/replays/${upload}/data`, { ...options, headers: { "user-agent": PC } });
+  const totals = async () => [await counted("plays", "match"), await counted("plays", "upload"), await counted("match", MATCH)];
+  const before = await totals();
+  for (let i = 0; i < 2; i++) {
+    expect(await watch({ play: "match", id: MATCH }), 204);
+    expect(await read(owner, { token }), 200);
+  }
+  // Not stored: nothing was watched.
+  expect(await watch({ play: "match", id: "999999999" }), 204);
+  // A private replay doesn't show in the total to whoever can't see it, however they ask.
+  expect(await read(browser()), 404);
+  expect(await watch({ play: "upload", id: upload }), 400, "bad_request");
+  // Counted after answering.
+  for (let i = 0; i < 50 && (await counted("plays", "upload")) === before[1]; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(await totals(), before.map((n) => n + 1));
+  assert.equal(await counted("match", "999999999"), 0);
+  const stored = JSON.stringify((await site.sql.query("SELECT * FROM daily_stats")).rows) + JSON.stringify((await site.sql.query("SELECT * FROM visit_marks")).rows);
+  assert.ok(!stored.includes(upload));
+});
+
+test("uploads and downloads are counted even if they are deleted later", async () => {
+  const uploads = await counted("uploads");
+  const owner = browser();
+  const { id, token } = expect(await owner.upload(), 201).json;
+  expect(await owner.call("DELETE", `/api/replays/${id}`, { token }), 204);
+  for (let i = 0; i < 50 && (await counted("uploads")) === uploads; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(await counted("uploads"), uploads + 1);
+});
+
+test("the statistics page is public and shows no small country and no match with a hidden player", async () => {
+  const add = (metric, key, count) =>
+    site.sql.query("INSERT INTO daily_stats VALUES (now() AT TIME ZONE 'UTC', $1, $2, $3) ON CONFLICT (metric, day, key) DO UPDATE SET count = $3", [metric, key, count]);
+  await add("country", "IS", 4);
+  await add("country", "JP", 1234);
+  await add("country_run", "JP first", 3);
+  // One person who came back after each of five restarts.
+  await add("country", "NZ", 5);
+  for (let i = 0; i < 5; i++) await add("country_run", `NZ ${i}`, 1);
+  await add("match", RATED_MATCHES[0], 50);
+  await add("match", RATED_MATCHES[1], 60);
+  await add("match", RATED_MATCHES[2], 2);
+  // More matches than one batch that are no longer stored, all above the one that is.
+  for (let i = 0; i < 45; i++) await add("match", String(700000000 + i), 100);
+  await site.sql.query("UPDATE matches SET players = jsonb_set(players, '{0,profile_id}', $2) WHERE id = $1", [RATED_MATCHES[1], HIDDEN]);
+  const html = expect(await browser().call("GET", "/stats", { headers: { "accept-language": "en" } }), 200).bytes.toString();
+  assert.ok(html.includes("Japan") && html.includes("1,234"));
+  assert.ok(!html.includes("Iceland") && !html.includes("country-IS") && !html.includes("New Zealand"));
+  assert.ok(html.includes(`/m/${RATED_MATCHES[0]}-`) && html.includes("50 views"));
+  assert.ok(!html.includes(RATED_MATCHES[1]) && !html.includes(RATED_MATCHES[2]));
+  assert.ok(!html.includes("@example.com"));
+  expect(await browser().call("GET", "/stats?days=nothing"), 200);
+});

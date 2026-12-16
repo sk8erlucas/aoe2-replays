@@ -34,6 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...groups
       .filter((g) => g.games >= MIN_INDEXED)
       .map((g) => ({ url: `${SITE_URL}/${g.path}/${g.slug}`, changeFrequency: "daily" as const, priority: 0.5 })),
+    { url: `${SITE_URL}/stats`, changeFrequency: "daily", priority: 0.3 },
     { url: `${SITE_URL}/privacy`, changeFrequency: "yearly", priority: 0.2 },
     ...matches.map((m) => ({ url: `${SITE_URL}${matchPath(m.id, m.mapName, m.players)}`, lastModified: m.importedAt, priority: 0.5 })),
     ...sitemapPlayers(matches)

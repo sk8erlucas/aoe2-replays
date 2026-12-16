@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clientIp, limitAddress } from "../src/lib/clientIp.ts";
+import { clientIp, limitAddress, visitorCountry } from "../src/lib/clientIp.ts";
 
 const ip = (headers) => clientIp(new Headers(headers));
 const EDGE = "172.68.10.20"; // in 172.64.0.0/13
@@ -34,4 +34,12 @@ test("limits count IPv6 by /64, however it is written", () => {
   assert.equal(limitAddress("::1"), "0:0:0:0::/64");
   assert.equal(limitAddress("fe80::1%eth0"), "fe80::1%eth0");
   assert.equal(limitAddress("unknown"), "unknown");
+});
+
+test("the country counts only when Cloudflare says it", () => {
+  const country = (headers) => visitorCountry(new Headers(headers));
+  assert.equal(country({ "x-real-ip": EDGE, "cf-ipcountry": "AR" }), "AR");
+  assert.equal(country({ "x-real-ip": "203.0.113.5", "cf-ipcountry": "AR" }), null);
+  assert.equal(country({ "cf-ipcountry": "AR" }), null);
+  for (const unknown of ["XX", "T1", "", "<b>"]) assert.equal(country({ "x-real-ip": EDGE, "cf-ipcountry": unknown }), null);
 });

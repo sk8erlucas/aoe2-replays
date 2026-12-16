@@ -78,7 +78,8 @@ export default function ReplayPage() {
             createdAt: meta.createdAt,
           });
         }
-        if (!cancelled) setLoad({ kind: "ready", meta, data, token: meta.tokenValid ? token : null });
+        if (cancelled) return;
+        setLoad({ kind: "ready", meta, data, token: meta.tokenValid ? token : null });
       } catch (err) {
         if (!cancelled) setLoad({ kind: "error", message: err instanceof Error ? err.message : String(err) });
       }

@@ -12,6 +12,7 @@ import type { MatchSummary } from "@/lib/aoe2companion";
 import type { MatchIntro } from "@/lib/matchIntro";
 import { matchPath } from "@/lib/matchSlug";
 import { readReplayJson } from "@/lib/replayJson";
+import { sendVisit } from "@/lib/sendVisit";
 import { embedCode } from "@/lib/share";
 
 type Load =
@@ -113,7 +114,10 @@ function MatchView({ matchId, intro }: PageProps) {
         set({ kind: "error", message: t.errors.generic(dataRes.status) });
         return;
       }
-      set({ kind: "ready", data: await readReplayJson(dataRes) });
+      const data = await readReplayJson(dataRes);
+      if (cancelled) return;
+      set({ kind: "ready", data });
+      sendVisit({ play: "match", id: matchId });
     })().catch(() => set({ kind: "error", message: t.errors.network }));
     return () => {
       cancelled = true;

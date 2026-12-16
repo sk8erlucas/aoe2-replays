@@ -172,3 +172,13 @@ test("a flood of addresses doesn't reset the limits already reached", () => {
   assert.equal(allow("flooded", 5, 60_000, now), false);
   assert.equal(allow("flooded", 5, 60_000, now + 60_000), true);
 });
+
+test("many addresses in a separate store don't push out the other limits", () => {
+  const now = 2_000_000;
+  const visits = new Map();
+  allow("login", 1, 60_000, now);
+  for (let i = 0; i < 50_000; i++) allow(`visit:${i}`, 5, 60_000, now, visits);
+  assert.ok(visits.size <= 20_000, "it has a limit of its own");
+  assert.equal(allow("login", 1, 60_000, now), false);
+  assert.equal(allow("login", 1, 60_000, now, visits), true, "they don't share keys");
+});

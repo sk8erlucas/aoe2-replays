@@ -17,7 +17,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 | Docker local | El build de imágenes falla por certificados SSL en esta máquina (antivirus o proxy que intercepta HTTPS). Postgres local sí funciona | Probar las imágenes antes del deploy |
 | Legal | Leer reglas de contenido de fans de Microsoft ([LEGAL](../docs/LEGAL.md)) | Lanzamiento |
 | Dominio propio | Opcional: hoy la web está en aoe2replays.sitemaster.com.ar (`SITE_URL`) | SEO |
-| Buscadores y medición | Alta en Google Search Console y Bing Webmaster Tools (por DNS); decidir si se usa analítica sin cookies (Plausible o Umami) ([10](./done/10-seo-y-redes.md)) | Saber qué trae visitas |
+| Buscadores y medición | Alta en Google Search Console y Bing Webmaster Tools (por DNS) ([10](./done/10-seo-y-redes.md)). Las visitas ya se cuentan en `/stats`: después del deploy, confirmar que aparecen países ([DEPLOY](../docs/DEPLOY.md), "País de las visitas") ([41](./done/41-estadisticas-y-rendimiento.md)) | Saber qué trae visitas |
 | Redes | Decidir si el proyecto tiene cuentas propias (X, Reddit, Discord) ([10](./done/10-seo-y-redes.md)) | |
 | Entrar con Steam | Decidir si se suma: da un vínculo verificado con el jugador (una sola cuenta por perfil). Necesita una clave de Steam ([13](./done/13-cuentas.md)) | Insignia "verificado" |
 | Parser upstream | Decidir si se proponen los parches de 68.9 a `mgz` (con tu cuenta) | |
@@ -46,7 +46,6 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte), y confirmar que la línea de equipo es el promedio ([18](./done/18-visores-de-partida.md), [35](./done/35-proyectiles-y-puntaje.md)).
 - [ ] Más estadísticas por jugador: build orders y APM promedio (piden bajar y procesar sus replays) ([09](./done/09-partidas-online.md)).
 - [ ] Páginas por mapa y por civilización (`/maps`, `/civs`), lo que falta: build orders comunes ([10](./done/10-seo-y-redes.md)).
-- [ ] Probar el diálogo del GIF dentro de la web (se probó el codificador en Chrome, fuera de la web) ([36](./done/36-gif-y-ordenes.md)).
 - [ ] Build order: íconos del juego en las insignias de recursos, y abrir la estrategia directo en la app de escritorio (`ageoverlay://`; necesita que el overlay guarde estrategias locales) ([27](./done/27-build-order-y-overlay.md)).
 
 ### Gráficos y sonido
@@ -54,13 +53,11 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
 - [ ] Puertas abiertas y cerradas según las unidades que pasan: faltan los gráficos de las puertas abiertas, otra corrida del extractor ([08](./done/08-experiencia-de-juego.md), [38](./done/38-formaciones-colas-y-reliquias.md)).
 - [ ] Rehacer las capturas (`public/images/visor`, `og.jpg`, `docs/screenshots`) con la orientación nueva, y dejar el grabador del video demo en `tools/` ([15](./done/15-orientacion-chat-y-herramientas.md), [16](./done/16-animales-ids-y-video.md)).
-- [ ] Revisar el peso de la portada y las capturas en celular ([14](./done/14-calidad-grafica.md)).
 
 ### Web e infraestructura
 - [ ] Con la clave de Resend: recuperar la contraseña (enlace de un solo uso, misma respuesta exista o no el email), verificar el email al registrarse y actualizar `/privacy`, LEGAL, DEPLOY y las variables ([13](./done/13-cuentas.md)).
 - [ ] Con las claves de Turnstile: CAPTCHA en la subida anónima y en "Ver partida", con su permiso en la CSP ([11](./done/11-apertura-publica.md)).
 - [ ] Repetir la revisión de seguridad de la fase 11 cada vez que entre una función que recibe datos de afuera ([11](./done/11-apertura-publica.md), [13](./done/13-cuentas.md)).
-- [ ] Core Web Vitals: medir con Lighthouse en el CI ([10](./done/10-seo-y-redes.md)).
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).

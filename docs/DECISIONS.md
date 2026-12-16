@@ -30,6 +30,7 @@
 - Partidas online guardadas con un parser anterior (`MATCH_PARSER_REVISION` en `apps/web/src/lib/matches.ts`) se vuelven a bajar de Microsoft y a procesar solas al abrirlas, mientras Microsoft tenga el replay. Decidido el 19/11/2026 para que las viejas tengan los recursos reales.
 - Nombre: queda **AoE2 Replays**, con el aviso de "no afiliado" siempre visible (Lucas, 20/11/2026).
 - Repo público pronto: README público, `CONTRIBUTING.md`, sin replays ni datos personales en los archivos.
+- Estadísticas de visitas propias y públicas en `/stats`, sin cookies ni servicios de terceros (Plausible y Umami quedan descartados): vistas y visitantes únicos por día, con una clave que cambia cada día y no se guarda; los países con pocos visitantes (menos de 5 en el período, o menos de 3 en su mejor día) van juntos en "Otros países". Decidido el 16/12/2026 (Lucas). Ver [`tasks/done/41-estadisticas-y-rendimiento.md`](../tasks/done/41-estadisticas-y-rendimiento.md).
 
 ## Abiertas
 - ¿Idiomas de la web: español, inglés o ambos?

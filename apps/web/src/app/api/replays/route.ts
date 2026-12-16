@@ -14,6 +14,7 @@ import {
   uploadsLastHour,
   userUploadsLastHour,
 } from "@/lib/replays";
+import { countEvent } from "@/lib/visits";
 
 // Room for the multipart boundaries and the other form fields.
 const FORM_OVERHEAD = 64 * 1024;
@@ -59,6 +60,7 @@ async function upload(request: Request) {
   if (!parsed.ok) return apiError(parsed.status, parsed.code, parsed.message);
 
   const { id, token } = await createReplay(parsed.data, parsed.raw, file.name, ipHash, userId);
+  void countEvent("uploads");
   return NextResponse.json(
     { id, token, mapName: parsed.data.map.name, durationMs: parsed.data.game.duration_ms, inAccount: userId != null },
     { status: 201 },
