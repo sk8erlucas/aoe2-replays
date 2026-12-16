@@ -80,7 +80,7 @@ Para generar `IP_HASH_SECRET` sin `openssl`, en PowerShell:
 | `set DATABASE_URL` / `set IP_HASH_SECRET` al desplegar | Falta esa variable en Environment. |
 | El dominio da 404 o "Bad Gateway" | El dominio no está asociado al servicio `web` con puerto `3000`, o falta redeploy después de agregarlo. |
 | "El servicio de parseo no responde" | El contenedor `parser` no arrancó: revisar sus logs. |
-| En `/stats` todos los visitantes son "Otros países" | Cloudflare no manda `CF-IPCountry` (ver "País de las visitas"), o Traefik reemplaza la dirección de Cloudflare por la del visitante. Con menos de 5 visitantes por país es lo esperado. |
+| En `/stats` todos los visitantes son "Otros países" | Cloudflare no manda `CF-IPCountry` (ver "País de las visitas"), o Traefik reemplaza la dirección de Cloudflare por la del visitante. Con menos de 5 visitantes por país, o menos de 3 en un mismo día, es lo esperado. |
 | Subidas grandes fallan antes de llegar | Límite de tamaño del proxy; los replays rara vez pasan los 10 MB. |
 
 Las imágenes de Docker todavía no se construyeron fuera de la máquina de desarrollo (allí falla por certificados SSL interceptados). El primer deploy es también la primera prueba real de los Dockerfiles: si falla el build, pasame el log.
@@ -96,6 +96,8 @@ No hay un archivo de la aplicación para copiar: **todo lo que importa está en 
 | `fixtures/` y `apps/web/.env.local` | Solo en la máquina de desarrollo (fuera de git) | Opcional: los replays de prueba no se pueden regenerar |
 
 Los enlaces de gestión siguen andando después de restaurar: el hash del token está en la base.
+
+La tabla `visit_marks` (para contar a cada visitante una vez por día) también entra en el backup, pero sus hashes no sirven para reconocer a nadie: la clave está solo en la memoria de la web y nunca se guarda.
 
 ### Configurarlos en Dokploy
 1. Crear un bucket S3 (o compatible) **privado** y agregarlo en `/dashboard/settings/destinations`.

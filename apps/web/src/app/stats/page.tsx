@@ -7,7 +7,7 @@ import { TimeChart, WorldMap } from "@/components/StatsCharts";
 import { MESSAGES, REPO_URL, pickLocale } from "@/i18n/messages";
 import { pageMeta, serverMessages } from "@/lib/pageMeta";
 import { siteStats } from "@/lib/stats";
-import { DEFAULT_RANGE, MIN_COUNTRY, MIN_MATCH_VIEWS, RANGES, isWeekly, parseRange, type Entry, type Point } from "@/lib/statsSummary";
+import { DEFAULT_RANGE, MIN_COUNTRY, MIN_COUNTRY_DAY, MIN_MATCH_VIEWS, RANGES, isWeekly, parseRange, type Entry, type Point } from "@/lib/statsSummary";
 
 const CODE_URL = `${REPO_URL}/blob/main/apps/web/src/lib/visits.ts`;
 
@@ -111,7 +111,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
 
         <section className="stats-card">
           <h2>{s.countries}</h2>
-          <p className="stats-note">{s.countriesNote(MIN_COUNTRY)}</p>
+          <p className="stats-note">{s.countriesNote(MIN_COUNTRY, MIN_COUNTRY_DAY)}</p>
           <div className="stats-map">
             <WorldMap title={s.countries} countries={countries} />
             <div className="table-scroll country-table" tabIndex={0} role="region" aria-label={s.countries}>

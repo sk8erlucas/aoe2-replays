@@ -9,14 +9,6 @@ CREATE TABLE "daily_stats" (
 );
 
 -- CreateTable
-CREATE TABLE "visit_keys" (
-    "day" DATE NOT NULL,
-    "key" TEXT NOT NULL,
-
-    CONSTRAINT "visit_keys_pkey" PRIMARY KEY ("day")
-);
-
--- CreateTable
 CREATE TABLE "visit_marks" (
     "day" DATE NOT NULL,
     "mark" TEXT NOT NULL,

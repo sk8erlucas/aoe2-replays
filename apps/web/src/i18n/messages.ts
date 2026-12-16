@@ -295,7 +295,8 @@ const es = {
     orMore: (n: string) => `${n} o más`,
     traffic: "Visitas",
     countries: "Visitantes por país",
-    countriesNote: (min: number) => `Un país aparece desde ${min} visitantes en el período. Los demás van juntos en “Otros países”.`,
+    countriesNote: (min: number, sameDay: number) =>
+      `Un país aparece desde ${min} visitantes en el período y ${sameDay} distintos en un mismo día. Los demás van juntos en “Otros países”.`,
     country: "País",
     otherCountries: "Otros países",
     playKindsTitle: "Dónde se miran",
@@ -327,8 +328,8 @@ const es = {
     howTitle: "Cómo contamos",
     how: (min: number) => [
       "Sin cookies, sin servicios de medición de terceros y sin guardar tu IP. Solo guardamos totales por día.",
-      "Para no contarte dos veces el mismo día usamos un código hecho con tu IP, tu navegador y una clave al azar. La clave y los códigos se borran cuando termina el día (UTC): mañana no sabemos que sos vos.",
-      "Por eso “Visitantes” suma los de cada día: quien vuelve al día siguiente cuenta de nuevo.",
+      "Para no contarte dos veces el mismo día usamos un código hecho con tu IP, tu navegador y una clave al azar que no guardamos en ningún lado y que cambia cada día (UTC): mañana no sabemos que sos vos.",
+      "Por eso “Visitantes” suma los de cada día: quien vuelve al día siguiente cuenta de nuevo. También si reiniciamos el sitio el mismo día.",
       `El país lo informa Cloudflare, la red por la que pasa el sitio. Con menos de ${min} visitantes no decimos cuál es.`,
       "Un replay cuenta una vez por visitante y por día. De los subidos contamos cuántos se miran, nunca cuáles.",
       "No contamos buscadores ni otros robots conocidos.",
@@ -848,7 +849,7 @@ const es = {
       },
       {
         title: "Estadísticas de visitas",
-        text: "Contamos visitas y replays vistos con un sistema propio, sin cookies ni servicios de terceros, y los totales son públicos en la página Estadísticas. Para no contarte dos veces el mismo día guardamos un código hecho con tu IP, tu navegador y una clave al azar; la clave y los códigos se borran cuando termina el día (con hasta una hora de demora). De cada visita solo sumamos uno a los totales del día: sección, país (lo informa Cloudflare), si es celular o computadora, e idioma. De las partidas online también contamos cuántas veces se mira cada una; de los replays subidos, solo el total.",
+        text: "Contamos visitas y replays vistos con un sistema propio, sin cookies ni servicios de terceros, y los totales son públicos en la página Estadísticas. Para no contarte dos veces el mismo día guardamos un código hecho con tu IP, tu navegador y una clave al azar. La clave está solo en la memoria del servidor y cambia cada día: sin ella, el código no sirve para saber quién eras, tampoco en un backup. Los códigos se borran cuando termina el día (con hasta una hora de demora). De cada visita solo sumamos uno a los totales del día: sección, país (lo informa Cloudflare), si es celular o computadora, e idioma. De las partidas online también contamos cuántas veces se mira cada una; de los replays subidos, solo el total.",
       },
       {
         title: "Servicios externos",
@@ -1190,7 +1191,8 @@ const en: Messages = {
     orMore: (n: string) => `${n} or more`,
     traffic: "Visits",
     countries: "Visitors by country",
-    countriesNote: (min: number) => `A country shows up from ${min} visitors in the period. The rest are together in “Other countries”.`,
+    countriesNote: (min: number, sameDay: number) =>
+      `A country shows up from ${min} visitors in the period and ${sameDay} different ones on the same day. The rest are together in “Other countries”.`,
     country: "Country",
     otherCountries: "Other countries",
     playKindsTitle: "Where they are watched",
@@ -1222,8 +1224,8 @@ const en: Messages = {
     howTitle: "How we count",
     how: (min: number) => [
       "No cookies, no third-party measuring services, and your IP isn't stored. We only keep totals per day.",
-      "To avoid counting you twice on the same day we use a code made from your IP, your browser and a random key. The key and the codes are deleted when the day ends (UTC): tomorrow we can't tell it's you.",
-      "That's why “Visitors” adds up each day's: whoever comes back the next day counts again.",
+      "To avoid counting you twice on the same day we use a code made from your IP, your browser and a random key that we don't store anywhere and that changes every day (UTC): tomorrow we can't tell it's you.",
+      "That's why “Visitors” adds up each day's: whoever comes back the next day counts again. So does whoever comes back after we restart the site.",
       `The country comes from Cloudflare, the network the site runs through. With fewer than ${min} visitors we don't say which one it is.`,
       "A replay counts once per visitor and day. For uploaded ones we count how many are watched, never which.",
       "Search engines and other known bots aren't counted.",
@@ -1741,7 +1743,7 @@ const en: Messages = {
       },
       {
         title: "Visit statistics",
-        text: "We count visits and replays watched with our own system, without cookies or third-party services, and the totals are public on the Statistics page. To avoid counting you twice on the same day we store a code made from your IP, your browser and a random key; the key and the codes are deleted when the day ends (up to an hour late). Each visit only adds one to the day's totals: section, country (reported by Cloudflare), phone or computer, and language. For online matches we also count how many times each one is watched; for uploaded replays, only the total.",
+        text: "We count visits and replays watched with our own system, without cookies or third-party services, and the totals are public on the Statistics page. To avoid counting you twice on the same day we store a code made from your IP, your browser and a random key. The key is only in the server's memory and changes every day: without it the code can't tell who you were, not even in a backup. The codes are deleted when the day ends (up to an hour late). Each visit only adds one to the day's totals: section, country (reported by Cloudflare), phone or computer, and language. For online matches we also count how many times each one is watched; for uploaded replays, only the total.",
       },
       {
         title: "Outside services",

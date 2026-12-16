@@ -17,6 +17,7 @@ import { isHiddenProfile } from "@/lib/validate";
 
 const TTL_MS = 5 * 60_000;
 const TOP_MATCHES = 10;
+const BATCH = 40;
 const ACCOUNT_WEEKS = 26;
 
 export type TopMatch = { id: string; path: string; map: string | null; size: string | null; durationMs: number; players: string[]; views: number };
@@ -47,18 +48,26 @@ async function topMatches(since: Date): Promise<TopMatch[]> {
     _sum: { count: true },
     having: { count: { _sum: { gte: MIN_MATCH_VIEWS } } },
     orderBy: [{ _sum: { count: "desc" } }, { key: "desc" }],
-    // Some may be gone (nobody opened them in months) or have a hidden player.
-    take: TOP_MATCHES * 4,
   });
+  const out: TopMatch[] = [];
+  // In batches until there are enough: some matches are gone (nobody opened them in months) or have a hidden player.
+  for (let i = 0; i < rows.length && out.length < TOP_MATCHES; i += BATCH) {
+    out.push(...(await shownMatches(rows.slice(i, i + BATCH).map((r) => ({ id: r.key, views: r._sum.count ?? 0 })))));
+  }
+  return out.slice(0, TOP_MATCHES);
+}
+
+/** The ones that can be shown, in the same order. */
+async function shownMatches(rows: Array<{ id: string; views: number }>): Promise<TopMatch[]> {
   const matches = await db().match.findMany({
-    where: { id: { in: rows.map((r) => r.key) } },
+    where: { id: { in: rows.map((r) => r.id) } },
     select: { id: true, mapName: true, durationMs: true, players: true },
   });
   const byId = new Map(matches.map((m) => [m.id, m]));
   const out: TopMatch[] = [];
   for (const row of rows) {
-    const m = byId.get(row.key);
-    if (!m || out.length === TOP_MATCHES) continue;
+    const m = byId.get(row.id);
+    if (!m) continue;
     const players = (Array.isArray(m.players) ? m.players : []) as Array<{ name?: unknown; profile_id?: number | null } | null>;
     if (players.some((p) => isHiddenProfile(p?.profile_id))) continue;
     out.push({
@@ -68,7 +77,7 @@ async function topMatches(since: Date): Promise<TopMatch[]> {
       size: teamSizes(m.players),
       durationMs: m.durationMs,
       players: players.map((p) => p?.name).filter((n): n is string => typeof n === "string"),
-      views: row._sum.count ?? 0,
+      views: row.views,
     });
   }
   return out;
@@ -89,6 +98,7 @@ async function load(range: Range): Promise<Stats> {
       by: ["metric", "key"],
       where: { metric: { in: ["country", "section", "plays", "device", "language"] }, day: { gte: since } },
       _sum: { count: true },
+      _max: { count: true },
     }),
     topMatches(since),
     // Only how many accounts were created each day. Deleted ones are gone, so they don't count.
@@ -100,7 +110,7 @@ async function load(range: Range): Promise<Stats> {
   const entries = (metric: string) =>
     keyed
       .filter((r) => r.metric === metric)
-      .map((r) => ({ key: r.key, count: r._sum.count ?? 0 }))
+      .map((r) => ({ key: r.key, count: r._sum.count ?? 0, peak: r._max.count ?? 0 }))
       .sort(byCount);
   return {
     since: first._min.day && dayOf(first._min.day),

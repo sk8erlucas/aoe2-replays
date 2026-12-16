@@ -730,11 +730,11 @@ test("link previews are images, for a stored match and for an unknown one", asyn
 
 const PC = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36";
 /** A browser that comes through Cloudflare from a country. */
-function visitor(country, userAgent = PC) {
+function visitor(country, userAgent = PC, address = `10.${[...randomBytes(3)].join(".")}`) {
   const b = browser();
   const headers = {
     "x-real-ip": "172.68.10.20",
-    "cf-connecting-ip": `10.${[...randomBytes(3)].join(".")}`,
+    "cf-connecting-ip": address,
     "cf-ipcountry": country,
     "user-agent": userAgent,
     "accept-language": "es",
@@ -759,6 +759,32 @@ test("a visit adds to the totals, and the visitor counts once a day", async () =
   assert.equal(await counted("country", "ES"), 20);
 });
 
+test("changing browsers doesn't add to a country or to a match's ranking", async () => {
+  const before = [await counted("visitors"), await counted("country", "CL"), await counted("match", OLD_PARSER_MATCH)];
+  for (let i = 0; i < 4; i++) {
+    const visit = visitor("CL", `${PC} Edg/${i}`, "10.9.8.7");
+    expect(await visit({ section: "home" }), 204);
+    expect(await visit({ play: "match", id: OLD_PARSER_MATCH }), 204);
+  }
+  const after = [await counted("visitors"), await counted("country", "CL"), await counted("match", OLD_PARSER_MATCH)];
+  assert.deepEqual(after.map((n, i) => n - before[i]), [4, 1, 1]);
+});
+
+test("a visit whose totals can't be stored leaves no mark, so the next one counts", async () => {
+  const visit = visitor("PE");
+  const marks = async () => (await site.sql.query("SELECT count(*)::int AS n FROM visit_marks")).rows[0].n;
+  const before = await marks();
+  await site.sql.query("ALTER TABLE daily_stats ADD CONSTRAINT broken CHECK (key <> 'PE')");
+  try {
+    expect(await visit({ section: "home" }), 503);
+  } finally {
+    await site.sql.query("ALTER TABLE daily_stats DROP CONSTRAINT broken");
+  }
+  assert.equal(await marks(), before);
+  expect(await visit({ section: "home" }), 204);
+  assert.equal(await counted("country", "PE"), 1);
+});
+
 test("bots, other sites and anything malformed don't count", async () => {
   const views = await counted("views");
   expect(await visitor("US", "Mozilla/5.0 (compatible; Googlebot/2.1)")({ section: "home" }), 204);
@@ -773,12 +799,14 @@ test("bots, other sites and anything malformed don't count", async () => {
 test("a replay watched counts once per visitor, and an uploaded one never says which", async () => {
   const watch = visitor("AR");
   const upload = randomBytes(16).toString("base64url");
+  const totals = async () => [await counted("plays", "match"), await counted("plays", "upload"), await counted("match", MATCH)];
+  const before = await totals();
   for (let i = 0; i < 2; i++) {
     expect(await watch({ play: "match", id: MATCH }), 204);
     expect(await watch({ play: "upload", id: upload }), 204);
   }
   expect(await watch({ play: "match", id: "999999999" }), 204); // not stored: not a match
-  assert.deepEqual([await counted("plays", "match"), await counted("plays", "upload"), await counted("match", MATCH)], [1, 1, 1]);
+  assert.deepEqual(await totals(), before.map((n) => n + 1));
   assert.equal(await counted("match", "999999999"), 0);
   const stored = JSON.stringify((await site.sql.query("SELECT * FROM daily_stats")).rows) + JSON.stringify((await site.sql.query("SELECT * FROM visit_marks")).rows);
   assert.ok(!stored.includes(upload));
@@ -801,6 +829,8 @@ test("the statistics page is public and shows no small country and no match with
   await add("match", RATED_MATCHES[0], 50);
   await add("match", RATED_MATCHES[1], 60);
   await add("match", RATED_MATCHES[2], 2);
+  // More matches than one batch that are no longer stored, all above the one that is.
+  for (let i = 0; i < 45; i++) await add("match", String(700000000 + i), 100);
   await site.sql.query("UPDATE matches SET players = jsonb_set(players, '{0,profile_id}', $2) WHERE id = $1", [RATED_MATCHES[1], HIDDEN]);
   const html = expect(await browser().call("GET", "/stats", { headers: { "accept-language": "en" } }), 200).bytes.toString();
   assert.ok(html.includes("Japan") && html.includes("1,234"));

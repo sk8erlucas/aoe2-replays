@@ -178,7 +178,7 @@ model Favorite {
 }
 
 /// Public statistics (/stats): only totals per UTC day. Nothing here says who a
-/// visit was from. `metric` and `key` are listed in src/lib/statsSummary.ts.
+/// visit was from. Written by src/lib/visits.ts.
 model DailyStat {
   day    DateTime @db.Date
   metric String
@@ -191,18 +191,9 @@ model DailyStat {
   @@map("daily_stats")
 }
 
-/// Today's random key for VisitMark. Deleted when the day ends: from then on
-/// nobody can tell which visitor a mark was, not even knowing their address.
-model VisitKey {
-  day DateTime @id @db.Date
-  key String
-
-  @@map("visit_keys")
-}
-
 /// "This visitor was already counted today" (see src/lib/visits.ts). Each mark is
-/// a keyed hash that can't be linked to the visitor's other marks, and is
-/// deleted when the day ends.
+/// a hash with a key that is never stored, can't be linked to the visitor's other
+/// marks, and is deleted when the day ends.
 model VisitMark {
   day  DateTime @db.Date
   mark String

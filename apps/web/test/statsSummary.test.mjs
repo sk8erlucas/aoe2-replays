@@ -20,8 +20,11 @@ test("robots are not visitors", () => {
 });
 
 test("countries with few visitors are never named, and neither is an unknown one", () => {
-  const entries = [{ key: "IS", count: 4 }, { key: "AR", count: 30 }, { key: "", count: 9 }, { key: "ES", count: 5 }, { key: "<b>", count: 50 }];
-  assert.deepEqual(countries(entries), { shown: [{ key: "AR", count: 30 }, { key: "ES", count: 5 }], other: 63 });
+  const entries = [
+    { key: "IS", count: 4, peak: 4 }, { key: "AR", count: 30, peak: 6 }, { key: "", count: 9, peak: 9 }, { key: "ES", count: 5, peak: 3 },
+    { key: "<b>", count: 50, peak: 50 }, { key: "NZ", count: 20, peak: 2 }, // the same one or two people, day after day
+  ];
+  assert.deepEqual(countries(entries), { shown: [{ key: "AR", count: 30 }, { key: "ES", count: 5 }], other: 83 });
   assert.deepEqual(countries([]), { shown: [], other: 0 });
 });
 

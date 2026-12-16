@@ -52,6 +52,11 @@ export const parseRange = (v: unknown): Range => RANGES.find((r) => String(r) ==
 
 /** Countries with fewer visitors in the period are only shown added together: few enough could point to a person. */
 export const MIN_COUNTRY = 5;
+/**
+ * And this many different addresses on a single day: visitors can't be told
+ * apart from one day to the next, so five could be one person coming back.
+ */
+export const MIN_COUNTRY_DAY = 3;
 /** Same for matches: one or two people watching isn't a ranking. */
 export const MIN_MATCH_VIEWS = 3;
 
@@ -116,9 +121,15 @@ export type Entry = { key: string; count: number };
 /** Biggest first; same counts by name, so the order doesn't jump between visits. */
 export const byCount = (a: Entry, b: Entry) => b.count - a.count || a.key.localeCompare(b.key);
 
+/** `peak`: the most on one day. */
+export type CountryEntry = Entry & { peak: number };
+
 /** Countries that can be named, and everyone else (small countries and unknown ones) in one number. */
-export function countries(entries: Entry[]): { shown: Entry[]; other: number } {
-  const shown = entries.filter((e) => /^[A-Z]{2}$/.test(e.key) && e.count >= MIN_COUNTRY).sort(byCount);
+export function countries(entries: CountryEntry[]): { shown: Entry[]; other: number } {
+  const shown = entries
+    .filter((e) => /^[A-Z]{2}$/.test(e.key) && e.count >= MIN_COUNTRY && e.peak >= MIN_COUNTRY_DAY)
+    .map(({ key, count }) => ({ key, count }))
+    .sort(byCount);
   const total = entries.reduce((sum, e) => sum + e.count, 0);
   return { shown, other: total - shown.reduce((sum, e) => sum + e.count, 0) };
 }
