@@ -65,6 +65,8 @@ Para generar `IP_HASH_SECRET` sin `openssl`, en PowerShell:
 
 **Límites por IP**: se usa la dirección que agrega Traefik; si es de Cloudflare, la del visitante que informa Cloudflare (`CF-Connecting-IP`). Con otro proxy o CDN adelante hay que agregarlo en `apps/web/src/lib/clientIp.ts`, o todos sus visitantes comparten los límites.
 
+**País de las visitas** (`/stats`): lo manda Cloudflare en el encabezado `CF-IPCountry`. Viene activado; si no, se prende en el panel de Cloudflare, en **Network → IP Geolocation**. Solo se acepta si el pedido llegó por Cloudflare. Sin Cloudflare adelante, todos los visitantes cuentan como "Otros países".
+
 ## 5. Verificar
 - `https://<tu-dominio>` muestra la página para subir replays.
 - En **Logs** de `migrate` debería decir que aplicó las migraciones y terminar con código 0.
@@ -78,6 +80,7 @@ Para generar `IP_HASH_SECRET` sin `openssl`, en PowerShell:
 | `set DATABASE_URL` / `set IP_HASH_SECRET` al desplegar | Falta esa variable en Environment. |
 | El dominio da 404 o "Bad Gateway" | El dominio no está asociado al servicio `web` con puerto `3000`, o falta redeploy después de agregarlo. |
 | "El servicio de parseo no responde" | El contenedor `parser` no arrancó: revisar sus logs. |
+| En `/stats` todos los visitantes son "Otros países" | Cloudflare no manda `CF-IPCountry` (ver "País de las visitas"), o Traefik reemplaza la dirección de Cloudflare por la del visitante. Con menos de 5 visitantes por país es lo esperado. |
 | Subidas grandes fallan antes de llegar | Límite de tamaño del proxy; los replays rara vez pasan los 10 MB. |
 
 Las imágenes de Docker todavía no se construyeron fuera de la máquina de desarrollo (allí falla por certificados SSL interceptados). El primer deploy es también la primera prueba real de los Dockerfiles: si falla el build, pasame el log.

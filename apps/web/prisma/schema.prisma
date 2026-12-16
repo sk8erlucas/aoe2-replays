@@ -176,3 +176,37 @@ model Favorite {
   @@index([userId, createdAt(sort: Desc)])
   @@map("favorites")
 }
+
+/// Public statistics (/stats): only totals per UTC day. Nothing here says who a
+/// visit was from. `metric` and `key` are listed in src/lib/statsSummary.ts.
+model DailyStat {
+  day    DateTime @db.Date
+  metric String
+  /// What is counted inside the metric: a country, a section, a match id... or "".
+  key    String   @default("")
+  count  Int
+
+  @@id([metric, day, key])
+  @@index([day])
+  @@map("daily_stats")
+}
+
+/// Today's random key for VisitMark. Deleted when the day ends: from then on
+/// nobody can tell which visitor a mark was, not even knowing their address.
+model VisitKey {
+  day DateTime @id @db.Date
+  key String
+
+  @@map("visit_keys")
+}
+
+/// "This visitor was already counted today" (see src/lib/visits.ts). Each mark is
+/// a keyed hash that can't be linked to the visitor's other marks, and is
+/// deleted when the day ends.
+model VisitMark {
+  day  DateTime @db.Date
+  mark String
+
+  @@id([day, mark])
+  @@map("visit_marks")
+}

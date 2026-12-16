@@ -108,7 +108,7 @@ export async function startSite(seed) {
     stdio: ["ignore", "ignore", "inherit"],
   });
   const sql = new pg.Pool({ connectionString: url });
-  await sql.query("TRUNCATE users, sessions, followed_players, notifications, favorites, replays, matches CASCADE");
+  await sql.query("TRUNCATE users, sessions, followed_players, notifications, favorites, replays, matches, daily_stats, visit_keys, visit_marks CASCADE");
   await seed(sql);
 
   const parser = fakeParser();

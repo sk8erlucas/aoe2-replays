@@ -17,7 +17,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 | Docker local | El build de imágenes falla por certificados SSL en esta máquina (antivirus o proxy que intercepta HTTPS). Postgres local sí funciona | Probar las imágenes antes del deploy |
 | Legal | Leer reglas de contenido de fans de Microsoft ([LEGAL](../docs/LEGAL.md)) | Lanzamiento |
 | Dominio propio | Opcional: hoy la web está en aoe2replays.sitemaster.com.ar (`SITE_URL`) | SEO |
-| Buscadores y medición | Alta en Google Search Console y Bing Webmaster Tools (por DNS); decidir si se usa analítica sin cookies (Plausible o Umami) ([10](./done/10-seo-y-redes.md)) | Saber qué trae visitas |
+| Buscadores y medición | Alta en Google Search Console y Bing Webmaster Tools (por DNS) ([10](./done/10-seo-y-redes.md)). Las visitas ya se cuentan en `/stats`: después del deploy, confirmar que aparecen países ([DEPLOY](../docs/DEPLOY.md), "País de las visitas") ([41](./done/41-estadisticas-y-rendimiento.md)) | Saber qué trae visitas |
 | Redes | Decidir si el proyecto tiene cuentas propias (X, Reddit, Discord) ([10](./done/10-seo-y-redes.md)) | |
 | Entrar con Steam | Decidir si se suma: da un vínculo verificado con el jugador (una sola cuenta por perfil). Necesita una clave de Steam ([13](./done/13-cuentas.md)) | Insignia "verificado" |
 | Parser upstream | Decidir si se proponen los parches de 68.9 a `mgz` (con tu cuenta) | |

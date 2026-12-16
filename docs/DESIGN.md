@@ -57,6 +57,7 @@ Escala: 12 / 14 / 16 / 20 / 28 / 40 px. Texto base 14 px en el visor y 16 px en 
 - **Pestañas**: texto en Cinzel pequeño; la activa con filete de bronce abajo.
 - **Tablas**: sin marcos ornamentales; filetes `--rule` entre filas; encabezado en `--paper-sunken`.
 - **Gráficos**: barras con el color de cada jugador sobre papel, eje en `--rule`, etiquetas en `--ink-soft`.
+- **Gráficos de `/stats`**: una serie en `#b0602a`, la segunda en `#2a78a8`; el mapa va de `#cf9a66` a `#4c270d` en cinco pasos. Medidos sobre `--paper-raised` (contraste y daltonismo): si se cambia uno, volver a medir. Cada gráfico tiene su tabla.
 - **Mapa y minimapa**: marco fino de carbón alrededor del canvas; el contenido del mapa se rige por la experiencia de juego, no por esta guía.
 - **Mensajes de error**: `--danger` con ícono o texto explícito, nunca solo color.
 

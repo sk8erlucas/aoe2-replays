@@ -1,9 +1,10 @@
 # Créditos de imágenes, video y música
 
-Salvo el logo, estas imágenes **no** están cubiertas por la licencia MIT del proyecto.
+Salvo el logo y el mapa del mundo, estas imágenes **no** están cubiertas por la licencia MIT del proyecto.
 
 | Archivo | Origen | Licencia / uso |
 |---|---|---|
+| `world.svg` | Formas de los países de [Natural Earth](https://www.naturalearthdata.com), dibujadas con [`tools/worldmap`](../../../../tools/worldmap) | Dominio público |
 | `aoe/hero-batalla-1920.webp`, `aoe/hero-batalla-960.webp` | Arte oficial "Battle Royale" de Age of Empires II: Definitive Edition, publicado en [ageofempires.com](https://www.ageofempires.com/news/age2de-2020-birthday-art/) (`BattleRoyale_1440.jpg`). Recortado (sin el logo) y convertido a WebP | © Microsoft Corporation. Usado bajo las [Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules) |
 | `../sprites/*.webp`, `../sprites/low/*.webp` (copias a media resolución), `../sprites/manifest.json`, `../sprites/civs/*.json`, `../sprites/terrain/*.webp`, `../sprites/terrain.json`, `../sprites/tech-icons.webp`, `../sprites/tech-icons.json` | Gráficos del juego (edificios, unidades, barcos, peces, árboles, plantas, acantilados, recursos, animales, texturas de terreno, íconos de investigaciones) extraídos de una instalación de Age of Empires II: DE con [`tools/sprites`](../../../../tools/sprites), recortados, escalados y empaquetados en atlas | © Microsoft Corporation. Usados bajo las [Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules) |
 | `../sprites/game-data.json` | Datos del juego que usa el motor del visor: velocidades, tiempos de entrenamiento, construcción e investigación, qué unidad mejora cada investigación, el nombre en inglés de las unidades mejoradas (de la tabla de textos del juego), y para estimar las muertes: vida, ataques, armaduras, recarga, alcance y puntería, y los efectos de las investigaciones y bonus de civilización sobre esos números. Leídos del archivo de datos (`empires2_x2_p1.dat`) de una instalación con [`tools/sprites/gamedata.py`](../../../../tools/sprites/gamedata.py) | © Microsoft Corporation. Usados bajo las [Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules) |

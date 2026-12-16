@@ -11,18 +11,20 @@ Contexto y decisiones: [`docs/CONTEXT.md`](docs/CONTEXT.md), [`docs/DECISIONS.md
 | Carpeta | Qué es | Stack |
 |---|---|---|
 | `services/parser` | `.aoe2record` → JSON. CLI y API HTTP sin estado | Python 3.11+, FastAPI, `mgz` |
-| `apps/web` | Web: portada, subida (`/r/<id>`), búsqueda de jugadores (`/p/<id>`), partidas online (`/m/<id>-<mapa>-<equipos>`), visor para insertar en otros sitios (`/embed/m/<id>`), guías (`/guides`), partidas guardadas por mapa y civilización (`/maps`, `/civs`), visor y análisis | Next.js 16 (App Router), TypeScript, Prisma 7, Postgres |
+| `apps/web` | Web: portada, subida (`/r/<id>`), búsqueda de jugadores (`/p/<id>`), partidas online (`/m/<id>-<mapa>-<equipos>`), visor para insertar en otros sitios (`/embed/m/<id>`), guías (`/guides`), partidas guardadas por mapa y civilización (`/maps`, `/civs`), estadísticas públicas (`/stats`), visor y análisis | Next.js 16 (App Router), TypeScript, Prisma 7, Postgres |
 | `packages/viewer` | Motor de reproducción y análisis (sin DOM) y render en canvas | JavaScript ESM + `index.d.ts` |
 | `packages/shared` | Tipos TypeScript del contrato JSON del parser | Solo tipos |
 | `apps/viewer` | Prototipo estático del visor para depurar, sin build | HTML + JS |
 | `tools/sprites` | Extrae los gráficos del juego a atlas WebP + `manifest.json` (`apps/web/public/sprites`); requiere el juego instalado | Python, numpy, Pillow, genieutils-py |
 | `tools/measure` | Mide el motor del visor contra lo que contó el juego (`object_totals`); correrlo antes y después de tocar el motor | Node |
+| `tools/worldmap` | Dibuja el mapa de `/stats` (`apps/web/public/images/world.svg`) con datos de Natural Earth | Node, sin dependencias |
 | `fixtures` | Replays de prueba, **fuera de git** | |
 
 Flujos:
 - Subida: navegador → `POST /api/replays` (web) → `POST /parse` (parser) → la web guarda el JSON comprimido con gzip en Postgres (tabla `replays`, privado) → `/r/<id>` lo reproduce.
 - Partida online: `/p/<profileId>` lista partidas (aoe2companion, con caché) → `POST /api/matches/<matchId>` descarga el ZIP de Microsoft, lo parsea y lo guarda una vez (tabla `matches`, público) → `/m/<matchId>` lo reproduce.
 - Cuentas (opcionales): `/register` y `/login` → sesión en Postgres con cookie `httpOnly` (`src/lib/auth.ts`). `/account` vincula el jugador y los seguidos. La campanita (`GET /api/notifications`) busca partidas nuevas mientras el usuario está en la web, no en segundo plano.
+- Estadísticas: cada página avisa su sección y cada replay que se abre avisa que se vio (`POST /api/visits`) → `src/lib/visits.ts` suma uno a los totales del día (tabla `daily_stats`) → `/stats` los muestra.
 
 ## Comandos
 ```sh
@@ -69,6 +71,7 @@ Antes de dar algo por terminado: tests y `ruff` del parser, `npm test`, lint, ty
 - No se guarda el `.aoe2record`, solo el JSON. No se guardan IPs en claro: se usa un HMAC con `IP_HASH_SECRET`.
 - El token de gestión se guarda solo como hash SHA-256; el enlace de gestión lo lleva en el fragmento (`#k=`) para que no llegue al servidor ni a los logs.
 - Texto que viene del replay (nombres, chat) se muestra siempre como texto. El chat del replay incluye avisos del juego (`<player_id,N,0> advanced to the Feudal Age.`, en el idioma de quien grabó): `notices.js` los separa del chat y los usa como hora exacta de llegada a cada edad: nada de `innerHTML` ni `dangerouslySetInnerHTML`.
+- Estadísticas (`/stats`, públicas): solo totales por día. Nada que permita volver a una persona: ni direcciones de páginas (solo la sección), ni qué replay subido se miró, ni países con menos de 5 visitantes (`MIN_COUNTRY`). Las marcas para no contar dos veces (`visit_marks`) y su clave se borran al terminar el día. Si se cuenta algo nuevo, actualizar `/privacy` y "Cómo contamos" en `/stats`.
 - Cuentas: contraseñas solo con scrypt (`src/lib/password.ts`) y token de sesión guardado solo como hash. El email y el jugador vinculado (sin verificar) no se muestran en páginas públicas. Toda ruta que cambia datos de una cuenta empieza con `rejectCrossSite` y filtra por el `userId` de la sesión. Si se guarda algo nuevo del usuario, actualizar `/privacy` y el borrado de cuenta.
 
 **Visor insertado.** `/embed/` es lo único que otros sitios pueden poner en un `<iframe>` (`next.config.ts`). Ahí no van acciones de cuenta, replays subidos ni descargas de Microsoft: solo partidas online ya guardadas. El aviso legal va siempre visible.

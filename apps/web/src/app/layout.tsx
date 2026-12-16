@@ -9,6 +9,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { LegalNotice } from "@/components/LegalNotice";
 import { PlayerSearch } from "@/components/PlayerSearch";
 import { SiteChrome } from "@/components/SiteChrome";
+import { VisitCounter } from "@/components/VisitCounter";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { MESSAGES, REPO_URL, pickLocale } from "@/i18n/messages";
 import { currentSession, publicAccount } from "@/lib/auth";
@@ -66,6 +67,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body>
         <I18nProvider initial={locale}>
           <AccountProvider account={session ? publicAccount(session.user) : null}>
+          <VisitCounter />
           <div className="app">
             <SiteChrome>
             <header className="topbar">
@@ -77,7 +79,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 <Link href="/#upload">{t.nav.upload}</Link>
                 <Link href="/favorites">{t.nav.favorites}</Link>
                 <Link href="/tools">{t.nav.tools}</Link>
-                <a href={REPO_URL}>GitHub</a>
+                <Link href="/stats" className="wide-only">{t.nav.stats}</Link>
+                <a href={REPO_URL} className="wide-only">GitHub</a>
               </nav>
               <PlayerSearch />
               <AccountControls />
@@ -89,9 +92,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <footer className="legal">
               <LegalNotice />
               <p>
-                {t.footer.project} <a href={REPO_URL}>{t.footer.source}</a> · <Link href="/guides">{t.guides.title}</Link> ·{" "}
+                <span className="legal-project">
+                  {t.footer.project} <a href={REPO_URL}>{t.footer.source}</a> ·{" "}
+                </span>
+                <Link href="/guides">{t.guides.title}</Link> ·{" "}
                 <Link href="/maps">{t.catalog.mapsTitle}</Link> · <Link href="/civs">{t.catalog.civsTitle}</Link> ·{" "}
-                <Link href="/privacy">{t.footer.privacy}</Link>
+                <Link href="/stats">{t.nav.stats}</Link> · <Link href="/privacy">{t.footer.privacy}</Link>
               </p>
             </footer>
             </SiteChrome>
