@@ -658,7 +658,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
   const teams = new Set(g.players.map((p) => p.team_id)).size;
 
   return (
-    <div className={`viewer${full ? " full" : ""}${embedPath != null ? " embedded" : ""}`} ref={root}>
+    <div className={`viewer${full ? " full" : ""}${embedPath != null ? " embedded" : ""}`} role="main" ref={root}>
       {embedPath == null && <div className="viewer-info">
         <p className="muted">
           {tr.viewer.summary(data.map.name ?? tr.common.mapNumber(data.map.id), g.players.length, teams)} ·{" "}

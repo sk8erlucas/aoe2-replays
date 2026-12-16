@@ -2,7 +2,7 @@
 // The raw JSON is mostly map tiles and gaia objects, useless for questions
 // about play, so this keeps players, analysis, build orders and commands.
 import { analyze } from './analysis.js';
-import { formatTime } from './engine.js';
+import { formatTime } from './time.js';
 import { playerChat } from './notices.js';
 
 // Commands without a decision worth reading in the summary.

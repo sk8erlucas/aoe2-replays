@@ -19,7 +19,7 @@ import {
   getFirstEncodableAudioCodec,
 } from 'mediabunny';
 import { Renderer } from './render.js';
-import { formatTime } from './engine.js';
+import { formatTime } from './time.js';
 import { GifEncoder } from './gif.js';
 import { visibleFeed } from './notices.js';
 import { AUDIO_BITRATE, BITS_PER_PIXEL, GIF_FPS, VIDEO_ZOOMS, gifSize, videoSize } from './videoPlan.js';

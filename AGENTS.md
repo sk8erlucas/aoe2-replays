@@ -48,6 +48,8 @@ npm run lint -w apps/web && npm run typecheck -w apps/web
 npm run build -w apps/web
 # API contra el build y una base real, que se vacía (por eso tiene que terminar en _test; se crea sola)
 TEST_DATABASE_URL=postgresql://aoe2:aoe2@localhost:5433/aoe2replays_test npm run test:api -w apps/web
+# Velocidad y accesibilidad en celular, contra el build (lo corre el CI; límites en apps/web/lighthouserc.json). Desde apps/web:
+DATABASE_URL=postgresql://aoe2:aoe2@localhost:5433/aoe2replays_test npx -y @lhci/cli@0.17.0 autorun
 ```
 Antes de dar algo por terminado: tests y `ruff` del parser, `npm test`, lint, typecheck, build de la web y, si se tocó la API, los permisos o los encabezados, `test:api` (`apps/web/test-api`, con un parser falso y sin salida a internet). El CI (`.github/workflows/ci.yml`) corre lo mismo y además construye las imágenes de Docker.
 

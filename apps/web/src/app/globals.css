@@ -213,7 +213,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
   background: var(--charcoal);
   isolation: isolate;
 }
-.hero-art { object-fit: cover; object-position: 60% 30%; z-index: -2; }
+.hero-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 30%; z-index: -2; }
 .hero::before {
   content: "";
   position: absolute;
@@ -1276,7 +1276,11 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 .music-control input[type="range"] { width: 80px; accent-color: var(--bronze-light); }
 
 /* Video export (viewer controls) */
-.video-panel { width: min(360px, calc(100vw - 24px)); max-height: calc(100svh - 120px); overflow-y: auto; padding: 14px 16px; bottom: calc(100% + 8px); top: auto; left: 0; right: auto; }
+/* Hangs from the whole bar: from its button, wherever the bar wraps it, it would run
+   off the window. The height left is the window minus the bar (three rows) and the footer. */
+.video-export { position: static; }
+.video-panel { width: min(360px, calc(100vw - 24px)); max-height: calc(100svh - 230px); overflow-y: auto; padding: 14px 16px; bottom: calc(100% + 8px); top: auto; right: 12px; }
+@media (max-width: 760px) { .video-panel { max-height: 60svh; } }
 .video-panel h2 { font-size: 15px; margin: 0 0 10px; }
 .video-panel form, .video-panel fieldset { display: grid; gap: 10px; }
 .video-panel fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }

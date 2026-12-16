@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { Replay, Unit, formatTime, wallTiles } from '../src/engine.js';
+import { Replay, Unit, wallTiles } from '../src/engine.js';
+import { formatTime } from '../src/time.js';
 
 function replayData(timeline, extra = {}) {
   return {

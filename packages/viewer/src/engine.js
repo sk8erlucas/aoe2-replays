@@ -300,12 +300,6 @@ function fixTerrainLegend(terrain) {
   return out;
 }
 
-export function formatTime(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(s / 60);
-  return `${m}:${String(s % 60).padStart(2, '0')}`;
-}
-
 // Spread a group around its target so units don't stack on one point.
 /** Where a relic is at t, and whether it is out of sight (carried, or in a monastery). */
 export function relicAt(r, t) {

@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -8,6 +7,7 @@ import { formatTime } from "@aoe2-replays/viewer";
 import { DemoVideo } from "@/components/DemoVideo";
 import { OverlayShowcase } from "@/components/OverlayShowcase";
 import { PlayerSearch } from "@/components/PlayerSearch";
+import { SizedImage } from "@/components/SizedImage";
 import { Uploader } from "@/components/Uploader";
 import { WatchedMatches } from "@/components/WatchedMatches";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -15,6 +15,8 @@ import { REPO_URL } from "@/i18n/messages";
 import { listOwned, rememberOwned, type OwnedReplay } from "@/lib/owned";
 
 const ROMAN = ["I", "II", "III"];
+/** The screenshots take the whole width on phones and about half of the page on the rest. */
+const SHOT_SIZES = "(max-width: 760px) calc(100vw - 32px), 560px";
 
 export function HomeView({ featured }: { featured: ReactNode }) {
   const router = useRouter();
@@ -28,7 +30,7 @@ export function HomeView({ featured }: { featured: ReactNode }) {
   return (
     <main className="page home">
       <section className="hero">
-        <Image className="hero-art" src="/images/aoe/hero-batalla-1920.webp" alt="" fill priority sizes="100vw" />
+        <SizedImage className="hero-art" src="/images/aoe/hero-batalla" widths={[960, 1920]} alt="" sizes="100vw" priority />
         <div className="hero-content">
           <p className="eyebrow">{h.eyebrow}</p>
           <h1>{h.title}</h1>
@@ -109,9 +111,11 @@ export function HomeView({ featured }: { featured: ReactNode }) {
           ◆
         </div>
         <article className="feature">
-          <Image
+          <SizedImage
             className="feature-shot"
-            src="/images/visor/cerca.webp"
+            src="/images/visor/cerca"
+            widths={[720, 960]}
+            sizes={SHOT_SIZES}
             alt={h.features.close.alt}
             width={960}
             height={600}
@@ -122,9 +126,11 @@ export function HomeView({ featured }: { featured: ReactNode }) {
           </div>
         </article>
         <article className="feature reverse">
-          <Image
+          <SizedImage
             className="feature-shot"
-            src="/images/visor/mapa.webp"
+            src="/images/visor/mapa"
+            widths={[720, 960]}
+            sizes={SHOT_SIZES}
             alt={h.features.map.alt}
             width={960}
             height={480}
@@ -135,9 +141,11 @@ export function HomeView({ featured }: { featured: ReactNode }) {
           </div>
         </article>
         <article className="feature">
-          <Image
+          <SizedImage
             className="feature-shot"
-            src="/images/visor/analisis.webp"
+            src="/images/visor/analisis"
+            widths={[720, 960]}
+            sizes={SHOT_SIZES}
             alt={h.features.analysis.alt}
             width={960}
             height={600}
