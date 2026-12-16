@@ -6,8 +6,7 @@ export const SECTIONS = ["home", "match", "replay", "player", "maps", "civs", "g
 export type Section = (typeof SECTIONS)[number];
 
 /** Where a replay was watched: an online match, an uploaded replay, or the viewer embedded in another site. */
-export const PLAY_KINDS = ["match", "upload", "embed"] as const;
-export type PlayKind = (typeof PLAY_KINDS)[number];
+export type PlayKind = "match" | "upload" | "embed";
 
 const BY_PATH: Record<string, Section> = {
   "": "home",
@@ -34,7 +33,6 @@ export function sectionOf(pathname: string): Section | null {
 }
 
 export const isSection = (v: unknown): v is Section => (SECTIONS as readonly unknown[]).includes(v);
-export const isPlayKind = (v: unknown): v is PlayKind => (PLAY_KINDS as readonly unknown[]).includes(v);
 
 /** Search engines, link previews and monitors that run the page's scripts. Without a user agent it isn't a browser. */
 export function isBot(userAgent: string | null): boolean {

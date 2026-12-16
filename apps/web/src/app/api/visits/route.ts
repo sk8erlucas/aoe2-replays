@@ -1,9 +1,10 @@
-// POST { section } or { play, id }: counts a page view or a replay watched, for
-// /stats. Says nothing back, whether it counted or not.
+// POST { section } or { play, id }: counts a page view or an online match watched,
+// for /stats. Uploaded replays are counted where their data is read, not here.
+// Says nothing back, whether it counted or not.
 import { rejectCrossSite } from "@/lib/auth";
 import { apiError, readJson, withErrors } from "@/lib/http";
-import { isPlayKind, isSection } from "@/lib/statsSummary";
-import { isMatchId, isReplayId } from "@/lib/validate";
+import { isSection } from "@/lib/statsSummary";
+import { isMatchId } from "@/lib/validate";
 import { countPage, countPlay } from "@/lib/visits";
 
 export async function POST(request: Request) {
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     const { section, play, id } = body ?? {};
     if (isSection(section)) {
       await countPage(request, section);
-    } else if (isPlayKind(play) && typeof id === "string" && (play === "upload" ? isReplayId(id) : isMatchId(id))) {
+    } else if ((play === "match" || play === "embed") && typeof id === "string" && isMatchId(id)) {
       await countPlay(request, play, id);
     } else {
       return apiError(400, "bad_request", "Unknown visit.");

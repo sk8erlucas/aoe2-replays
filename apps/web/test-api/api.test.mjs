@@ -791,7 +791,7 @@ test("bots, other sites and anything malformed don't count", async () => {
   const views = await counted("views");
   expect(await visitor("US", "Mozilla/5.0 (compatible; Googlebot/2.1)")({ section: "home" }), 204);
   expect(await visitor("US")({ section: "home" }, { origin: ANOTHER_SITE }), 403, "forbidden");
-  for (const bad of [{}, { section: "/r/secret" }, { play: "match", id: "x" }, { play: "nothing", id: MATCH }, { play: "upload", id: MATCH }]) {
+  for (const bad of [{}, { section: "/r/secret" }, { play: "match", id: "x" }, { play: "nothing", id: MATCH }]) {
     expect(await visitor("US")(bad), 400, "bad_request");
   }
   assert.equal(await counted("views"), views);
@@ -800,16 +800,22 @@ test("bots, other sites and anything malformed don't count", async () => {
 
 test("a replay watched counts once per visitor, and an uploaded one never says which", async () => {
   const watch = visitor("AR");
-  const upload = expect(await browser().upload(), 201).json.id;
+  const owner = browser();
+  const { id: upload, token } = expect(await owner.upload(), 201).json;
+  const read = (b, options) => b.call("GET", `/api/replays/${upload}/data`, { ...options, headers: { "user-agent": PC } });
   const totals = async () => [await counted("plays", "match"), await counted("plays", "upload"), await counted("match", MATCH)];
   const before = await totals();
   for (let i = 0; i < 2; i++) {
     expect(await watch({ play: "match", id: MATCH }), 204);
-    expect(await watch({ play: "upload", id: upload }), 204);
+    expect(await read(owner, { token }), 200);
   }
   // Not stored: nothing was watched.
   expect(await watch({ play: "match", id: "999999999" }), 204);
-  expect(await watch({ play: "upload", id: randomBytes(16).toString("base64url") }), 204);
+  // A private replay doesn't show in the total to whoever can't see it, however they ask.
+  expect(await read(browser()), 404);
+  expect(await watch({ play: "upload", id: upload }), 400, "bad_request");
+  // Counted after answering.
+  for (let i = 0; i < 50 && (await counted("plays", "upload")) === before[1]; i++) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(await totals(), before.map((n) => n + 1));
   assert.equal(await counted("match", "999999999"), 0);
   const stored = JSON.stringify((await site.sql.query("SELECT * FROM daily_stats")).rows) + JSON.stringify((await site.sql.query("SELECT * FROM visit_marks")).rows);

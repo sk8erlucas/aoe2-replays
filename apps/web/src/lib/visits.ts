@@ -99,12 +99,14 @@ export async function countPage(request: Request, section: Section) {
   ]);
 }
 
-/** A replay watched: once a day per visitor and replay. For an uploaded one only the total is kept, never which. */
+/**
+ * A replay watched: once a day per visitor and replay. For an uploaded one only the
+ * total is kept, never which, and it must come from someone allowed to see it.
+ */
 export async function countPlay(request: Request, kind: PlayKind, id: string) {
   const visitor = visitorOf(request.headers);
   if (!visitor) return;
-  const stored = kind === "upload" ? await db().replay.count({ where: { id } }) : await db().match.count({ where: { id } });
-  if (stored === 0) return;
+  if (kind !== "upload" && (await db().match.count({ where: { id } })) === 0) return;
   const day = dayOf(new Date());
   const mark = marksFor(day, `play:${id}`, visitor);
   await add(day, [

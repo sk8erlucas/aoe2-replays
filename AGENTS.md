@@ -24,7 +24,7 @@ Flujos:
 - Subida: navegador → `POST /api/replays` (web) → `POST /parse` (parser) → la web guarda el JSON comprimido con gzip en Postgres (tabla `replays`, privado) → `/r/<id>` lo reproduce.
 - Partida online: `/p/<profileId>` lista partidas (aoe2companion, con caché) → `POST /api/matches/<matchId>` descarga el ZIP de Microsoft, lo parsea y lo guarda una vez (tabla `matches`, público) → `/m/<matchId>` lo reproduce.
 - Cuentas (opcionales): `/register` y `/login` → sesión en Postgres con cookie `httpOnly` (`src/lib/auth.ts`). `/account` vincula el jugador y los seguidos. La campanita (`GET /api/notifications`) busca partidas nuevas mientras el usuario está en la web, no en segundo plano.
-- Estadísticas: cada página avisa su sección y cada replay que se abre avisa que se vio (`POST /api/visits`) → `src/lib/visits.ts` suma uno a los totales del día (tabla `daily_stats`) → `/stats` los muestra.
+- Estadísticas: cada página avisa su sección y cada partida online que se abre avisa que se vio (`POST /api/visits`; los replays subidos se cuentan al entregar sus datos, después del control de acceso) → `src/lib/visits.ts` suma uno a los totales del día (tabla `daily_stats`) → `/stats` los muestra.
 
 ## Comandos
 ```sh

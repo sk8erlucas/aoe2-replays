@@ -11,7 +11,6 @@ import { ShareMenu } from "@/components/ShareMenu";
 import { errorText, useI18n } from "@/i18n/I18nProvider";
 import { forgetOwned, rememberOwned, tokenFor } from "@/lib/owned";
 import { readReplayJson } from "@/lib/replayJson";
-import { sendVisit } from "@/lib/sendVisit";
 
 type Meta = {
   id: string;
@@ -81,7 +80,6 @@ export default function ReplayPage() {
         }
         if (cancelled) return;
         setLoad({ kind: "ready", meta, data, token: meta.tokenValid ? token : null });
-        sendVisit({ play: "upload", id });
       } catch (err) {
         if (!cancelled) setLoad({ kind: "error", message: err instanceof Error ? err.message : String(err) });
       }
