@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 16/12/2026 (segunda tanda)
+- **Economía del motor** ([42](./42-economia-y-peleas.md)): recolección y costos según mejoras y civilización, comercio de carretas y barcos, viajes a depositar que rodean edificios y jabalíes que persiguen al aldeano. Pasado el minuto 40, la diferencia típica con los recursos reales baja de 423 a 239. Medidor nuevo: `tools/measure/stock.mjs`.
+- **Peleas** ([42](./42-economia-y-peleas.md)): los soldados van a buscar al que les pega desde lejos, la altura cuenta, y las unidades convertidas siguen con su dueño nuevo.
+
 ## Hecho el 16/12/2026
 - **Estadísticas públicas en `/stats`** ([41](./41-estadisticas-y-rendimiento.md)): visitas, replays vistos, mapa de visitantes por país, partidas más vistas, secciones, dispositivo, idioma, subidas, descargas y cuentas. Medición propia, sin cookies ni terceros, y solo con totales por día.
 - **Portada más liviana en celular** ([41](./41-estadisticas-y-rendimiento.md)): la imagen principal aparece en 1,9 s en vez de 3,7 s (red móvil simulada). Lighthouse corre en el CI.
