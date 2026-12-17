@@ -9,7 +9,10 @@
 // Resources are consumed by villagers told to gather them, at estimated rates
 // (what each tree, mine, bush or animal holds is the game's, from game-data.json);
 // when one runs out they move on to the nearest of the same kind, like in-game.
-// Gatherers are drawn walking their loads to the nearest drop site and back.
+// Gatherers are drawn walking their loads to the nearest drop site and back,
+// around what stands in between. The rates follow each player's upgrades and
+// civilization bonuses, as do costs (gatherRate, costAt). Carts and cogs sent to
+// someone else's market go back and forth and bring gold home (#trade).
 // Orders on animals become hunting or herding, orders on enemies an attack of a
 // fixed length (the replay never says who won), and deleted objects disappear.
 // Castles, towers and town centers shoot at enemies in range, and archers and
@@ -26,7 +29,8 @@
 // than those fall, and the ones the fights missed fall too (#settleLosses).
 // Animals only move in the replay through the clicks on them: an order on an
 // animal says where it was right then, so it walks there (a boar lured to the
-// town center, a sheep pushed home). Animals are food shared by everyone eating
+// town center, a sheep pushed home). In between, a boar goes after the villager
+// who shot it (#chaseHunters). Animals are food shared by everyone eating
 // them; when one is finished its eaters move on to the nearest of the same kind.
 // An animal is brought down before it is eaten: hunters shoot it from their
 // range (the game's hunter attack against its hit points and armour), then the
@@ -60,7 +64,7 @@ import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
   FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS,
-  ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
+  ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
 import { NavGrid, tileSides } from './pathing.js';
@@ -196,6 +200,7 @@ const TREBUCHET_UNPACKED = 42;
 // selected before (a MOVE can't be for a barracks; its gather point is GATHER_POINT).
 const BUILDING_COMMANDS = new Set(['DE_QUEUE', 'RESEARCH', 'GATHER_POINT', 'DE_MULTI_GATHERPOINT', 'BUY', 'SELL', 'DE_TRANSFORM', 'DE_107_B']);
 const GATHER_STEP_MS = 1000;
+const RATE_STEP_MS = 10_000; // how often gatherers look whether an upgrade made them faster
 const OBSTACLE_STEP_MS = 2000; // how often buildings that went up or fell are looked for
 const GRID_CELL = 4; // tiles per spatial-grid cell for resource lookups
 // Buildings units walk over (the game's data: they don't obstruct), or that move.
@@ -311,6 +316,29 @@ export function relicAt(r, t) {
   return at;
 }
 
+// A way on foot or by sea: its corners, the first one where it starts, and how long it is.
+function routeOf(points) {
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  return { points, length };
+}
+
+// `walked` tiles along a route: where that is, and the way it heads there.
+function alongRoute({ points }, walked) {
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i].x - points[i - 1].x;
+    const dy = points[i].y - points[i - 1].y;
+    const d = Math.hypot(dx, dy);
+    if (walked > d && i < points.length - 1) {
+      walked -= d;
+      continue;
+    }
+    const k = d > 0 ? Math.min(1, walked / d) : 0;
+    return { x: points[i - 1].x + dx * k, y: points[i - 1].y + dy * k, dx, dy };
+  }
+  return { ...points[0], dx: 0, dy: 0 };
+}
+
 export function formationOffset(index) {
   if (index === 0) return [0, 0];
   const ring = Math.ceil((Math.sqrt(index + 1) - 1) / 2);
@@ -393,6 +421,8 @@ export class Unit {
     this.garrison = undefined;
     this.inside = undefined; // transports and rams: who was in it, like a building's
     this.garrisoned = undefined;
+    this.trade = undefined; // carts and cogs: the route they are on (#trade)
+    this.sold = undefined; // carts and cogs: [{ t, gold }] brought home, chronological
     this.landing = undefined; // a transport told to unload: where, until it gets there
     this.farm = undefined;
     this.placedAt = undefined;
@@ -591,9 +621,16 @@ const MAX_ARROWS = 25;
 const SOCIETY = /^(Castle|Wonder)$/;
 const costSum = (c) => (c ? c[0] + c[1] + c[2] + c[3] : 0);
 // Game attribute ids of the effect commands attributeAt applies.
-const FX_ATTRIBUTE = { los: 1, speed: 5, range: 12, carry: 14 };
+const FX_ATTRIBUTE = { los: 1, speed: 5, range: 12, work: 13, carry: 14, food: 103, wood: 104, gold: 105, stone: 106, price: 100 };
+const COSTS = ['food', 'wood', 'gold', 'stone'];
+// The villager task unit that does each job: the game's work rates, loads and
+// their upgrades are by task unit (the female ones have the same).
+const TASK_UNIT = { tree: 123, gold: 579, stone: 124, berries: 120, hunt: HUNTER, shepherd: 592, farm: 259, fish: 56 };
+const BASE_RATE = { ...GATHER_RATES, hunt: MEAT_RATE, shepherd: HERD_RATE, farm: FARM_RATE };
 // Farther than this from any drop site (tiles), no trips are drawn.
 const TRIP_MAX = 15;
+// A way to the drop site this many times longer than straight isn't taken. Estimated.
+const TRIP_DETOUR = 2;
 const VILLAGER_JOB = {
   tree: 'wood', gold: 'gold', stone: 'stone', berries: 'food', farm: 'food', hunt: 'food', shepherd: 'food', fish: 'food',
   build: 'build', attack: 'other',
@@ -615,6 +652,10 @@ const FISHING_CLASS = 21;
 const TRANSPORT_CLASS = 20;
 const COG_CLASS = 2;
 const DOCK = /^(Dock|Harbor|Port|Shipyard)\b/;
+const MARKET = /^Market/;
+const TRADE_STOP_MS = 2000; // at each end, at least (estimated)
+const VILLAGER = 83;
+const VILLAGER_CLASS = 4;
 const FISH_TRAP = 'Fish Trap';
 const FISHING_SHIP = 13;
 const GALLEY = 539;
@@ -623,6 +664,10 @@ const FISHING_CARRY = 15;
 const FISHING_TRIP_MAX = 40;
 // A fish is eaten from this near (tiles): it is in the water, a villager's feet aren't.
 const FISH_REACH = 2.5;
+// How far behind a boar gives up (tiles). Estimated.
+const CHASE_REACH = 12;
+// A villager sent off this near to the boar it was sent to had shot it. Estimated.
+const LURE_REACH = 8;
 // An ID with this many times more clicks on water than on land is a ship, and the
 // other way around a land unit. Measured on a Graupel 4v4.
 const SIDE_SHARE = 2;
@@ -721,6 +766,8 @@ export class Replay {
     this.wallBuilder = new Map(); // villager id -> the wall line it is building
     this.gateGuess = new Map(); // unknown id locked or unlocked (GATE) -> the gate taken for it (#guessGate)
     this.wounded = new Set(); // units and buildings short of hit points (see #heal)
+    this.earlyRallies = new Map(); // unknown building ID -> gather points set on it (#nameBuilding)
+    this.traders = new Set(); // carts and cogs on a trade route (#trade)
     this.repairers = new Map(); // villager -> { target, t } it was sent to repair
     this.lures = []; // first time villagers are sent to each boar or the like: { t, player, name }
     this.farmers = new Map(); // farm -> the villager last sent to farm it
@@ -743,6 +790,8 @@ export class Replay {
     this.landings = []; // transports on their way to unload: { carrier, t, orderT, landing }
     this.boarding = []; // waiting for a transport to come for them: { unit, carrier, inside }
     this.trapWork = []; // fishing at a trap: { work, trap }
+    this.chases = new Set(); // boars and the like after the villager who shot them: food (#chaseHunters)
+    this.newFarmers = []; // not yet on their farm: { unit, work } (see #planTrip)
     this.farmWork = []; // farming: { work, farm, unit }
     this.groundFire = new Map(); // unit shooting at the ground now -> { t, x, y, range, next, tree }
     this.groundShots = new Map(); // unit -> [{ t, x, y }]: every attack ground order it got, for the shots
@@ -1029,7 +1078,7 @@ export class Replay {
   }
 
   #addUnit(unit) {
-    unit.speed = this.game?.units?.[unit.typeId]?.speed ?? SPEEDS[this.objectName(unit.typeId)] ?? DEFAULT_SPEED;
+    unit.speed = this.game?.units?.[unit.typeId]?.speed ?? (this.game?.animals?.[unit.typeId]?.speed || undefined) ?? SPEEDS[this.objectName(unit.typeId)] ?? DEFAULT_SPEED;
     // Units and animals walk on land, ships sail on water. Nature's that start on
     // water go straight wherever they are clicked.
     if (this.nav) {
@@ -1519,6 +1568,14 @@ export class Replay {
         if (unit) {
           if (unit.garrison && unit.player === e.player) this.#outside(unit, e.t);
           if (unit.garrisoned?.size && unit.player === e.player) this.#castOff(unit, e.t);
+          // Taken away from a boar it was about to shoot: it had, and the engine's
+          // walk is a little late.
+          const prey = e.type === 'MOVE' ? this.gatherers.get(unit) : null;
+          if (prey?.animal) {
+            const from = unit.positionAt(e.t);
+            const at = prey.animal.positionAt(e.t);
+            if (Math.hypot(at.x - from.x, at.y - from.y) <= LURE_REACH) this.#provoke(prey, unit);
+          }
           this.#stopGathering(unit, e.t);
           unit.lastOrderT = e.t;
           this.repairers.delete(unit);
@@ -1534,10 +1591,14 @@ export class Replay {
       if (e.type === 'GATHER_POINT' || e.type === 'DE_MULTI_GATHERPOINT') {
         for (const id of ids) {
           const building = this.buildingById.get(id);
-          if (!building) continue;
           if (e.x == null) continue;
-          building.rally = { targetId: e.target_id, x: e.x, y: e.y };
-          (building.rallyPoints ??= []).push({ t: e.t, x: e.x, y: e.y });
+          const point = { t: e.t, targetId: e.target_id, x: e.x, y: e.y };
+          if (building) this.#rallyTo(building, point);
+          else {
+            // Set before the building was ever queued in: kept until its ID is known.
+            if (!this.earlyRallies.has(id)) this.earlyRallies.set(id, []);
+            this.earlyRallies.get(id).push(point);
+          }
         }
       }
 
@@ -1979,6 +2040,10 @@ export class Replay {
   #engage(unit, e, i) {
     const t = e.t;
     if (unit.player <= 0) return false; // herded animals move with their herder's orders, they never fight
+    if (this.#kindOf(unit) === 'trade') {
+      const place = this.buildingById.get(e.target_id) ?? this.#bindClicked(e);
+      if (place && place.removedAt > t && this.#trade(unit, place, t, i)) return true;
+    }
     // Fishing, trade and transport: their orders on fish, markets or docks are not attacks.
     if (/Fishing|Trade|Transport/.test(this.objectName(unit.typeId))) {
       const trap = this.#kindOf(unit) === 'fishing' ? this.buildingById.get(e.target_id) ?? this.#bindClicked(e) : null;
@@ -2053,6 +2118,72 @@ export class Replay {
     }
     this.#buildThen(unit, place, t);
     return true;
+  }
+
+  // A cart sent (or gathered) to someone else's market, or a cog to their dock,
+  // goes back and forth between it and its own nearest one until told something
+  // else, and brings gold home every round, as in the game.
+  #trade(unit, place, t, i) {
+    const cls = this.game?.units?.[unit.typeId]?.class;
+    const kind = cls === COG_CLASS || this.isShip(unit.typeId) ? DOCK : MARKET;
+    if (place.player <= 0 || place.player === unit.player || !kind.test(this.objectName(place.typeId))) return false;
+    const home = this.#ownNearest(unit, kind, t);
+    this.#approach(unit, t, place, place.size / 2 + MELEE_STOP, i);
+    if (!home) return true;
+    unit.trade = { home, away: place, kind, i, back: false, orderT: unit.lastOrderT, arrives: unit.arrivalT() };
+    this.traders.add(unit);
+    return true;
+  }
+
+  #ownNearest(unit, kind, t) {
+    const at = unit.positionAt(t);
+    let best = null;
+    let bestD = Infinity;
+    for (const b of this.buildings) {
+      if (b.player !== unit.player || b.removedAt <= t || b.startT + b.buildTime > t || !kind.test(this.objectName(b.typeId))) continue;
+      const d = Math.hypot(b.x - at.x, b.y - at.y);
+      if (d < bestD) {
+        best = b;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  // Carts and cogs that got to one end of their route turn back to the other.
+  #tradeOn(now) {
+    for (const unit of this.traders) {
+      const { trade } = unit;
+      if (unit.lastOrderT !== trade.orderT || unit.removedAt <= now || (this.resignedAt.get(unit.player) ?? Infinity) <= now) {
+        this.traders.delete(unit);
+        unit.trade = null;
+        continue;
+      }
+      if (trade.arrives > now) continue;
+      if (trade.back) (unit.sold ??= []).push({ t: now, gold: this.#tradeGold(unit, trade, now) });
+      trade.back = !trade.back;
+      if (trade.back && trade.home.removedAt <= now) trade.home = this.#ownNearest(unit, trade.kind, now);
+      const to = trade.back ? trade.home : trade.away;
+      if (!to || to.removedAt <= now) {
+        this.traders.delete(unit);
+        unit.trade = null;
+        continue;
+      }
+      this.#approach(unit, now, to, to.size / 2 + MELEE_STOP, trade.i, true);
+      // Already there (no way to it, or side by side): not a round every second.
+      trade.arrives = Math.max(now + TRADE_STOP_MS, unit.arrivalT());
+    }
+  }
+
+  // The farther apart the two markets, the more it pays, and more than in
+  // proportion; Caravan and the like make it pay the same for a shorter trip.
+  #tradeGold(unit, { home, away }, now) {
+    const d = Math.max(0, Math.hypot(home.x - away.x, home.y - away.y) - (home.size + away.size) / 2);
+    const size = this.data.map?.size || 200;
+    const type = unit.typeAt(now);
+    const base = this.game?.work?.[type];
+    const better = base ? this.attributeAt(unit.player, type, 'work', now, { base }) / base : 1;
+    return TRADE_GOLD * better * d * (d / size + 0.3);
   }
 
   // A villager sent to something of its side that the engine's fights left short
@@ -2379,6 +2510,33 @@ export class Replay {
     unit.activities[unit.activities.length - 1].prey = food.animal;
   }
 
+  #provoke(food, unit) {
+    if (food.retarget || food.chasing || food.hp <= 0) return;
+    food.chasing = unit;
+    this.chases.add(food);
+  }
+
+  // A boar (or the like) goes after the villager who shot it first, until it is
+  // brought down, gets too far behind or the villager goes inside: then it stays
+  // where it is. That is how players take one to their town center.
+  #chaseHunters(now) {
+    for (const food of this.chases) {
+      const { animal, chasing: unit } = food;
+      const at = animal.positionAt(now);
+      const to = unit.positionAt(now);
+      const d = Math.hypot(to.x - at.x, to.y - at.y);
+      const over = food.hp <= 0 || animal.removedAt <= now || unit.removedAt <= now || d > CHASE_REACH || unit.hiddenAt(now);
+      if (over) {
+        this.chases.delete(food);
+        food.chasing = null;
+        if (at.moving) animal.moveTo(now, at.x, at.y);
+      } else if (d > MELEE_STOP * 2) {
+        const k = (d - MELEE_STOP) / d;
+        animal.moveTo(now, at.x + (to.x - at.x) * k, at.y + (to.y - at.y) * k);
+      }
+    }
+  }
+
   // Brought down: a carcass from now, which rots if nobody eats it (#rotCarcasses).
   #downed(food, now) {
     food.animal.killedAt = Math.min(food.animal.killedAt, now);
@@ -2542,7 +2700,9 @@ export class Replay {
 
   #farm(unit, farm, t) {
     unit.startActivity(t, 'farm');
-    this.farmWork.push({ work: unit.activities[unit.activities.length - 1], farm, unit });
+    const work = unit.activities[unit.activities.length - 1];
+    this.farmWork.push({ work, farm, unit });
+    if (unit.nav) this.newFarmers.push({ unit, work });
     this.farmers.set(farm, unit);
     unit.farm = farm;
   }
@@ -2748,7 +2908,7 @@ export class Replay {
       && b.t >= from && b.t <= to && b.removedAt > t);
     if (building) {
       building.id = id;
-      this.buildingById.set(id, building);
+      this.#nameBuilding(id, building);
       this.#anchor(id, building.t);
       return building;
     }
@@ -2789,7 +2949,7 @@ export class Replay {
       return hit;
     }
     hit.id = e.target_id;
-    this.buildingById.set(hit.id, hit);
+    this.#nameBuilding(hit.id, hit);
     this.#anchor(hit.id, hit.t);
     return hit;
   }
@@ -2833,7 +2993,7 @@ export class Replay {
       if (!building) return null;
       building.doneId = id;
     }
-    this.buildingById.set(id, building);
+    this.#nameBuilding(id, building);
     this.#anchor(id, building.id === id ? building.t : Math.min(t, building.startT + building.buildTime));
     return building;
   }
@@ -2855,6 +3015,18 @@ export class Replay {
     }
     if (best) this.gateGuess.set(id, best);
     return best;
+  }
+
+  // A building whose ID is known from now on, with the gather points it was given before.
+  #nameBuilding(id, building) {
+    this.buildingById.set(id, building);
+    for (const point of this.earlyRallies.get(id) ?? []) this.#rallyTo(building, point);
+    this.earlyRallies.delete(id);
+  }
+
+  #rallyTo(building, { t, targetId, x, y }) {
+    building.rally = { targetId, x, y };
+    (building.rallyPoints ??= []).push({ t, x, y });
   }
 
   // With several buildings selected, each unit goes to the one whose queue ends
@@ -3120,7 +3292,7 @@ export class Replay {
       const id = firstId + i;
       if (b.id != null || this.buildingById.has(id) || this.unitById.has(id)) return;
       b.id = id;
-      this.buildingById.set(id, b);
+      this.#nameBuilding(id, b);
     });
     this.#anchor(firstId, line.t);
   }
@@ -3277,6 +3449,7 @@ export class Replay {
         }
       }
       if (this.boarding.length) this.#boardWaiting(now);
+      if (this.traders.size) this.#tradeOn(now);
       for (const [unit, resource] of this.gatherers) {
         if (unit.removedAt <= now) {
           this.gatherers.delete(unit);
@@ -3314,10 +3487,15 @@ export class Replay {
         }
         if (alive) {
           resource.hp -= this.#huntDamage(resource) * (GATHER_STEP_MS / 1000);
+          this.#provoke(resource, unit);
           if (resource.hp <= 0) this.#downed(resource, now);
           continue;
         }
-        const rate = animal ? MEAT_RATE : unit.activities[unit.activities.length - 1]?.rate ?? GATHER_RATES[resource.category] ?? 0;
+        const job = unit.activities[unit.activities.length - 1];
+        if (job?.route === undefined && DROP_OFF[job?.kind] && unit.nav && unit.nav !== this.nav.water) this.#planTrip(unit, job, at, now);
+        const rate = this.gatherRate(unit.player, animal ? resource.kind : resource.category, now - (now % RATE_STEP_MS), {
+          own: animal ? undefined : job?.rate, ship: !animal && resource.category === 'fish' && this.isShip(unit.typeId),
+        });
         resource.remaining -= rate * (GATHER_STEP_MS / 1000);
         if (animal) {
           resource.eatenAt = now;
@@ -3328,6 +3506,15 @@ export class Replay {
           if (resource.category === 'tree') this.#felled(resource);
           if (animal) animal.removedAt = Math.min(animal.removedAt, now);
         }
+      }
+      if (this.chases.size) this.#chaseHunters(now);
+      if (this.newFarmers.length) {
+        this.newFarmers = this.newFarmers.filter(({ unit, work }) => {
+          if (work.t1 <= now || unit.removedAt <= now) return false;
+          const at = unit.positionAt(now);
+          if (!at.moving) this.#planTrip(unit, work, at, now);
+          return at.moving;
+        });
       }
       this.#rotCarcasses(now);
       if (this.groundFire.size) this.#fireAtGround(now);
@@ -4073,14 +4260,14 @@ export class Replay {
   attributeAt(player, typeId, attr, now, { building = false, base } = {}) {
     const data = building ? this.game?.buildings?.[typeId] : this.game?.units?.[typeId];
     const start = base ?? data?.[attr];
-    if (start === undefined || !data) return start;
+    if (start === undefined || (!data && attr !== 'work' && attr !== 'carry')) return start;
     const done = this.#effectsDone(player, now);
     const key = `${player}:${building ? 'b' : 'u'}${typeId}:${attr}:${start}:${done.length}`;
     this.attrCache ??= new Map();
     const hit = this.attrCache.get(key);
     if (hit !== undefined) return hit;
     const id = FX_ATTRIBUTE[attr];
-    const cls = data.class;
+    const cls = data?.class ?? VILLAGER_CLASS; // the task units aren't among those trained
     let v = start;
     for (const fx of done) {
       for (const [type, unit, klass, a, amount] of fx) {
@@ -4092,6 +4279,57 @@ export class Replay {
     }
     this.attrCache.set(key, v);
     return v;
+  }
+
+  /**
+   * What one villager (or fishing ship) brings in a game second at `now`, walks
+   * included. The estimated rates are for no upgrades: the work goes by the
+   * game's rate and load, with the player's upgrades and its civilization's
+   * bonuses, and the walk between loads by their speed. `own`: the rate of the job, if
+   * it isn't the usual one.
+   */
+  gatherRate(player, kind, now, { own, ship = false } = {}) {
+    if (own != null || ship) return this.#rateNow(player, kind, now, own, ship);
+    // Asked for every villager every second: worked out once per moment.
+    if (this.rateMemo?.now !== now) this.rateMemo = { now, players: new Map() };
+    let known = this.rateMemo.players.get(player);
+    if (!known) this.rateMemo.players.set(player, (known = new Map()));
+    let rate = known.get(kind);
+    if (rate === undefined) known.set(kind, (rate = this.#rateNow(player, kind, now)));
+    return rate;
+  }
+
+  #rateNow(player, kind, now, own = null, ship = false) {
+    const start = own ?? BASE_RATE[kind] ?? 0;
+    const type = ship ? FISHING_SHIP : TASK_UNIT[kind];
+    const work = ship ? 1 : this.game?.work?.[type];
+    if (!work || !start) return start;
+    const rate = this.attributeAt(player, type, 'work', now, { base: work });
+    if (ship) return start * rate;
+    const load = this.game.carry?.[type] ?? CARRY;
+    const walk = Math.max(0, load / start - load / work); // seconds between loads
+    const carry = this.attributeAt(player, type, 'carry', now, { base: load });
+    const pace = this.game.units?.[VILLAGER]?.speed;
+    const faster = pace ? this.attributeAt(player, VILLAGER, 'speed', now) / pace : 1;
+    return carry / (carry / rate + walk / faster);
+  }
+
+  /**
+   * What a unit, building or piece of wall costs a player at `now`: [food, wood,
+   * gold, stone], with its researches and civilization's discounts. Null if unknown.
+   */
+  costAt(player, typeId, now, building = false) {
+    const cost = (building ? this.game?.buildings : this.game?.units)?.[typeId]?.cost;
+    if (!cost) return null;
+    return cost.map((base, i) => {
+      if (!base && !building) {
+        // Some swap one resource for another (Kamandaran: archers for wood).
+        const added = this.attributeAt(player, typeId, COSTS[i], now, { base: 0 });
+        return Math.max(0, Math.round(added));
+      }
+      const own = this.attributeAt(player, typeId, COSTS[i], now, { building, base });
+      return Math.max(0, Math.round(this.attributeAt(player, typeId, 'price', now, { building, base: own })));
+    });
   }
 
   // Effect lists in force for a player at `now`: its civilization's bonuses
@@ -4915,9 +5153,12 @@ export class Replay {
     const dx = site.x - at.x;
     const dy = site.y - at.y;
     const d = Math.hypot(dx, dy);
-    const walkTiles = d - site.size / 2 - 0.5;
-    if (walkTiles < 1) return null;
-    const rate = (a.kind === 'hunt' || a.kind === 'shepherd' ? MEAT_RATE : a.kind === 'farm' ? FARM_RATE : GATHER_RATES[a.kind] ?? 0.33) * RAW_RATE;
+    const straight = d - site.size / 2 - 0.5;
+    if (straight < 1) return null;
+    const route = a.route ?? routeOf([at, { x: at.x + (dx * straight) / d, y: at.y + (dy * straight) / d }]);
+    const walkTiles = route.length;
+    const raw = this.game?.work?.[TASK_UNIT[a.kind]];
+    const rate = raw ? this.attributeAt(u.player, TASK_UNIT[a.kind], 'work', t, { base: raw }) : (BASE_RATE[a.kind] ?? 0.33) * RAW_RATE;
     const type = u.typeAt(t);
     const carry = this.attributeAt(u.player, type, 'carry', t, { base: this.game?.carry?.[a.kind === 'hunt' ? HUNTER : type] ?? CARRY }) ?? CARRY;
     const speed = this.attributeAt(u.player, type, 'speed', t) ?? u.speed;
@@ -4930,47 +5171,44 @@ export class Replay {
     if (phase < work) return null;
     const out = phase < work + walk;
     const k = out ? (phase - work) / walk : 1 - (phase - work - walk) / walk;
-    const reach = walkTiles / d;
+    const on = alongRoute(route, walkTiles * k);
     return {
-      x: at.x + dx * reach * k,
-      y: at.y + dy * reach * k,
+      x: on.x,
+      y: on.y,
       moving: true,
       trip: true,
       loaded: out, // on its way to the drop site, with its load
-      dir: out ? { dx, dy } : { dx: -dx, dy: -dy },
+      dir: out ? { dx: on.dx, dy: on.dy } : { dx: -on.dx, dy: -on.dy },
     };
+  }
+
+  // The way a gatherer takes its loads, around the buildings standing when it
+  // starts (the grid is the moment's: asked later it would have others).
+  #planTrip(u, a, at, now) {
+    a.drop = this.#dropSite(u, a.kind, at, now);
+    a.route = null;
+    if (!a.drop) return;
+    const { x, y, size } = a.drop;
+    const d = Math.hypot(x - at.x, y - at.y);
+    const straight = d - size / 2 - 0.5;
+    if (straight < 1) return;
+    const route = routeOf([{ x: at.x, y: at.y }, ...u.nav.path(at.x, at.y, at.x + ((x - at.x) * straight) / d, at.y + ((y - at.y) * straight) / d)]);
+    // All the way around a wood: some gap the engine doesn't have was there.
+    if (route.length <= straight * TRIP_DETOUR + 3) a.route = route;
   }
 
   // The same for a fishing ship, around the coast.
   #sailTrip(u, a, at, site, t) {
-    if (a.route === undefined) {
-      const points = [{ x: at.x, y: at.y }, ...this.nav.water.path(at.x, at.y, site.x, site.y)];
-      let length = 0;
-      for (let i = 1; i < points.length; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      a.route = { points, length };
-    }
-    const { points, length } = a.route;
+    a.route ??= routeOf([{ x: at.x, y: at.y }, ...this.nav.water.path(at.x, at.y, site.x, site.y)]);
+    const { length } = a.route;
     if (length < 1) return null;
     const work = (FISHING_CARRY / ((a.rate ?? GATHER_RATES.fish) * RAW_RATE)) * 1000;
     const sail = (length / Math.max(0.1, this.attributeAt(u.player, u.typeAt(t), 'speed', t) ?? u.speed)) * 1000;
     const phase = (t - a.t0) % (work + 2 * sail);
     if (phase < work) return null;
     const out = phase < work + sail;
-    let left = length * (out ? (phase - work) / sail : 1 - (phase - work - sail) / sail);
-    for (let i = 1; i < points.length; i++) {
-      const dx = points[i].x - points[i - 1].x;
-      const dy = points[i].y - points[i - 1].y;
-      const d = Math.hypot(dx, dy);
-      if (left > d && i < points.length - 1) {
-        left -= d;
-        continue;
-      }
-      const k = d > 0 ? Math.min(1, left / d) : 0;
-      return {
-        x: points[i - 1].x + dx * k, y: points[i - 1].y + dy * k, moving: true, trip: true, dir: out ? { dx, dy } : { dx: -dx, dy: -dy },
-      };
-    }
-    return null;
+    const { x, y, dx, dy } = alongRoute(a.route, length * (out ? (phase - work) / sail : 1 - (phase - work - sail) / sail));
+    return { x, y, moving: true, trip: true, dir: out ? { dx, dy } : { dx: -dx, dy: -dy } };
   }
 
   #activityRecord(u, t) {
@@ -5029,6 +5267,8 @@ export class Replay {
       }
       if (u.hidden.length && u.hiddenAt(t)) continue; // inside a building
       const at = u.positionAt(t);
+      // Back and forth on its route: no line to where it goes.
+      if (at.moving && u.sold && u.segmentAt(t).auto) at.trip = true;
       units.push({ unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) });
     }
     const buildings = [];

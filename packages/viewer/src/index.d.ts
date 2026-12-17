@@ -30,6 +30,8 @@ export class Unit {
   fell: boolean;
   /** It fell in a fight the engine worked out (its hit points ran out). */
   killed?: boolean;
+  /** The gold a trade cart or cog brought home, each round (estimated). */
+  sold?: Array<{ t: number; gold: number }>;
   /** The orders show it died within this window (see Replay#deathEvidence). */
   fellExact?: { from: number; to: number; t: number };
   /** Hit points left, once it has been hit. */
@@ -125,7 +127,9 @@ export interface GameData {
   /** English names of the units techs upgrade to (no replay command names them). */
   names?: Record<string, string>;
   /** Hunted and herded animals: hit points, armours ([class, amount]) and the carcass object they leave (dead). */
-  animals?: Record<string, { hp: number; arm: Array<[number, number]>; dead?: number }>;
+  animals?: Record<string, { hp: number; arm: Array<[number, number]>; dead?: number; speed?: number }>;
+  /** What a villager at each task, a fishing ship and a cart work at (object type -> rate per second). */
+  work?: Record<string, number>;
   /** A hunting villager's attacks ([class, amount]), reload (s) and range (tiles). */
   hunter?: { atk: Array<[number, number]>; reload: number; range: number };
 }
@@ -229,6 +233,13 @@ export class Replay {
    * Undefined without game data.
    */
   attributeAt(player: number, typeId: number, attr: 'los' | 'speed' | 'carry', now: number, options?: { building?: boolean; base?: number }): number | undefined;
+  /**
+   * What one villager (or fishing ship) brings in per game second at `now`, walks included,
+   * with its player's upgrades and civilization bonuses (estimated). `own`: the job's rate, if not the usual.
+   */
+  gatherRate(player: number, kind: string, now: number, options?: { own?: number; ship?: boolean }): number;
+  /** What a unit or building costs a player at `now`, with its discounts. Null if unknown. */
+  costAt(player: number, typeId: number, now: number, building?: boolean): Cost | null;
   /** Each player's villagers at t by job (estimated). */
   villagerJobsAt(t: number): Map<number, VillagerJobs>;
   /** Each player's stockpile (food + wood + gold + stone) at t as the game had it, or null if the replay lacks it. */

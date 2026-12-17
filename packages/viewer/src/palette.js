@@ -104,11 +104,11 @@ export const RESOURCE_AMOUNTS = {
 };
 
 export const GATHER_RATES = {
-  tree: 0.33,
+  tree: 0.31,
   gold: 0.33,
-  stone: 0.32,
-  berries: 0.28,
-  fish: 0.3,
+  stone: 0.28,
+  berries: 0.3,
+  fish: 0.4,
 };
 // Fishing ships are slower at shore fish and traps (the game's rates, less the trips like the rest).
 export const SHORE_FISH_RATE = 0.17;
@@ -141,6 +141,10 @@ export const MARKET_START_PRICE = 100;
 export const MARKET_STEP = 3;
 // Tributes cost the sender this much on top (Coinage and Banking lower it: not modelled).
 export const TRIBUTE_FEE = 0.3;
+
+// Gold a cart or cog brings home for its gold-making distance (#tradeGold), fitted
+// against the replays' totals: the game doesn't have the formula in its data.
+export const TRADE_GOLD = 0.78;
 
 // How far (tiles) a gatherer looks for the next resource of the same kind.
 export const RETARGET_RADIUS = 8;
@@ -206,7 +210,9 @@ export const SHOT_SPEEDS = { arrow: ARROW_SPEED, stone: 6, boulder: 5, bolt: 11,
 // game second, walks included). The animal disappears when its food runs out.
 export const ANIMAL_FOOD = { Sheep: 100, Goose: 100, Turkey: 100, Llama: 100, Pig: 100, Cow: 150, 'Water Buffalo': 150, Goat: 100, Chicken: 75, Capybara: 100, Deer: 140, Zebra: 140, Ostrich: 140, Guanaco: 140, Boar: 340, Tapir: 340, Elephant: 340, Rhinoceros: 340, Elk: 380, Walrus: 400, 'Polar Bear': 0 };
 export const DEFAULT_ANIMAL_FOOD = 140;
-export const MEAT_RATE = 0.4;
+export const MEAT_RATE = 0.34;
+// Sheep and the like.
+export const HERD_RATE = 0.3;
 // A carcass left with some food rots away in the game; here it vanishes after this long
 // without eaters. Estimated.
 export const CARCASS_ROT_MS = 120_000;

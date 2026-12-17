@@ -16,7 +16,7 @@ Contexto y decisiones: [`docs/CONTEXT.md`](docs/CONTEXT.md), [`docs/DECISIONS.md
 | `packages/shared` | Tipos TypeScript del contrato JSON del parser | Solo tipos |
 | `apps/viewer` | Prototipo estático del visor para depurar, sin build | HTML + JS |
 | `tools/sprites` | Extrae los gráficos del juego a atlas WebP + `manifest.json` (`apps/web/public/sprites`); requiere el juego instalado | Python, numpy, Pillow, genieutils-py |
-| `tools/measure` | Mide el motor del visor contra lo que contó el juego (`object_totals`); correrlo antes y después de tocar el motor | Node |
+| `tools/measure` | Mide el motor del visor contra lo que contó el juego: objetos, bajas y posiciones (`objects.mjs`) y recursos (`stock.mjs`); correrlos antes y después de tocar el motor | Node |
 | `tools/worldmap` | Dibuja el mapa de `/stats` (`apps/web/public/images/world.svg`) con datos de Natural Earth | Node, sin dependencias |
 | `fixtures` | Replays de prueba, **fuera de git** | |
 
