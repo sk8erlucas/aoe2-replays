@@ -1031,7 +1031,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         41: { name: 'Huskarl', category: 'unit' }, 74: { name: 'Militia', category: 'unit' },
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
-        5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' },
+        5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' }, 22: { name: 'Fire Ship', category: 'unit' },
         527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' },
         331: { name: 'Trebuchet (Packed)', category: 'unit' }, 42: { name: 'Trebuchet', category: 'unit' },
       },
@@ -2646,6 +2646,40 @@ test('a demolition ship damages nearby enemies once, including a building at the
   const kept = run([{ t: 5_000, type: 'MOVE', player: 1, object_ids: [150], x: 67, y: 80 }]);
   assert.equal(kept.unitById.get(150).removedAt, Infinity);
   assert.equal(kept.unitById.get(152).hp, undefined);
+});
+
+test('ordinary fighters can still hit back in the combat step they fall', () => {
+  const fighter = { speed: 0.1, class: 22, train: [], hp: 40, arm: [[4, 0]], atk: [[4, 95]], reload: 2, range: 3 };
+  const r = battle([], {
+    duration: 10_000,
+    combat: { units: { 21: fighter } },
+    objects: [
+      { id: 150, player: 1, type_id: 21, x: 70, y: 80 },
+      { id: 151, player: 2, type_id: 21, x: 70.5, y: 80 },
+    ],
+  });
+  assert.ok(r.unitById.get(150).removedAt < Infinity);
+  assert.equal(r.unitById.get(150).removedAt, r.unitById.get(151).removedAt);
+});
+
+test('a fighter killed by splash cannot attack later in the same combat step', () => {
+  const fighter = { speed: 0.1, class: 22, train: [], hp: 40, arm: [[4, 0]], atk: [[4, 95]], reload: 2, range: 3 };
+  const demo = { ...fighter, atk: [[4, 95]], reload: 0, range: 0, blast: [3, 66] };
+  const friendly = { ...fighter, hp: 300, atk: [] };
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 151, x: 70.5, y: 80 },
+  ], {
+    duration: 10_000,
+    combat: { units: { 527: demo, 21: fighter, 22: friendly } },
+    objects: [
+      { id: 150, player: 1, type_id: 527, x: 70, y: 80 },
+      { id: 151, player: 2, type_id: 21, x: 70.5, y: 80 },
+      { id: 152, player: 2, type_id: 21, x: 70, y: 81 },
+      { id: 153, player: 1, type_id: 22, x: 70, y: 82 },
+    ],
+  });
+  assert.ok(r.unitById.get(152).removedAt < Infinity, 'fighter was killed by the blast');
+  assert.equal(r.unitById.get(153).hp, undefined, 'friendly unit took no attack from the dead fighter');
 });
 
 test('an attack on land does not make a ship a land unit', () => {

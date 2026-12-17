@@ -488,6 +488,122 @@ test("the embedded viewer gets the stored match; only the match page tries to do
   assert.equal(site.upstream.requests.length, asked, "refreshed once");
 });
 
+test("temporary parser failures retry, including revision-7 copies that may have been marked prematurely", async () => {
+  for (const [index, failure] of ["INTERNAL", "TIMEOUT"].entries()) {
+    const id = String(510000100 + index);
+    await insertMatch(site.sql, id, new Date(), 7);
+    const request = () => browser().call("GET", `/api/matches/${id}/data`);
+    site.upstream.replays.set(`${id}:1001`, failure);
+    assert.equal(expect(await request(), 200).headers.get("cache-control"), "no-store");
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
+    site.upstream.replays.set(`${id}:1001`, "OPENINGS");
+    assert.match(expect(await request(), 200).headers.get("cache-control"), /max-age/);
+    const refreshed = await site.sql.query("SELECT parser_revision, refresh_failed_revision, players FROM matches WHERE id = $1", [id]);
+    assert.equal(refreshed.rows[0].parser_revision, 8);
+    assert.equal(refreshed.rows[0].refresh_failed_revision, 0);
+    assert.deepEqual(refreshed.rows[0].players[1].opening, ["lumberCamp", "mill", "barracks"]);
+  }
+});
+
+test("a Microsoft outage stays retryable and is not reported as a missing replay", async () => {
+  const id = "510000130";
+  await insertMatch(site.sql, id, new Date(), 7);
+  const b = browser();
+  const path = `/api/matches/${id}/data`;
+  try {
+    for (const [index, status] of [500, 429, 408].entries()) {
+      site.upstream.status = status;
+      assert.equal(expect(await b.call("GET", path), 200).headers.get("cache-control"), "no-store");
+      const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+      assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
+      expect(await b.call("POST", `/api/matches/${510000131 + index}`, { json: { profileId: "1001" } }), 502, "source_unavailable");
+    }
+  } finally {
+    site.upstream.status = 0;
+  }
+  site.upstream.replays.set(`${id}:1001`, "replay");
+  assert.match(expect(await b.call("GET", path), 200).headers.get("cache-control"), /max-age/);
+});
+
+test("a permanent failure keeps the stored data stale without retrying every view", async () => {
+  for (const [index, failure] of ["BROKEN", null].entries()) {
+    const id = String(510000110 + index);
+    await insertMatch(site.sql, id, new Date(), 6);
+    const path = `/api/matches/${id}/data`;
+    if (failure) site.upstream.replays.set(`${id}:1001`, failure);
+    const asked = () => site.upstream.requests.filter((r) => r.includes(`gameId=${id}`)).length;
+    const first = expect(await browser().call("GET", path), 200);
+    assert.equal(first.headers.get("cache-control"), "no-store");
+    assert.deepEqual(JSON.parse(gunzipSync(first.bytes).toString()), parsedReplay());
+    const count = asked();
+    const second = expect(await browser().call("GET", path), 200);
+    assert.equal(second.headers.get("cache-control"), "no-store");
+    assert.equal(asked(), count);
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 8 });
+  }
+});
+
+test("a late refresh and an older writer cannot replace a newer stored revision", async () => {
+  const id = "510000120";
+  await insertMatch(site.sql, id, new Date(), 6);
+  site.upstream.replays.set(`${id}:1001`, "WAIT");
+  let release;
+  let arrived;
+  const waiting = new Promise((resolve) => { arrived = resolve; });
+  site.parser.gate = () => {
+    arrived();
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = browser().call("GET", `/api/matches/${id}/data`);
+  try {
+    await waiting;
+    const newer = { ...parsedReplay(), map: { ...parsedReplay().map, name: "Newer" } };
+    const compressed = gzipSync(JSON.stringify(newer));
+    await site.sql.query("UPDATE matches SET parser_revision = 9, data = $2, players = $3 WHERE id = $1", [id, compressed, JSON.stringify([{ number: 1, apm: 42 }])]);
+    release();
+    const result = expect(await pending, 200);
+    assert.equal(JSON.parse(gunzipSync(result.bytes).toString()).map.name, "Newer");
+    const oldWriter = await site.sql.query("UPDATE matches SET parser_revision = 6, data = $2, players = '[]' WHERE id = $1", [id, gzipSync("{}")]);
+    assert.equal(oldWriter.rowCount, 0, "the database blocks an older process even if it uses unconditional UPDATE");
+    const unrelated = await site.sql.query("UPDATE matches SET map_name = 'Still writable' WHERE id = $1", [id]);
+    assert.equal(unrelated.rowCount, 1);
+    const { rows } = await site.sql.query("SELECT parser_revision, players FROM matches WHERE id = $1", [id]);
+    assert.equal(rows[0].parser_revision, 9);
+    assert.equal(rows[0].players[0].apm, 42);
+  } finally {
+    if (release) release();
+    site.parser.gate = null;
+  }
+});
+
+test("a late failure cannot replace a newer revision's recorded failure", async () => {
+  const id = "510000121";
+  await insertMatch(site.sql, id, new Date(), 6);
+  site.upstream.replays.set(`${id}:1001`, "WAIT BROKEN");
+  let release;
+  let arrived;
+  const waiting = new Promise((resolve) => { arrived = resolve; });
+  site.parser.gate = () => {
+    arrived();
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = browser().call("GET", `/api/matches/${id}/data`);
+  try {
+    await waiting;
+    await site.sql.query("UPDATE matches SET refresh_failed_revision = 9 WHERE id = $1", [id]);
+    release();
+    const result = expect(await pending, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 9 });
+  } finally {
+    if (release) release();
+    site.parser.gate = null;
+  }
+});
+
 const HOUR = 3600_000;
 let nextId = 700_000_000;
 /** A player aoe2companion knows. A new one per test: the site caches what it answers. */

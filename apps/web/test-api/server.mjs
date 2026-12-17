@@ -38,11 +38,18 @@ async function freePort() {
 
 /** The upload marker selects a fixture: default, ACTIVITY, OPENINGS, BROKEN, DOWN or OUTDATED. */
 function fakeParser() {
-  return createServer(async (req, res) => {
+  const state = { gate: null };
+  const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const file = Buffer.concat(chunks);
     const broken = file.includes("BROKEN");
+    if (file.includes("WAIT")) await state.gate?.();
+    if (file.includes("TIMEOUT") || file.includes("INTERNAL")) {
+      res.writeHead(file.includes("TIMEOUT") ? 504 : 500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "parser_error", message: "Try again." } }));
+      return;
+    }
     if (file.includes("DOWN")) {
       res.writeHead(503, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "parser_unavailable", message: "Try again." } }));
@@ -63,6 +70,7 @@ function fakeParser() {
     if (file.includes("OUTDATED")) delete parsed.game.shared_exploration;
     res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : parsed));
   });
+  return { server, state };
 }
 
 /**
@@ -72,7 +80,7 @@ function fakeParser() {
  * them). `down` makes both fail. `requests` has every path asked for.
  */
 function fakeUpstream() {
-  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, requests: [] };
+  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, status: 0, requests: [] };
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://fake");
     state.requests.push(req.url);
@@ -80,7 +88,7 @@ function fakeUpstream() {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (state.down) return json(500, {});
+    if (state.down || state.status) return json(state.status || 500, {});
     if (url.pathname.startsWith("/api.ageofempires.com/")) {
       const replay = state.replays.get(`${url.searchParams.get("gameId")}:${url.searchParams.get("profileId")}`);
       if (replay == null) return json(404, {});
@@ -124,7 +132,7 @@ export async function startSite(seed) {
   await seed(sql);
 
   const parser = fakeParser();
-  const parserPort = await listen(parser);
+  const parserPort = await listen(parser.server);
   const upstream = fakeUpstream();
   const upstreamPort = await listen(upstream.server);
   const port = await freePort();
@@ -168,8 +176,8 @@ export async function startSite(seed) {
       site.kill();
       await closed;
     }
-    parser.closeAllConnections();
-    parser.close();
+    parser.server.closeAllConnections();
+    parser.server.close();
     upstream.server.closeAllConnections();
     upstream.server.close();
     await sql.end();
@@ -186,5 +194,5 @@ export async function startSite(seed) {
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return { origin, sql, stop, log: () => log, upstream: upstream.state };
+  return { origin, sql, stop, log: () => log, upstream: upstream.state, parser: parser.state };
 }

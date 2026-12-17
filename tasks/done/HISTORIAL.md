@@ -2,7 +2,19 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6cc850674897a4509b49dab966e9f448df6a7f3a7048ab42b29e2781a372a37c -->
+
+## Correcciones de revisión del 17/12/2026
+
+- **Replays guardados:** los errores temporales se reintentan; un fallo definitivo queda registrado aparte de la versión de datos guardados. La base impide que una versión anterior sobrescriba una posterior.
+- **Visor:** las unidades eliminadas por daño de área no atacan después de caer en el mismo paso.
+- **Docker:** el contexto del parser también excluye los archivos de entorno.
+
 ## Hecho el 17/12/2026 (segunda tanda)
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Aperturas registradas** ([44](./44-aperturas-y-visor.md)): perfiles, mapas y civilizaciones comparan las primeras órdenes de construcción y abren el build order de cada ejemplo.
 - **Visor y medios** ([44](./44-aperturas-y-visor.md)): menos memoria al asociar IDs, daño cercano de petardos y barcos de demolición, capturas con la orientación actual y herramienta para grabar el navegador.
 - **Parser** ([44](./44-aperturas-y-visor.md)): replays 66.3 y 66.6 de prueba, sin versionarlos en el repo.

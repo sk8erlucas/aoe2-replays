@@ -420,6 +420,7 @@ export class Unit {
     this.damage = undefined;
     this.hitBy = undefined;
     this.killed = undefined;
+    this.killedBySplash = false;
     this.converted = undefined; // a monk took it: it goes on as another Unit of its new player (#convert)
     this.was = undefined; // ...and that one's Unit before it
     this.fellExact = undefined;
@@ -3962,7 +3963,7 @@ export class Replay {
     }
     for (const f of fighters) {
       const { u } = f;
-      if (this.groundFire.has(u)) continue; // shooting at the ground, it looks for nothing else
+      if (u.killedBySplash || this.groundFire.has(u)) continue; // splash victims cannot act later in this step
       if (!u.fight && !u.sweep && !enemyAround(f) && u.activityAt(now) !== 'attack') continue;
       if (u.stanceAt(now) === 'none') continue;
       this.#fight(f, nearest, now);
@@ -4207,7 +4208,10 @@ export class Replay {
         target.removedAt = now;
         target.razed = true;
         target.razedBy = attacker.player;
-      } else this.#kill(target, now);
+      } else {
+        this.#kill(target, now);
+        if (splash) target.killedBySplash = true;
+      }
     }
     if (blast && !splash) this.#blastAround(attacker, target, now);
   }
