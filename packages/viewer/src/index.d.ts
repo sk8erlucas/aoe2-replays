@@ -30,6 +30,8 @@ export class Unit {
   fell: boolean;
   /** It fell in a fight the engine worked out (its hit points ran out). */
   killed?: boolean;
+  /** A monk took it at `removedAt`: it goes on as another Unit, with the same id, of its new player. */
+  converted?: boolean;
   /** The gold a trade cart or cog brought home, each round (estimated). */
   sold?: Array<{ t: number; gold: number }>;
   /** The orders show it died within this window (see Replay#deathEvidence). */

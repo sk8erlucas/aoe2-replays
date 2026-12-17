@@ -20,7 +20,9 @@
 // castle or tower told to shoot at an enemy building keeps at it until it falls.
 // Soldiers also fight on their own by stance (STANCE command; aggressive by
 // default), and on attack-move and patrol, what they meet (#autoFight). Each
-// takes a spot of its own around its target (crowd.js, #takeSpot).
+// takes a spot of its own around its target (crowd.js, #takeSpot). One hit from
+// out of its sight goes after whoever did it. Height counts as in the game.
+// A unit that starts taking orders from an enemy was converted (#conversions).
 // Deaths, while simulating: a soldier left out when its group is ordered again
 // died in between (exact to that window, #deathEvidence); otherwise hit points
 // run out in the fights (#hit: the game's numbers, upgrades and civ bonuses),
@@ -407,6 +409,7 @@ export class Unit {
     this.crowdCell = undefined; // crowd.js
     this.sweep = undefined;
     this.fight = undefined;
+    this.struck = undefined; // the last unit that hit it: { by, t }
     this.targets = undefined;
     this.killedAt = Infinity; // a hunted animal: when it was brought down (a carcass after)
     this.stances = undefined;
@@ -417,6 +420,7 @@ export class Unit {
     this.damage = undefined;
     this.hitBy = undefined;
     this.killed = undefined;
+    this.converted = undefined; // a monk took it: it goes on as another Unit of its new player (#convert)
     this.fellExact = undefined;
     this.garrison = undefined;
     this.inside = undefined; // transports and rams: who was in it, like a building's
@@ -681,6 +685,14 @@ const SHIP_SPREAD = 1.6;
 const MIN_RELOAD = 0.25; // seconds between hits, at least: a fire ship's
 // Attack ground: it stops this far inside its range of the point (tiles).
 const GROUND_FIRE_MARGIN = 0.5;
+const HEIGHT_EDGE = 0.25;
+// How long a soldier keeps after someone out of sight who hit it. Estimated.
+const STRUCK_MS = 10_000;
+const MONK_RANGE = 9; // tiles (the game's)
+// From the order to a conversion, about as long as it takes in the game.
+const CONVERT_MS = 8000;
+// Some orders name -1 (unsigned) among their units.
+const NO_ID = 0xffffffff;
 // The game's blast levels: 0 hurts everything, 1 trees too (onagers), 2 nearby
 // units (mangonels), 3 only the target.
 const FELLS_TREES = 1;
@@ -805,6 +817,7 @@ export class Replay {
     // Who commands each ID, over the whole match.
     this.ownerOfId = new Map();
     for (const e of data.timeline) for (const id of e.object_ids ?? []) if (!this.ownerOfId.has(id)) this.ownerOfId.set(id, e.player);
+    this.conversions = dry ? [] : this.#conversions(data.timeline);
     // Each player's losses as the game counted them (losses.js), if the replay has them.
     this.ledgers = new Map();
     if (!dry && gameData?.units && data.object_totals?.length) {
@@ -1149,6 +1162,47 @@ export class Replay {
     return { seen, fell };
   }
 
+  // Units a monk took over: an ID ordered by one player and later by an enemy of
+  // theirs. When: shortly after the new owner sent someone onto it, or else by
+  // its first order for them. [{ t, id, player }], chronological.
+  #conversions(timeline) {
+    const last = new Map(); // id -> { player, t } of its last order
+    for (const o of this.data.initial_objects) if (o.player > 0) last.set(o.id, { player: o.player, t: 0 });
+    const clicked = new Map(); // `${player}:${id}` -> when that player last sent someone onto it
+    const out = [];
+    for (const e of timeline) {
+      if (e.type === 'ORDER' && e.target_id >= 0) clicked.set(`${e.player}:${e.target_id}`, e.t);
+      if (!UNIT_COMMANDS.has(e.type) && !MILITARY_ORDERS.has(e.type) && e.type !== 'STOP') continue;
+      for (const id of e.object_ids ?? []) {
+        if (id >= NO_ID) continue;
+        const known = last.get(id);
+        if (known && known.player !== e.player && this.#enemies(known.player, e.player)) {
+          const sent = clicked.get(`${e.player}:${id}`);
+          out.push({ t: sent > known.t ? Math.min(e.t, sent + CONVERT_MS) : e.t, id, player: e.player });
+        }
+        last.set(id, { player: e.player, t: e.t });
+      }
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  // Goes on under its new player, from where it stood.
+  #convert({ t, id, player }) {
+    const old = this.unitById.get(id);
+    if (!old || old.player === player || old.removedAt <= t || old.spawnT > t || this.objectCategory(old.typeId) === 'animal') return;
+    const { x, y } = old.positionAt(t);
+    old.removedAt = t;
+    old.converted = true;
+    old.hitBy = undefined; // nobody's kill
+    this.gatherers.delete(old);
+    const unit = this.#addUnit(new Unit({ id, player, typeId: old.typeAt(t), x, y, t, approx: old.approx }));
+    unit.hp = old.hp;
+    if (old.damage?.length) {
+      unit.damage = [t, old.damage.at(-1)];
+      this.wounded.add(unit);
+    }
+  }
+
   // A soldier the orders show died (see #deathEvidence) is gone from then on,
   // already while simulating: it no longer fights, sees or takes room.
   #applyDeath(unit) {
@@ -1419,6 +1473,7 @@ export class Replay {
     for (const [index, e] of this.data.timeline.entries()) {
       yield e.t;
       if (!this.dry) this.#advanceGathering(e.t);
+      while (this.conversions[0]?.t <= e.t) this.#convert(this.conversions.shift());
       if (opened?.has(e) && this.#treesFall(e.t)) this.#fellAround(e.x, e.y, OPENED_RADIUS, e.t);
       let ids = selected(e);
       if (specialOrder(e) === DEQUEUE_ORDER) {
@@ -1880,6 +1935,7 @@ export class Replay {
     const type = unit.typeAt(t);
     const data = this.game?.units?.[type];
     if (!RANGED_CLASSES.has(data?.class)) return MELEE_STOP;
+    if (data.class === MONK_CLASS) return MONK_RANGE;
     return data.range ? Math.max(MELEE_STOP, this.attributeAt(unit.player, type, 'range', t)) : RANGED_STOP;
   }
 
@@ -4070,8 +4126,10 @@ export class Replay {
       const armour = t.arm.get(cls);
       if (armour != null) perHit += Math.max(0, amount - armour);
     }
-    perHit = Math.max(1, perHit) * (a.acc || 100) / 100; // 0: a fire ship's flames, which don't miss
+    perHit = Math.max(1, perHit) * Math.min(100, a.acc || 100) / 100; // 0: a fire ship's flames, which don't miss
+    perHit *= this.#advantage(attacker, target, now);
     target.hitBy = attacker.player; // for the military score
+    if (!building && attacker instanceof Unit && !atGround) target.struck = { by: attacker, t: now };
     const hits = blast ? 1 : (COMBAT_STEP_MS / 1000 / Math.max(MIN_RELOAD, a.reload)) * volleys;
     // A building still going up has the part of its hit points built so far.
     target.hp ??= building ? t.hp * Math.max(0.1, Math.min(1, (now - target.startT) / Math.max(1, target.buildTime))) : t.hp;
@@ -4093,6 +4151,20 @@ export class Replay {
       return;
     }
     this.#kill(target, now);
+  }
+
+  // What the ground changes of a hit: a quarter more from higher ground and a
+  // quarter less from lower, as in the game.
+  #advantage(attacker, target, now) {
+    const from = attacker instanceof Unit ? attacker.positionAt(now) : attacker;
+    const to = target instanceof Unit ? target.positionAt(now) : target;
+    const up = this.#heightAt(from.x, from.y) - this.#heightAt(to.x, to.y);
+    return up > 0 ? 1 + HEIGHT_EDGE : up < 0 ? 1 - HEIGHT_EDGE : 1;
+  }
+
+  #heightAt(x, y) {
+    const { elevation, size } = this.data.map ?? {};
+    return elevation?.length ? elevation[Math.floor(y) * size + Math.floor(x)] ?? 0 : 0;
   }
 
   // Ships aren't in the count of losses, but they are in the count of objects: none
@@ -4230,6 +4302,7 @@ export class Replay {
         if (klass !== -1 && klass !== cls) continue;
         if (attr === 0) st.hp = type === 0 ? amount : type === 4 ? st.hp + amount : st.hp * amount;
         else if (attr === 10) st.reload = type === 0 ? amount : type === 4 ? st.reload + amount : st.reload * amount;
+        else if (attr === 11) st.acc = type === 0 ? amount : type === 4 ? (st.acc ?? 100) + amount : (st.acc ?? 100) * amount;
         else if (attr === 109) st.regen = type === 0 ? amount : type === 4 ? st.regen + amount : st.regen * amount;
         else if (attr === 108) st.heal = type === 0 ? amount : type === 4 ? st.heal + amount : st.heal * amount;
         else if (attr === 8 || attr === 9) {
@@ -4437,10 +4510,13 @@ export class Replay {
       const far = Math.hypot(to.x - at.x, to.y - at.y);
       const fromHome = Math.hypot(to.x - fight.home.x, to.y - fight.home.y);
       const keep = stance === 'stand' ? far <= reach + 0.5
-        : stance === 'defensive' ? fromHome <= DEFENSIVE_CHASE + reach : far <= sight * 1.5;
+        : stance === 'defensive' ? fromHome <= DEFENSIVE_CHASE + reach : far <= sight * 1.5 || u.struck?.by === on && u.struck.t >= now - STRUCK_MS;
       if (keep) target = { u: on, at: to };
     }
     if (!target) target = nearest(entry, stance === 'stand' ? reach + 0.5 : sight);
+    // Nobody in sight, but someone is hitting it from farther away: after them.
+    const by = !target && stance !== 'stand' && u.struck?.t >= now - COMBAT_STEP_MS ? u.struck.by : null;
+    if (by && by.removedAt > now && !by.hiddenAt(now) && (this.isShip(by.typeId) === entry.ship || entry.far)) target = { u: by, at: by.positionAt(now) };
 
     if (!target) {
       if (fight) {

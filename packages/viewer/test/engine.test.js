@@ -3153,3 +3153,57 @@ test('researches and civilization bonuses change what villagers bring and what t
   assert.equal(r.costAt(1, 999, 0), null);
 });
 
+// --- Fights ---
+// An archer of player 2 that shoots from farther than player 1's militia can see.
+const SNIPER = {
+  ...COMBAT,
+  units: {
+    ...COMBAT.units,
+    74: { ...COMBAT.units[74], los: 4 },
+    5: { speed: 0.96, class: 44, train: [], hp: 35, arm: [[4, 0], [3, 0]], atk: [[3, 4]], reload: 4, range: 9, los: 12 },
+  },
+};
+const sniper = ({ timeline = [], map, accuracy = 100 } = {}) => battle([
+  { t: 1000, type: 'ORDER', player: 2, object_ids: [250], target_id: 150, x: 50, y: 50 },
+  ...timeline,
+  { t: 800_000, type: 'MOVE', player: 1, object_ids: [101, 150], x: 15, y: 10 },
+  { t: 800_000, type: 'MOVE', player: 2, object_ids: [200, 250], x: 90, y: 90 },
+], {
+  objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }, { id: 250, player: 2, type_id: 5, x: 58.5, y: 50 }],
+  combat: { ...SNIPER, units: { ...SNIPER.units, 5: { ...SNIPER.units[5], acc: accuracy } } },
+  map,
+});
+
+test('a soldier goes after whoever hits it from out of its sight, unless told to stand', () => {
+  const free = sniper().unitById.get(150).positionAt(20_000);
+  assert.ok(free.x > 55, JSON.stringify(free));
+  const still = sniper({ timeline: [{ t: 500, type: 'STANCE', player: 1, stance_id: 2, object_ids: [150] }] }).unitById.get(150);
+  assert.equal(still.positionAt(20_000).x, 50);
+});
+
+test('hits from higher ground take more, from lower ground less', () => {
+  const lost = (height) => {
+    const elevation = new Array(100 * 100).fill(1);
+    for (let y = 0; y < 100; y++) for (let x = 56; x < 62; x++) elevation[y * 100 + x] = height;
+    const r = sniper({ map: { size: 100, terrain: [], elevation }, timeline: [{ t: 500, type: 'STANCE', player: 1, stance_id: 2, object_ids: [150] }] });
+    return r.unitById.get(150).damage[1];
+  };
+  const same = lost(1);
+  assert.deepEqual([lost(0), lost(2)], [same * 0.75, same * 1.25]);
+});
+
+test('a converted unit goes on under its new player, and is no death', () => {
+  const r = battle([
+    { t: 10_000, type: 'ORDER', player: 2, object_ids: [210], target_id: 150, x: 50, y: 50 },
+    { t: 40_000, type: 'MOVE', player: 2, object_ids: [150], x: 70, y: 70 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }, { id: 210, player: 2, type_id: 125, x: 58, y: 50 }] });
+  const [was, now] = r.units.filter((u) => u.id === 150);
+  assert.deepEqual([was.player, now.player], [1, 2]);
+  assert.equal(was.converted, true);
+  assert.equal(was.removedAt, now.spawnT);
+  assert.ok(now.spawnT > 10_000 && now.spawnT < 40_000, String(now.spawnT));
+  assert.equal(r.unitById.get(150), now);
+  const at = now.positionAt(200_000);
+  assert.ok(Math.hypot(at.x - 70, at.y - 70) < 0.5, `${at.x},${at.y}`);
+  assert.ok(!r.stateAt(100_000).units.some((s) => s.unit === was));
+});
