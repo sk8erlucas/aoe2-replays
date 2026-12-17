@@ -198,4 +198,5 @@ test('a relic a monk left in a monastery still counts after the monk is converte
   assert.equal(r.unitById.get(150).player, 2);
   assert.equal(r.relics.length, 1);
   assert.equal(r.relics[0].player, 1);
+  assert.equal(r.relicsAt(1, 200_000), 1);
 });

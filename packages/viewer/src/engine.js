@@ -4765,7 +4765,7 @@ export class Replay {
       for (const id of ids) {
         const unit = this.#unitAt(id, e.t);
         if (!unit || unit.player !== e.player || this.#isVillager(unit)) continue;
-        a.attackers.add(unit);
+        a.attackers.add(id); // its ID: a converted one is another Unit
         if (SIEGE_CLASSES.has(this.game?.units?.[unit.typeId]?.class) || SIEGE_NAME.test(this.objectName(unit.typeId))) a.siege = true;
       }
       if (e.type === 'ATTACK_GROUND') a.siege = true;
