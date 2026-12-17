@@ -2,6 +2,42 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9873a7e4deb177a6814b4e13de04aef5e090c82d24497ac1f0e9233118476c3b -->
+
+## Correcciones de revisión del 17/12/2026
+
+- **Replays guardados:** los errores temporales se reintentan; un fallo definitivo queda registrado aparte de la versión de datos guardados. La base impide que una versión anterior sobrescriba una posterior.
+- **Visor:** las unidades eliminadas por daño de área no atacan después de caer en el mismo paso.
+- **Docker:** el contexto del parser también excluye los archivos de entorno.
+
+- **Revisión posterior:** los asediadores destruidos por daño de área dejan de atacar en ese paso. Los errores al buscar copias alternativas se reintentan y cada registro de partida tiene una identidad para que una actualización tardía no altere un reemplazo.
+
+- **Reintentos y catálogo:** los fallos de memoria del parser se reintentan y las lecturas del catálogo esperan a que termine una consulta en curso antes de lanzar otra.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:24ee9774a4974a9f0272cb9fdbecd83c3ecea092a5901b1f7f8f416d9978e96c -->
+
+- **Catálogo inmediato:** cada proceso actualiza solo los grupos afectados al guardar, reprocesar o completar los resultados de una partida, sin volver a leer ni agrupar las 5.000 partidas por cada escritura. La consulta completa sigue renovándose cada diez minutos.
+
+- **Carreras de catálogo y resultados:** las escrituras tardías se contrastan después de una recarga; si falla la consulta, se conserva la copia disponible y se reintenta. Los resultados se guardan solo para la misma partida y si no han cambiado desde la lectura.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+- **Descargas y reintentos:** si una copia falla temporalmente se prueban las otras; el límite de tamaño configurable del parser no impide un intento posterior.
+
+## Hecho el 17/12/2026 (segunda tanda)
+
+<!-- /coderabbit-ai-generated:v1 -->
+- **Aperturas registradas** ([44](./44-aperturas-y-visor.md)): perfiles, mapas y civilizaciones comparan las primeras órdenes de construcción y abren el build order de cada ejemplo.
+- **Visor y medios** ([44](./44-aperturas-y-visor.md)): menos memoria al asociar IDs, daño cercano de petardos y barcos de demolición, capturas con la orientación actual y herramienta para grabar el navegador.
+- **Parser** ([44](./44-aperturas-y-visor.md)): replays 66.3 y 66.6 de prueba, sin versionarlos en el repo.
+
+## Hecho el 17/12/2026
+- **Revisión de pendientes** ([43](./43-revision-de-pendientes.md)): niebla conforme a la configuración registrada, medición de proyectiles, evaluación de dos heurísticas de asedio y APM de los replays online procesados. Se recuperaron los fixtures de prueba que faltaban y se corrigió la apertura de enlaces de gestión en la misma pestaña.
+
 ## Hecho el 16/12/2026 (segunda tanda)
 - **Economía del motor** ([42](./42-economia-y-peleas.md)): recolección y costos según mejoras y civilización, comercio de carretas y barcos, viajes a depositar que rodean edificios y jabalíes que persiguen al aldeano. Pasado el minuto 40, la diferencia típica con los recursos reales baja de 423 a 240. Medidor nuevo: `tools/measure/stock.mjs`.
 - **Peleas** ([42](./42-economia-y-peleas.md)): los soldados van a buscar al que les pega desde lejos, la altura cuenta, y las unidades convertidas siguen con su dueño nuevo.

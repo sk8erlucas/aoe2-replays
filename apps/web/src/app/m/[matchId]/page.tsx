@@ -25,6 +25,6 @@ export default async function Page({ params, searchParams }: Props) {
   }
   // Cached: the metadata asks for the same match.
   const info = await getMatch(Number(matchId)).catch(() => null);
-  if (match) void rememberResults(matchId, info, match.results);
+  if (match) void rememberResults(match, info);
   return <MatchPage matchId={matchId} intro={await matchIntro(match, info)} />;
 }

@@ -215,7 +215,8 @@ export class Renderer {
     if (!this.fog) return null;
     const key = Math.floor(t / FOG_STEP_MS);
     if (this.fogGrid?.key === key) return this.fogGrid;
-    const grid = this.fog.at(key * FOG_STEP_MS);
+    const at = key * FOG_STEP_MS;
+    const grid = this.fog.at(at);
     const n = this.size;
     this.fogCanvas ??= document.createElement('canvas');
     this.fogCanvas.width = n;
@@ -229,14 +230,14 @@ export class Renderer {
       img.data[i * 4 + 3] = grid[i] === SEEN ? 0 : grid[i] ? FOG_EXPLORED : FOG_UNSEEN;
     }
     fctx.putImageData(img, 0, 0);
-    this.fogGrid = { key, grid };
+    this.fogGrid = { key, grid, viewers: this.fog.viewersAt(at) };
     return this.fogGrid;
   }
 
-  // Shown with the fog: always the team's own; the rest only where seen
+  // Shown with the fog: always the players sharing vision; the rest only where seen
   // (units) or explored (buildings).
   #fogShows(fog, player, x, y, building = false) {
-    if (!fog || player <= 0 || this.fog.viewers.has(player)) return true;
+    if (!fog || player <= 0 || fog.viewers.has(player)) return true;
     const tx = Math.floor(x);
     const ty = Math.floor(y);
     const v = tx >= 0 && ty >= 0 && tx < this.size && ty < this.size ? fog.grid[ty * this.size + tx] : 0;

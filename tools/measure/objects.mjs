@@ -30,6 +30,7 @@ const bins = new Map();
 const deaths = { shown: 0, inside: 0, late: 0, never: 0 };
 const stacked = { standing: 0, on: 0 };
 const through = { standing: 0, stuck: 0, walking: 0, crossing: 0, carrying: 0, carried: 0 };
+const projectiles = new Map(); // 10-minute bin -> [before, after, rendered shots]
 const spots = new Map(); // 10-minute bin -> tiles between the mean x + y of a player's objects and the game's
 const born = []; // ms between when an ID was created and when the engine has its unit come out
 const walls = { intervals: 0, exact: 0, off: 0 };
@@ -94,7 +95,20 @@ for (const file of process.argv.slice(2)) {
   const animal = (u) => r.objectCategory(u.typeId) === 'animal';
   const herd = r.units.filter((u) => animal(u) && HERDABLE.test(r.objectName(u.typeId)));
 
+  let nextOrder = 0;
   for (const [i, { t, players }] of totals.entries()) {
+    // Totals and orders both follow the game clock. Scan each order once.
+    const from = totals[i - 1]?.t ?? t;
+    while (nextOrder < data.timeline.length && data.timeline[nextOrder].t < from) nextOrder++;
+    const ordersByPlayer = new Map();
+    for (; nextOrder < data.timeline.length && data.timeline[nextOrder].t < t; nextOrder++) {
+      const e = data.timeline[nextOrder];
+      const orders = ordersByPlayer.get(e.player) ?? [];
+      if (!ordersByPlayer.has(e.player)) ordersByPlayer.set(e.player, orders);
+      orders.push(e);
+    }
+    const shots = new Map();
+    for (const { player } of r.shotsAt(r.stateAt(t))) shots.set(player, (shots.get(player) ?? 0) + 1);
     const sums = new Map(); // player -> [sum of x + y, objects]
     const add = (player, x, y, n) => {
       const a = sums.get(player) ?? [0, 0];
@@ -117,6 +131,9 @@ for (const file of process.argv.slice(2)) {
       if (mine && real.count) {
         const bin = Math.min(4, Math.floor(t / 600_000));
         (spots.get(bin) ?? spots.set(bin, []).get(bin)).push(Math.abs(mine[0] / mine[1] - real.position_sum / 100 / real.count));
+        const rendered = shots.get(player) ?? 0;
+        const diff = mine[1] - real.count;
+        (projectiles.get(bin) ?? projectiles.set(bin, []).get(bin)).push([diff, diff + rendered, rendered]);
       }
 
       if (t <= LAST_MS) {
@@ -136,9 +153,8 @@ for (const file of process.argv.slice(2)) {
       // Walls: intervals where all that appeared is wall pieces (the type sum says so).
       const before = totals[i - 1]?.players[key];
       if (!before) continue;
-      const from = totals[i - 1].t;
       // A command carries the time of the last sync before it: `from` is in, `t` is not.
-      const orders = data.timeline.filter((e) => e.player === player && e.t >= from && e.t < t);
+      const orders = ordersByPlayer.get(player) ?? [];
       const types = new Set(orders.filter((e) => e.type === 'WALL').map((e) => e.building_id));
       if (types.size !== 1 || orders.some((e) => e.type === 'BUILD' || e.type === 'DELETE')) continue;
       const pieces = real.count - before.count;
@@ -169,6 +185,12 @@ console.log('Mean position (x + y) of the objects of a player, engine against ga
 for (const [bin, off] of [...spots].sort((a, b) => a[0] - b[0])) {
   off.sort((a, b) => a - b);
   console.log(`  min ${bin * 10}${bin === 4 ? ' on' : `-${bin * 10 + 10}`}: typical ${at(off, 0.5).toFixed(2)} tiles, p90 ${at(off, 0.9).toFixed(2)}`);
+}
+console.log('Objects, median engine minus game (without / with rendered projectiles; projectiles are an estimate):');
+for (const [bin, rows] of [...projectiles].sort((a, b) => a[0] - b[0])) {
+  const med = (i) => at(rows.map((row) => row[i]).sort((a, b) => a - b), 0.5);
+  const visible = rows.filter(([, , shots]) => shots > 0).length;
+  console.log(`  min ${bin * 10}${bin === 4 ? ' on' : `-${bin * 10 + 10}`}: ${med(0)} / ${med(1)}, ${visible} of ${rows.length} samples with rendered projectiles`);
 }
 born.sort((a, b) => a - b);
 if (born.length) {

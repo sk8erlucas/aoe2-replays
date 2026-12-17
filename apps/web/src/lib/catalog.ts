@@ -1,29 +1,36 @@
 // The catalog of stored matches (see matchCatalog.ts), read at most every few minutes.
 import { db } from "@/lib/db";
-import { buildCatalog, type Catalog } from "@/lib/matchCatalog";
+import { createCatalogCache } from "@/lib/catalogCache";
+import type { IndexedRow } from "@/lib/catalogIndex";
 
 const TTL_MS = 10 * 60_000;
 const MAX_MATCHES = 5000;
+export const CATALOG_FIELDS = { id: true, instanceId: true, importedAt: true, parserRevision: true, mapName: true, durationMs: true, players: true, results: true } as const;
 
-let cached: { at: number; value: Promise<Catalog> } | null = null;
+// App Router can bundle pages and route handlers separately in the same process.
+const state = globalThis as typeof globalThis & { aoe2MatchCatalogGeneration?: ReturnType<typeof createCatalogCache> };
 
-async function load(): Promise<Catalog> {
-  return buildCatalog(
-    await db().match.findMany({
-      orderBy: { importedAt: "desc" },
-      take: MAX_MATCHES,
-      select: { id: true, mapName: true, durationMs: true, players: true, results: true },
-    }),
+function cache() {
+  return state.aoe2MatchCatalogGeneration ??= createCatalogCache(
+    () => db().match.findMany({ orderBy: [{ importedAt: "desc" }, { id: "desc" }], take: MAX_MATCHES, select: CATALOG_FIELDS }),
+    (id) => db().match.findUnique({ where: { id }, select: CATALOG_FIELDS }),
+    TTL_MS,
+    MAX_MATCHES,
   );
 }
 
-export function matchCatalog(): Promise<Catalog> {
-  if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
-  const entry = { at: Date.now(), value: load() };
-  cached = entry;
-  // A failure isn't kept: the next visit tries again.
-  entry.value.catch(() => {
-    if (cached === entry) cached = null;
-  });
-  return entry.value;
+export function captureCatalogWrite() {
+  return cache().capture();
+}
+
+export function recordCatalogMatch(row: IndexedRow, captured: number) {
+  return state.aoe2MatchCatalogGeneration?.stored(row, captured);
+}
+
+export function invalidateMatchCatalog() {
+  state.aoe2MatchCatalogGeneration?.invalidate();
+}
+
+export function matchCatalog() {
+  return cache().read();
 }

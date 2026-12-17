@@ -8,7 +8,7 @@ El stack es `docker-compose.yml` (raíz del repo):
 | `migrate` | Aplica las migraciones de Prisma y termina | No |
 | `web` | Next.js (puerto 3000) | Sí, por el dominio de Dokploy |
 
-La base de datos no está en el compose: se crea aparte en Dokploy y se pasa por `DATABASE_URL`.
+La base de datos no está en el compose: se crea aparte en Dokploy y se pasa por `DATABASE_URL`. Los archivos `.env` y `.env.*` se excluyen del contexto de Docker; usá **Environment** en Dokploy para inyectar las variables al ejecutar los contenedores.
 
 ## 1. Subir el código a GitHub
 Crear un repo **privado** vacío (sin README) en GitHub y, desde la carpeta del proyecto:
@@ -29,7 +29,17 @@ git push -u origin main
 1. **Create Service → Compose**.
 2. Proveedor **GitHub** (conectar la cuenta si no está), repo `aoe2-replays`, rama `main`, **Compose Path** `./docker-compose.yml`.
 3. Pestaña **Environment**: pegar las variables del punto 4.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e256d6c8a3eca214b957bf4388d96a9156d3f8c178a58a123e6ea8a97fae14cd -->
+
 4. **Deploy**. El primer build tarda unos minutos.
+
+El servicio `migrate` aplica el esquema antes de iniciar la web. La migración de revisiones también impide que un proceso anterior reemplace una partida ya guardada con una revisión mayor. Al actualizar desde la revisión 7, las partidas guardadas se intentan reprocesar al abrirlas para recuperar las que pudieron quedar marcadas por un error temporal; si el replay ya no está disponible, se sigue mostrando la copia guardada sin repetir la descarga para esa revisión.
+
+La migración `match_refresh_identity` asigna una identidad a cada partida guardada. PostgreSQL reescribe y bloquea la tabla `matches` mientras la aplica; en una base grande, planificá el despliegue teniendo en cuenta ese tiempo.
+
+<!-- /coderabbit-ai-generated:v1 -->
 5. Pestaña **Domains → Add Domain**: servicio `web`, puerto `3000`, tu dominio, HTTPS con Let's Encrypt. Apuntar el DNS (registro A) a la IP del servidor.
 
 ## 4. Variables de entorno

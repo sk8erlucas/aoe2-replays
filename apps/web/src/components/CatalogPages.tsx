@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatTime } from "@aoe2-replays/viewer";
 import { matchCatalog } from "@/lib/catalog";
+import { OpeningTable } from "@/components/OpeningTable";
 import { MIN_DECIDED, MIN_INDEXED, winRate, type Count } from "@/lib/matchCatalog";
 import { pageMeta, serverMessages } from "@/lib/pageMeta";
 
@@ -138,6 +139,7 @@ export async function CatalogGroupPage({ kind, slug }: { kind: CatalogKind; slug
             />
           </section>
         )}
+        {group.openings.sample >= MIN_INDEXED && <OpeningTable stats={group.openings} words={t.openings} />}
         <section>
           <h2>{c.latest}</h2>
           <ul className="guide-list catalog-matches">

@@ -46,6 +46,7 @@ Límites contra archivos armados a propósito: el header descomprimido no puede 
     "duration_ms": 51091, "world_time_ms": 51091, "speed": 1.69,
     "population_limit": 200, "victory_type_id": 1, "starting_age_id": 0,
     "treaty_length": 0, "multiplayer": true,
+    "shared_exploration": true,     // visión aliada compartida desde el inicio; opcional en replays anteriores
     "reveal_map": "explored",       // normal | explored | all_visible | no_fog; null si no se encuentra (opcional)
     "recorded_by": 8,               // jugador que grabó; null si no se sabe (opcional)
     "players": [{ "number": 1, "name": "…", "profile_id": 123, "civilization_id": 28, "civilization": "Khmer",

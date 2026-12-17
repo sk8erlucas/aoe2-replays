@@ -420,6 +420,7 @@ export class Unit {
     this.damage = undefined;
     this.hitBy = undefined;
     this.killed = undefined;
+    this.killedBySplash = false;
     this.converted = undefined; // a monk took it: it goes on as another Unit of its new player (#convert)
     this.was = undefined; // ...and that one's Unit before it
     this.fellExact = undefined;
@@ -1464,24 +1465,38 @@ export class Replay {
         const off = Math.max(0, from - u.spawnT, u.spawnT - to) + CREATED_LATE * Math.abs(id.created - u.spawnT);
         return 2 - Math.min(off, BIND_DRIFT_MS) / BIND_DRIFT_MS;
       };
-      // Best order-keeping matching: score[i][j] over the first i ids and j units.
-      const score = new Float32Array((n + 1) * (m + 1));
+      // Keep two score rows; backtracking only needs which transition won each cell.
       const w = m + 1;
-      for (let i = 1; i <= n; i++) {
+      const step = new Uint8Array(n * m);
+      let above = new Float32Array(w);
+      let row = new Float32Array(w);
+      for (let i = 0; i < n; i++) {
         for (let j = 1; j <= m; j++) {
-          const skip = Math.max(score[(i - 1) * w + j], score[i * w + j - 1]);
-          const g = gain(i - 1, j - 1);
-          score[i * w + j] = g > 0 ? Math.max(skip, score[(i - 1) * w + j - 1] + g) : skip;
+          const up = above[j];
+          const left = row[j - 1];
+          const g = gain(i, j - 1);
+          const paired = g > 0 ? Math.fround(above[j - 1] + g) : -Infinity;
+          const cell = i * m + j - 1;
+          // Keep the previous tie-break order after rounding to Float32: pair, up, left.
+          if (paired >= up && paired >= left) {
+            row[j] = paired;
+            step[cell] = 2;
+          } else if (up >= left) {
+            row[j] = up;
+            step[cell] = 1;
+          } else {
+            row[j] = left;
+          }
         }
+        [above, row] = [row, above];
       }
       for (let i = n, j = m; i > 0 && j > 0;) {
-        const here = score[i * w + j];
-        const g = gain(i - 1, j - 1);
-        if (g > 0 && here === Math.fround(score[(i - 1) * w + j - 1] + g)) {
+        const move = step[(i - 1) * m + j - 1];
+        if (move === 2) {
           plan.set(ids[i - 1].id, units[j - 1].key);
           i--;
           j--;
-        } else if (here === score[(i - 1) * w + j]) i--;
+        } else if (move === 1) i--;
         else j--;
       }
     }
@@ -3948,7 +3963,7 @@ export class Replay {
     }
     for (const f of fighters) {
       const { u } = f;
-      if (this.groundFire.has(u)) continue; // shooting at the ground, it looks for nothing else
+      if (u.killedBySplash || this.groundFire.has(u)) continue; // splash victims cannot act later in this step
       if (!u.fight && !u.sweep && !enemyAround(f) && u.activityAt(now) !== 'attack') continue;
       if (u.stanceAt(now) === 'none') continue;
       this.#fight(f, nearest, now);
@@ -4053,6 +4068,7 @@ export class Replay {
   // game data are left to the assault rule (#estimateRazed).
   #attackBuildings(units, now) {
     for (const u of units) {
+      if (u.killedBySplash) continue;
       const b = u.targets[u.targets.length - 1].target;
       if (!b || !this.game?.buildings?.[b.typeId]?.hp) continue;
       if (b.removedAt <= now) {
@@ -4149,20 +4165,20 @@ export class Replay {
    * the engine's guess, and positions are too. `atGround`: caught by a shot at
    * the ground, which felled its trees already.
    */
-  #hit(attacker, target, now, volleys = 1, atGround = false) {
+  #hit(attacker, target, now, volleys = 1, atGround = false, splash = false) {
     if (target.removedAt <= now) return; // already down in this step
     const a = this.#stats(attacker.player, attacker instanceof Unit ? attacker.typeAt(now) : attacker.typeId, now, !(attacker instanceof Unit));
     const building = !(target instanceof Unit);
     const t = this.#stats(target.player, building ? target.typeId : target.typeAt(now), now, building);
     if (!a?.atk.size || !t) return;
-    // Blows up with its one hit (what else is around it isn't hurt); with orders
-    // still to come, it hasn't yet.
+    // Blows up with its one hit; orders still to come mean it hasn't yet.
+    // Splash uses the same damage and loss rules, without detonating again.
     const blast = attacker instanceof Unit && this.#combatType(attacker.typeAt(now)).blast;
-    if (blast) {
-      if (this.#seenAt(attacker) > now) return;
+    if (blast && !splash) {
+      if (attacker.removedAt <= now || this.#seenAt(attacker) > now) return;
       this.#kill(attacker, now);
     }
-    if (!atGround && attacker instanceof Unit && this.#fellsTrees(attacker.typeAt(now))) {
+    if (!atGround && !splash && attacker instanceof Unit && this.#fellsTrees(attacker.typeAt(now))) {
       const at = building ? target : target.positionAt(now);
       this.#fellAround(at.x, at.y, this.game.units[attacker.typeAt(now)].blast[0], now);
     }
@@ -4174,7 +4190,7 @@ export class Replay {
     perHit = Math.max(1, perHit) * Math.min(100, a.acc || 100) / 100; // 0: a fire ship's flames, which don't miss
     perHit *= this.#advantage(attacker, target, now);
     target.hitBy = attacker.player; // for the military score
-    if (!building && attacker instanceof Unit && !atGround) target.struck = { by: attacker, t: now };
+    if (!building && attacker instanceof Unit && !atGround && !splash) target.struck = { by: attacker, t: now };
     const hits = blast ? 1 : (COMBAT_STEP_MS / 1000 / Math.max(MIN_RELOAD, a.reload)) * volleys;
     // A building still going up has the part of its hit points built so far.
     target.hp ??= building ? t.hp * Math.max(0.1, Math.min(1, (now - target.startT) / Math.max(1, target.buildTime))) : t.hp;
@@ -4188,14 +4204,37 @@ export class Replay {
     // Others may still be hitting it in the step it falls: nothing more to lose.
     Replay.#logDamage(target, now, Math.max(0, before) - Math.max(0, target.hp));
     if (target.damage) this.wounded.add(target);
-    if (target.hp > 0) return;
-    if (building) {
-      target.removedAt = now;
-      target.razed = true;
-      target.razedBy = attacker.player;
-      return;
+    if (target.hp <= 0) {
+      if (building) {
+        target.removedAt = now;
+        target.razed = true;
+        target.razedBy = attacker.player;
+      } else {
+        this.#kill(target, now);
+        if (splash) target.killedBySplash = true;
+      }
     }
-    this.#kill(target, now);
+    if (blast && !splash) this.#blastAround(attacker, target, now);
+  }
+
+  // Use the game's radius around the source. As with ground attacks, only
+  // enemies are hit: these estimated positions don't model friendly fire.
+  #blastAround(attacker, direct, now) {
+    const radius = this.game?.units?.[attacker.typeAt(now)]?.blast?.[0];
+    if (!(radius > 0)) return;
+    const { x, y } = attacker.positionAt(now);
+    const enemy = (o) => o !== direct && o.removedAt > now && this.#enemies(attacker.player, o.player);
+    for (const u of this.#aliveAt(now)) {
+      if (!enemy(u) || u.hiddenAt(now)) continue;
+      const at = u.positionAt(now);
+      if (Math.hypot(at.x - x, at.y - y) <= radius) this.#hit(attacker, u, now, 1, false, true);
+    }
+    for (const b of this.buildings) {
+      if (!enemy(b) || b.startT > now) continue;
+      const dx = Math.max(0, Math.abs(x - b.x) - b.size / 2);
+      const dy = Math.max(0, Math.abs(y - b.y) - b.size / 2);
+      if (Math.hypot(dx, dy) <= radius) this.#hit(attacker, b, now, 1, false, true);
+    }
   }
 
   // What the ground changes of a hit: a quarter more from higher ground and a

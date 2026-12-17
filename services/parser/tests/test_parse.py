@@ -24,6 +24,21 @@ def test_game(sample):
     assert len(game['players']) == 8
 
 
+@pytest.mark.parametrize(('save', 'duration'), [(66.3, 2_875_892), (66.6, 2_220_129)])
+def test_older_de_saves(save, duration):
+    path = FIXTURES / f'de-{save}.aoe2record'
+    if not path.exists():
+        pytest.skip(f'missing fixture {path.name}')
+    data = parse_replay(path.read_bytes())
+    assert data['schema_version'] == 1
+    assert data['game']['save_version'] == save
+    assert data['game']['duration_ms'] == duration
+    assert data['game']['untested_version'] is False
+    assert len(data['game']['players']) == 2
+    assert len(data['map']['terrain']) == data['map']['size'] ** 2
+    assert data['timeline']
+
+
 def test_players_come_from_de_section(sample):
     first = sample['game']['players'][0]
     assert first['name'] and first['number'] == 1
@@ -128,6 +143,7 @@ def test_names_and_legend(sample):
 def test_reveal_map(sample):
     # This 4v4 Black Forest was played with the map explored.
     assert sample['game']['reveal_map'] == 'explored'
+    assert sample['game']['shared_exploration'] is True
 
 
 def test_new_objects_aocref_lacks():

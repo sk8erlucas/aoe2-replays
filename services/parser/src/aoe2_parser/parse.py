@@ -307,6 +307,7 @@ def parse_replay(data: bytes) -> dict:
             'starting_age_id': de['starting_age_id'],
             'treaty_length': de['treaty_length'],
             'multiplayer': de['multiplayer'],
+            'shared_exploration': de['shared_exploration'],
             'reveal_map': REVEAL_MAP.get(header['lobby'].get('reveal_map_id')),
             'world_time_ms': postgame.get('world_time') if postgame else None,
             'recorded_by': _recorded_by(header, players),

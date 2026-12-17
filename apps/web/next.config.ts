@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   // `next dev` would write its own apps/web/AGENTS.md; the repo's AGENTS.md is the only guide.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   poweredByHeader: false,
   async headers() {
     // Next injects inline scripts for hydration, hence 'unsafe-inline'; dev mode also needs eval.

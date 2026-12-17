@@ -35,7 +35,10 @@ before(async () => {
     for (const [i, id] of RATED_MATCHES.entries()) {
       await insertMatch(sql, id, new Date());
       const results = [1001, 1002].map((profile_id, k) => ({ profile_id, won: k === 0, rating: 2000 + 100 * i }));
-      await sql.query("UPDATE matches SET results = $2 WHERE id = $1", [id, JSON.stringify(results)]);
+      await sql.query(
+        "UPDATE matches SET results = $2, players = jsonb_set(players, '{0,opening}', $3) WHERE id = $1",
+        [id, JSON.stringify(results), JSON.stringify(["lumberCamp", "mill", "miningCamp"])],
+      );
     }
     await insertMatch(sql, STALE_MATCH, new Date(Date.now() - 91 * 86400_000));
     await sql.query(
@@ -485,6 +488,244 @@ test("the embedded viewer gets the stored match; only the match page tries to do
   assert.equal(site.upstream.requests.length, asked, "refreshed once");
 });
 
+test("temporary parser failures retry, including revision-7 copies that may have been marked prematurely", async () => {
+  for (const [index, failure] of ["INTERNAL", "TIMEOUT", "MEMORY", "PARSER_SIZE"].entries()) {
+    const id = String(510000100 + index);
+    await insertMatch(site.sql, id, new Date(), 7);
+    const request = () => browser().call("GET", `/api/matches/${id}/data`);
+    site.upstream.replays.set(`${id}:1001`, failure);
+    assert.equal(expect(await request(), 200).headers.get("cache-control"), "no-store");
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
+    site.upstream.replays.set(`${id}:1001`, failure === "PARSER_SIZE" ? "OPENINGS ISOLATED" : "OPENINGS");
+    assert.match(expect(await request(), 200).headers.get("cache-control"), /max-age/);
+    const refreshed = await site.sql.query("SELECT parser_revision, refresh_failed_revision, players FROM matches WHERE id = $1", [id]);
+    assert.equal(refreshed.rows[0].parser_revision, 8);
+    assert.equal(refreshed.rows[0].refresh_failed_revision, 0);
+    assert.deepEqual(refreshed.rows[0].players[1].opening, ["lumberCamp", "mill", "barracks"]);
+  }
+});
+
+test("a Microsoft outage stays retryable and is not reported as a missing replay", async () => {
+  const id = "510000130";
+  await insertMatch(site.sql, id, new Date(), 7);
+  const b = browser();
+  const path = `/api/matches/${id}/data`;
+  try {
+    for (const [index, status] of [500, 429, 408].entries()) {
+      site.upstream.status = status;
+      assert.equal(expect(await b.call("GET", path), 200).headers.get("cache-control"), "no-store");
+      const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+      assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
+      expect(await b.call("POST", `/api/matches/${510000131 + index}`, { json: { profileId: "1001" } }), 502, "source_unavailable");
+    }
+  } finally {
+    site.upstream.status = 0;
+  }
+  site.upstream.replays.set(`${id}:1001`, "replay");
+  assert.match(expect(await b.call("GET", path), 200).headers.get("cache-control"), /max-age/);
+});
+
+test("a temporary failure of one copy tries the other players' copies", async () => {
+  for (const [index, status] of [408, 429, 500].entries()) {
+    const id = String(510000210 + index);
+    site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }] }] });
+    site.upstream.replayStatus.set(`${id}:1001`, status);
+    site.upstream.replays.set(`${id}:1002`, "ISOLATED");
+    expect(await browser().call("POST", `/api/matches/${id}`, { json: { profileId: "1001" } }), 201);
+    const { rows } = await site.sql.query("SELECT source_profile_id FROM matches WHERE id = $1", [id]);
+    assert.equal(rows[0].source_profile_id, "1002");
+    await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+  }
+  const id = "510000219";
+  site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }] }] });
+  site.upstream.replayStatus.set(`${id}:1001`, 500);
+  const download = () => browser().call("POST", `/api/matches/${id}`, { json: { profileId: "1001" } });
+  expect(await download(), 502, "source_unavailable");
+  site.upstream.replays.set(`${id}:1002`, "ISOLATED");
+  expect(await download(), 201);
+  await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+});
+
+test("temporary failures among missing copies remain retryable", async () => {
+  const id = "510000220";
+  await insertMatch(site.sql, id, new Date(), 7);
+  site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }, { profileId: 1003 }] }] });
+  site.upstream.replayStatus.set(`${id}:1002`, 500);
+  const request = () => browser().call("GET", `/api/matches/${id}/data`);
+  assert.equal(expect(await request(), 200).headers.get("cache-control"), "no-store");
+  const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+  assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
+  site.upstream.replays.set(`${id}:1003`, "OPENINGS ISOLATED");
+  assert.match(expect(await request(), 200).headers.get("cache-control"), /max-age/);
+  await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+});
+
+test("a permanent failure keeps the stored data stale without retrying every view", async () => {
+  for (const [index, failure] of ["BROKEN", null].entries()) {
+    const id = String(510000110 + index);
+    await insertMatch(site.sql, id, new Date(), 6);
+    const path = `/api/matches/${id}/data`;
+    if (failure) site.upstream.replays.set(`${id}:1001`, failure);
+    const asked = () => site.upstream.requests.filter((r) => r.includes(`gameId=${id}`)).length;
+    const first = expect(await browser().call("GET", path), 200);
+    assert.equal(first.headers.get("cache-control"), "no-store");
+    assert.deepEqual(JSON.parse(gunzipSync(first.bytes).toString()), parsedReplay());
+    const count = asked();
+    const second = expect(await browser().call("GET", path), 200);
+    assert.equal(second.headers.get("cache-control"), "no-store");
+    assert.equal(asked(), count);
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 8 });
+  }
+});
+
+test("a late refresh and an older writer cannot replace a newer stored revision", async () => {
+  const id = "510000120";
+  await insertMatch(site.sql, id, new Date(), 6);
+  site.upstream.replays.set(`${id}:1001`, "WAIT");
+  let release;
+  let arrived;
+  const waiting = new Promise((resolve) => { arrived = resolve; });
+  site.parser.gate = () => {
+    arrived();
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = browser().call("GET", `/api/matches/${id}/data`);
+  try {
+    await waiting;
+    const newer = { ...parsedReplay(), map: { ...parsedReplay().map, name: "Newer" } };
+    const compressed = gzipSync(JSON.stringify(newer));
+    await site.sql.query("UPDATE matches SET parser_revision = 9, data = $2, players = $3 WHERE id = $1", [id, compressed, JSON.stringify([{ number: 1, apm: 42 }])]);
+    release();
+    const result = expect(await pending, 200);
+    assert.equal(JSON.parse(gunzipSync(result.bytes).toString()).map.name, "Newer");
+    const oldWriter = await site.sql.query("UPDATE matches SET parser_revision = 6, data = $2, players = '[]' WHERE id = $1", [id, gzipSync("{}")]);
+    assert.equal(oldWriter.rowCount, 0, "the database blocks an older process even if it uses unconditional UPDATE");
+    const unrelated = await site.sql.query("UPDATE matches SET map_name = 'Still writable' WHERE id = $1", [id]);
+    assert.equal(unrelated.rowCount, 1);
+    const { rows } = await site.sql.query("SELECT parser_revision, players FROM matches WHERE id = $1", [id]);
+    assert.equal(rows[0].parser_revision, 9);
+    assert.equal(rows[0].players[0].apm, 42);
+  } finally {
+    if (release) release();
+    site.parser.gate = null;
+  }
+});
+
+test("a late failure cannot replace a newer revision's recorded failure", async () => {
+  const id = "510000121";
+  await insertMatch(site.sql, id, new Date(), 6);
+  site.upstream.replays.set(`${id}:1001`, "WAIT BROKEN");
+  let release;
+  let arrived;
+  const waiting = new Promise((resolve) => { arrived = resolve; });
+  site.parser.gate = () => {
+    arrived();
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = browser().call("GET", `/api/matches/${id}/data`);
+  try {
+    await waiting;
+    await site.sql.query("UPDATE matches SET refresh_failed_revision = 9 WHERE id = $1", [id]);
+    release();
+    const result = expect(await pending, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 9 });
+  } finally {
+    if (release) release();
+    site.parser.gate = null;
+  }
+});
+
+test("a temporary failure discovering other copies stays retryable", async () => {
+  const id = "510000140";
+  await insertMatch(site.sql, id, new Date(), 6);
+  site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }] }] });
+  site.upstream.replays.set(`${id}:1002`, "OPENINGS");
+  site.upstream.companionStatus = 503;
+  const path = `/api/matches/${id}/data`;
+  try {
+    assert.equal(expect(await browser().call("GET", path), 200).headers.get("cache-control"), "no-store");
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 0 });
+    expect(await browser().call("POST", "/api/matches/510000144", { json: { profileId: "1001" } }), 502, "source_unavailable");
+  } finally {
+    site.upstream.companionStatus = 0;
+  }
+  assert.match(expect(await browser().call("GET", path), 200).headers.get("cache-control"), /max-age/);
+  const { rows } = await site.sql.query("SELECT parser_revision, players FROM matches WHERE id = $1", [id]);
+  assert.equal(rows[0].parser_revision, 8);
+  assert.deepEqual(rows[0].players[1].opening, ["lumberCamp", "mill", "barracks"]);
+  await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+});
+
+test("a late refresh cannot modify a replacement match", async () => {
+  for (const [index, marker] of ["WAIT BROKEN", "WAIT"].entries()) {
+    const id = String(510000141 + index);
+    await insertMatch(site.sql, id, new Date(), 6);
+    const importedAt = (await site.sql.query("SELECT imported_at FROM matches WHERE id = $1", [id])).rows[0].imported_at;
+    site.upstream.replays.set(`${id}:1001`, marker);
+    let release;
+    let arrived;
+    const waiting = new Promise((resolve) => { arrived = resolve; });
+    site.parser.gate = () => {
+      arrived();
+      return new Promise((resolve) => { release = resolve; });
+    };
+    const pending = browser().call("GET", `/api/matches/${id}/data`);
+    try {
+      await waiting;
+      await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+      await insertMatch(site.sql, id, new Date(), 6);
+      await site.sql.query("UPDATE matches SET imported_at = $2, map_name = 'Replacement' WHERE id = $1", [id, importedAt]);
+      release();
+      expect(await pending, 200);
+      const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision, map_name FROM matches WHERE id = $1", [id]);
+      assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 0, map_name: "Replacement" });
+    } finally {
+      if (release) release();
+      site.parser.gate = null;
+      await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+    }
+  }
+});
+
+test("a replacement can refresh while the deleted match is still being processed", async () => {
+  const id = "510000143";
+  await insertMatch(site.sql, id, new Date(), 6);
+  const importedAt = (await site.sql.query("SELECT imported_at FROM matches WHERE id = $1", [id])).rows[0].imported_at;
+  site.upstream.replays.set(`${id}:1001`, "WAIT BROKEN");
+  let release;
+  let arrived;
+  const waiting = new Promise((resolve) => { arrived = resolve; });
+  site.parser.gate = () => {
+    arrived();
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = browser().call("GET", `/api/matches/${id}/data`);
+  try {
+    await waiting;
+    await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+    await insertMatch(site.sql, id, new Date(), 6);
+    await site.sql.query("UPDATE matches SET imported_at = $2 WHERE id = $1", [id, importedAt]);
+    site.upstream.replays.set(`${id}:1001`, "OPENINGS");
+    const fresh = expect(await browser().call("GET", `/api/matches/${id}/data`), 200);
+    assert.match(fresh.headers.get("cache-control"), /max-age/);
+    release();
+    expect(await pending, 200);
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision, players FROM matches WHERE id = $1", [id]);
+    assert.equal(rows[0].parser_revision, 8);
+    assert.equal(rows[0].refresh_failed_revision, 0);
+    assert.deepEqual(rows[0].players[1].opening, ["lumberCamp", "mill", "barracks"]);
+  } finally {
+    if (release) release();
+    site.parser.gate = null;
+    await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+  }
+});
+
 const HOUR = 3600_000;
 let nextId = 700_000_000;
 /** A player aoe2companion knows. A new one per test: the site caches what it answers. */
@@ -650,6 +891,30 @@ test("downloading a match: from any player's copy, stored once, and watched by a
   assert.deepEqual(JSON.parse(gunzipSync(again.bytes).toString()), parsedReplay());
 });
 
+test("the profile shows APM and openings only for its already processed public matches", async () => {
+  site.upstream.profiles.set("1001", "Profile with replay");
+  const id = played(["1001", "1002"]);
+  played(["1001", "1002"]); // still unprocessed
+  const visitor = browser();
+  const profile = "/api/players/1001";
+  const read = (url) => visitor.call("GET", url).then((res) => expect(res, 200).json);
+  const catalog = async () => expect(await visitor.call("GET", "/maps/black-forest"), 200).bytes.toString();
+  assert.ok(!(await catalog()).includes(`/m/${id}-black-forest-1v1?bo=2`));
+
+  assert.deepEqual((await read(profile)).apm, {});
+  assert.deepEqual((await read(profile)).openings, {});
+  site.upstream.replays.set(`${id}:1001`, "ACTIVITY OPENINGS");
+  expect(await visitor.call("POST", `/api/matches/${id}`, { json: { profileId: "1001" } }), 201);
+  assert.deepEqual((await read(profile)).apm, { [id]: 24 });
+  assert.deepEqual((await read(`${profile}?page=2`)).apm, { [id]: 24 });
+  const other = await read("/api/players/1002?page=2");
+  assert.deepEqual(other.apm, { [id]: 0 }, "returns the requested player's APM");
+  assert.deepEqual(other.openings, { [id]: { player: 2, buildings: ["lumberCamp", "mill", "barracks"] } });
+  assert.deepEqual((await read(profile)).openings, {}, "does not publish another player's opening on this profile");
+  const openingLinks = [...(await catalog()).matchAll(/href="(\/m\/[^"]+\?bo=\d+)"/g)].map((m) => m[1]);
+  assert.ok(openingLinks.includes(`/m/${id}-black-forest-1v1?bo=2`), `refreshes the catalog after import: ${openingLinks.join(", ")}`);
+});
+
 test("a match that can't be downloaded says why, stores nothing and counts for the limit", async () => {
   const a = player("Unlucky");
   const visitor = browser();
@@ -690,6 +955,7 @@ test("matches by map and by civilization: lists, pages without player names, and
   for (const path of ["/maps/black-forest", "/civs/franks"]) {
     const html = await get(path);
     assert.ok(html.includes(`/m/${MATCH}-black-forest-1v1`), path);
+    assert.ok(html.includes("Recorded openings") && html.includes("Lumber Camp") && html.includes("?bo=1"), path);
     assert.ok(!html.includes("Player 1"), path);
   }
   for (const path of ["/maps/nothing", "/civs/nothing", "/maps/__proto__"]) expect(await b.call("GET", path), 404);
@@ -709,12 +975,80 @@ test("who won is stored when a match is opened, once it is decided", async () =>
   const stored = async () => (await site.sql.query("SELECT results FROM matches WHERE id = $1", [OLD_PARSER_MATCH])).rows[0].results;
   const open = () => browser().call("GET", `/m/${OLD_PARSER_MATCH}-black-forest-1v1`);
   assert.equal(await stored(), null);
-  const team = (profileId, won) => ({ teamId: won ? 1 : 2, players: [{ profileId, name: "?", won, rating: 1200 }] });
+  const team = (profileId, won) => ({ teamId: won ? 1 : 2, players: [{ profileId, name: "?", won, rating: 2800 }] });
   site.upstream.matches.push({ matchId: Number(OLD_PARSER_MATCH), teams: [team(1001, true), team(1002, false)] });
   expect(await open(), 200);
   // Stored after answering.
   for (let i = 0; i < 50 && !(await stored()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.deepEqual(await stored(), [{ profile_id: 1001, won: true, rating: 1200 }, { profile_id: 1002, won: false, rating: 1200 }]);
+  assert.deepEqual(await stored(), [{ profile_id: 1001, won: true, rating: 2800 }, { profile_id: 1002, won: false, rating: 2800 }]);
+  const featured = async () => expect(await browser().call("GET", "/"), 200).bytes.toString();
+  let html = await featured();
+  for (let i = 0; i < 50 && !html.includes(`/m/${OLD_PARSER_MATCH}-black-forest-1v1`); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    html = await featured();
+  }
+  assert.ok(html.includes(`/m/${OLD_PARSER_MATCH}-black-forest-1v1`), "new results update the already loaded catalog");
+});
+
+test("delayed results respect replacement matches and concurrent improvements", async () => {
+  const team = (profileId, won) => ({ players: [{ profileId, won, rating: 2500 }] });
+  const incoming = [1001, 1002].map((profile_id, i) => ({ profile_id, won: i === 0, rating: 2500 }));
+  const richer = incoming.map((p) => ({ ...p, rating: 3000 }));
+  const incomplete = incoming.map((p) => ({ ...p, rating: null }));
+  for (const [id, replacement, concurrent, expected] of [
+    ["510000230", true, richer, richer],
+    ["510000231", false, richer, richer],
+    ["510000232", false, incomplete, incoming],
+  ]) {
+    await insertMatch(site.sql, id, new Date());
+    site.upstream.matches.push({ matchId: Number(id), teams: [team(1001, true), team(1002, false)] });
+    let arrived;
+    let release;
+    const waiting = new Promise((resolve) => { arrived = resolve; });
+    const gate = new Promise((resolve) => { release = resolve; });
+    let calls = 0;
+    site.upstream.matchGate = (matchId) => {
+      if (matchId !== id) return;
+      if (++calls === 2) arrived(); // The page has read the row before its request.
+      return gate;
+    };
+    const pending = browser().call("GET", `/m/${id}-black-forest-1v1`);
+    const locker = await site.sql.connect();
+    try {
+      await Promise.race([waiting, new Promise((_, reject) => setTimeout(() => reject(new Error("match requests did not arrive")), 8000))]);
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM matches WHERE id = $1 FOR UPDATE", [id]);
+      release();
+      // Wait for the background update to reach the row lock, so the change
+      // happens between its read and its write rather than relying on timing.
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i++) {
+        const activity = await site.sql.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE%matches%' AND pid <> pg_backend_pid()");
+        blocked = activity.rowCount > 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.ok(blocked, "the result update reached the locked row");
+      if (replacement) {
+        await locker.query("DELETE FROM matches WHERE id = $1", [id]);
+        await insertMatch(locker, id, new Date());
+      }
+      await locker.query("UPDATE matches SET results = $2 WHERE id = $1", [id, JSON.stringify(concurrent)]);
+      await locker.query("COMMIT");
+      expect(await pending, 200);
+      let stored;
+      for (let i = 0; i < 50; i++) {
+        stored = (await site.sql.query("SELECT results FROM matches WHERE id = $1", [id])).rows[0].results;
+        if (JSON.stringify(stored) === JSON.stringify(incoming) || (i >= 10 && JSON.stringify(stored) === JSON.stringify(expected))) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.deepEqual(stored, expected, id);
+    } finally {
+      release();
+      await locker.query("ROLLBACK");
+      locker.release();
+      site.upstream.matchGate = null;
+    }
+  }
 });
 
 test("link previews are images, for a stored match and for an unknown one", async () => {
@@ -853,4 +1187,16 @@ test("the statistics page is public and shows no small country and no match with
   assert.ok(!html.includes(RATED_MATCHES[1]) && !html.includes(RATED_MATCHES[2]));
   assert.ok(!html.includes("@example.com"));
   expect(await browser().call("GET", "/stats?days=nothing"), 200);
+});
+
+test("a refreshed match appears in the already loaded catalog immediately", async () => {
+  const id = "510000190";
+  await insertMatch(site.sql, id, new Date(), 6);
+  const visitor = browser();
+  const catalog = async () => expect(await visitor.call("GET", "/maps/black-forest"), 200).bytes.toString();
+  const link = `/m/${id}-black-forest-1v1?bo=2`;
+  assert.ok(!(await catalog()).includes(link));
+  site.upstream.replays.set(`${id}:1001`, "OPENINGS");
+  assert.match(expect(await visitor.call("GET", `/api/matches/${id}/data`), 200).headers.get("cache-control"), /max-age/);
+  assert.ok((await catalog()).includes(link));
 });

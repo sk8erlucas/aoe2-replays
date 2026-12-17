@@ -2,10 +2,14 @@
 // once per match id. Matches are public, so there is no access token.
 import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
+import { analyze } from "@aoe2-replays/viewer";
+import { Prisma } from "@/generated/prisma/client";
 import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
+import { captureCatalogWrite, CATALOG_FIELDS, invalidateMatchCatalog, recordCatalogMatch } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { newResults } from "@/lib/matchResults";
 import { minimapPng } from "@/lib/minimap";
+import { recordedOpenings } from "@/lib/openings";
 import { MAX_UPLOAD_BYTES, parseReplay } from "@/lib/parser";
 import { storedGame } from "@/lib/replays";
 import { extractReplay, replayUrl } from "@/lib/replayZip";
@@ -26,13 +30,14 @@ const DAY_MS = 86400_000;
  * and the names of tapirs and other new animals (03/12/2026). 5: object_totals,
  * each player's losses as the game counted them (07/12/2026). 6: the look of
  * trees, mines and houses, the recorder's camera, gather points of several
- * buildings and units let out one by one (08/12/2026).
+ * buildings and units let out one by one (08/12/2026). 7: lobby shared exploration.
+ * 8: retry revision-7 rows that may have been marked current after an error.
  */
-export const MATCH_PARSER_REVISION = 6;
+export const MATCH_PARSER_REVISION = 8;
 // While a new version goes out, the parser can still be the old one: what it gives
 // doesn't count as this revision. Update it with the revision: something every
 // replay has since then.
-const isCurrent = (data: ReplayData) => data.camera != null;
+const isCurrent = (data: ReplayData) => data.camera != null && typeof data.game.shared_exploration === "boolean";
 // Longest a viewer waits for a refresh before getting the stored copy.
 const REFRESH_WAIT_MS = 20_000;
 
@@ -57,11 +62,11 @@ export async function findMatch(id: string) {
  * revision. Without `refresh` an outdated copy is served as it is.
  */
 export async function matchData(id: string, { refresh = true } = {}): Promise<{ data: Uint8Array; current: boolean } | null> {
-  const row = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true, sourceProfileId: true } });
+  const row = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true, refreshFailedRevision: true, sourceProfileId: true, instanceId: true } });
   if (!row) return null;
   void markViewed(id);
   if (row.parserRevision >= MATCH_PARSER_REVISION) return { data: row.data, current: true };
-  const fresh = refresh ? await refreshMatch(id, row.sourceProfileId) : null;
+  const fresh = refresh && row.refreshFailedRevision < MATCH_PARSER_REVISION ? await refreshMatch(id, row.sourceProfileId, row.instanceId) : null;
   return fresh ? { data: fresh, current: true } : { data: row.data, current: false };
 }
 
@@ -91,17 +96,30 @@ export async function matchMinimap(id: string): Promise<string | null> {
 
 const refreshing = new Map<string, Promise<Uint8Array | null>>();
 
+function storedMatch(data: ReplayData, raw: string) {
+  const stored = storedGame(data, raw);
+  const rates = new Map(analyze(data).players.map(({ number, apm }) => [number, apm]));
+  const openings = recordedOpenings(data);
+  return {
+    ...stored,
+    players: stored.players.map((p) => ({ ...p, apm: rates.get(p.number) ?? null, opening: openings.get(p.number) ?? null })),
+  };
+}
+
 /**
  * Downloads and parses a stored match again with the current parser, and
  * stores it. Null (the stored copy stays) if Microsoft can't be reached, the
  * site is busy, or it takes too long; a refresh still running then finishes
  * for the next visit. If Microsoft no longer has the replay (kept ~4 months) or
- * the parser can't read it, the match is marked as refreshed so it isn't tried
- * on every visit; not if the parser was down. Refreshes take at most half of the
+ * the parser can't read it, the failed revision is recorded so it isn't tried
+ * on every visit. Transient parser errors remain retryable. Refreshes take at most half of the
  * site's hourly imports: the rest is for new matches.
  */
-async function refreshMatch(id: string, profileId: string): Promise<Uint8Array | null> {
-  let job = refreshing.get(id);
+async function refreshMatch(id: string, profileId: string, instanceId: string): Promise<Uint8Array | null> {
+  // A deleted match can be imported again while the old refresh is still running.
+  const identity = { id, instanceId };
+  const key = JSON.stringify([id, instanceId]);
+  let job = refreshing.get(key);
   if (!job) {
     if (!allow("refresh:all", Math.ceil(LIMITS.importsPerHourGlobal / 2), 3600_000)) return null;
     if (!allow("import:all", LIMITS.importsPerHourGlobal, 3600_000)) return null;
@@ -110,31 +128,45 @@ async function refreshMatch(id: string, profileId: string): Promise<Uint8Array |
         const { replay } = await downloadAny(id, profileId);
         const parsed = await parseReplay(new Blob([replay as BlobPart]));
         if (!parsed.ok) {
-          if (parsed.status !== 502 && parsed.status !== 503) await markRevision(id);
+          if ([400, 422].includes(parsed.status) && parsed.code !== "memory_limit") await markRefreshFailed(identity);
           return null;
         }
         if (!isCurrent(parsed.data)) return null; // tried again on another visit
-        const stored = storedGame(parsed.data, parsed.raw);
-        await db().match.update({ where: { id }, data: { ...stored, parserRevision: MATCH_PARSER_REVISION } });
-        return stored.data;
+        const stored = storedMatch(parsed.data, parsed.raw);
+        const captured = captureCatalogWrite();
+        const written = await db().match.updateManyAndReturn({
+          where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION } },
+          data: { ...stored, parserRevision: MATCH_PARSER_REVISION },
+          select: CATALOG_FIELDS,
+        });
+        if (written.length) {
+          recordCatalogMatch(written[0], captured);
+          return stored.data;
+        }
+        // Another process may already have stored a newer revision.
+        const current = await db().match.findFirst({ where: identity, select: { data: true, parserRevision: true } });
+        return current && current.parserRevision >= MATCH_PARSER_REVISION ? current.data : null;
       } catch (err) {
-        if (err instanceof ImportError && err.status === 404) await markRevision(id);
+        if (err instanceof ImportError && err.status === 404) await markRefreshFailed(identity);
         else console.error("could not refresh match", id, err);
         return null;
       } finally {
-        refreshing.delete(id);
+        refreshing.delete(key);
       }
     })();
-    refreshing.set(id, job);
+    refreshing.set(key, job);
   }
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), REFRESH_WAIT_MS));
   return Promise.race([job, timeout]);
 }
 
-async function markRevision(id: string) {
+async function markRefreshFailed(identity: { id: string; instanceId: string }) {
   await db()
-    .match.update({ where: { id }, data: { parserRevision: MATCH_PARSER_REVISION } })
-    .catch((err) => console.error("could not mark match revision", id, err));
+    .match.updateMany({
+      where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION }, refreshFailedRevision: { lt: MATCH_PARSER_REVISION } },
+      data: { refreshFailedRevision: MATCH_PARSER_REVISION },
+    })
+    .catch((err) => console.error("could not mark match refresh failure", identity.id, err));
 }
 
 // At most one write per match and day: the condition makes repeat views a no-op.
@@ -145,19 +177,36 @@ async function markViewed(id: string) {
     .catch((err) => console.error("could not mark match as viewed", err));
 }
 
-/** Stores who won, once it is known, or what was missing in `stored`. Never fails: the match is fine without it. */
-export async function rememberResults(id: string, info: MatchSummary | null, stored: unknown = null) {
-  const results = newResults(stored, info);
-  if (!results) return;
-  await db()
-    .match.updateMany({ where: { id }, data: { results } })
-    .catch((err) => console.error("could not store the results of match", id, err));
+/** Stores more complete results for the same match instance. Never fails: the match is fine without them. */
+export async function rememberResults(snapshot: { id: string; instanceId: string; results: Prisma.JsonValue }, info: MatchSummary | null) {
+  try {
+    let current = snapshot;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const results = newResults(current.results, info);
+      if (!results) return;
+      const captured = captureCatalogWrite();
+      const updated = await db().match.updateManyAndReturn({
+        where: { id: current.id, instanceId: current.instanceId, results: { equals: current.results === null ? Prisma.AnyNull : current.results as Prisma.InputJsonValue } },
+        data: { results }, select: CATALOG_FIELDS,
+      });
+      if (updated.length) {
+        recordCatalogMatch(updated[0], captured);
+        return;
+      }
+      const latest = await db().match.findUnique({ where: { id: current.id }, select: { id: true, instanceId: true, results: true } });
+      if (!latest || latest.instanceId !== snapshot.instanceId) return;
+      current = latest;
+    }
+  } catch (err) {
+    console.error("could not store the results of match", snapshot.id, err);
+  }
 }
 
 /** Deletes matches nobody opened in MATCH_TTL_DAYS (0 keeps them forever). */
 export async function deleteStaleMatches() {
   if (MATCH_TTL_DAYS <= 0) return;
-  await db().match.deleteMany({ where: { lastViewedAt: { lt: new Date(Date.now() - MATCH_TTL_DAYS * DAY_MS) } } });
+  const deleted = await db().match.deleteMany({ where: { lastViewedAt: { lt: new Date(Date.now() - MATCH_TTL_DAYS * DAY_MS) } } });
+  if (deleted.count) invalidateMatchCatalog();
 }
 
 async function readCapped(res: Response, max: number): Promise<Uint8Array> {
@@ -194,6 +243,9 @@ async function download(matchId: string, profileId: string): Promise<Uint8Array>
     throw new ImportError(502, "replay_unavailable", "Could not reach Microsoft's replay service.");
   }
   if (!res.ok) {
+    if (res.status === 408 || res.status === 429 || res.status >= 500) {
+      throw new ImportError(502, "source_unavailable", "Microsoft's replay service is temporarily unavailable.");
+    }
     throw new ImportError(404, "replay_unavailable", "Microsoft has no replay for this match (it may have expired).");
   }
   const zip = await readCapped(res, MAX_ZIP_BYTES);
@@ -213,14 +265,20 @@ async function download(matchId: string, profileId: string): Promise<Uint8Array>
 // Each player's game uploads its own copy, and some are missing (in two 4v4s
 // tested on 12/11/2026, 3 and 4 of 8 copies gave 404 while the rest were there).
 const MAX_OTHER_COPIES = 7;
+const tryAnotherCopy = (err: unknown): err is ImportError => err instanceof ImportError && (
+  (err.status === 404 && err.code === "replay_unavailable") || (err.status === 502 && err.code === "source_unavailable")
+);
 
 /** The given player's copy, or else the first copy found among the other players of the match. */
 async function downloadAny(matchId: string, profileId: string): Promise<{ replay: Uint8Array; source: string }> {
   try {
     return { replay: await download(matchId, profileId), source: profileId };
   } catch (err) {
-    if (!(err instanceof ImportError && err.code === "replay_unavailable" && err.status === 404)) throw err;
-    const match = await getMatch(Number(matchId)).catch(() => null);
+    if (!tryAnotherCopy(err)) throw err;
+    let transient = err.status === 502 ? err : null;
+    const match = await getMatch(Number(matchId)).catch(() => {
+      throw new ImportError(502, "source_unavailable", "Could not find other replay copies.");
+    });
     const others = (match?.teams ?? [])
       .flatMap((team) => team.players.map((p) => p.profileId))
       .filter((id): id is number => id != null && String(id) !== profileId)
@@ -229,10 +287,11 @@ async function downloadAny(matchId: string, profileId: string): Promise<{ replay
       try {
         return { replay: await download(matchId, String(id)), source: String(id) };
       } catch (other) {
-        if (!(other instanceof ImportError && other.code === "replay_unavailable" && other.status === 404)) throw other;
+        if (!tryAnotherCopy(other)) throw other;
+        if (other.status === 502) transient ??= other;
       }
     }
-    throw err;
+    throw transient ?? err;
   }
 }
 
@@ -247,18 +306,21 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
     const { replay, source } = await downloadAny(matchId, profileId);
     const parsed = await parseReplay(new Blob([replay as BlobPart]));
     if (!parsed.ok) throw new ImportError(parsed.status, parsed.code, parsed.message);
-    await db().match.upsert({
+    const captured = captureCatalogWrite();
+    const saved = await db().match.upsert({
       where: { id: matchId },
       create: {
         id: matchId,
         sourceProfileId: source,
         parserRevision: isCurrent(parsed.data) ? MATCH_PARSER_REVISION : MATCH_PARSER_REVISION - 1,
-        ...storedGame(parsed.data, parsed.raw),
+        ...storedMatch(parsed.data, parsed.raw),
       },
       update: {},
+      select: CATALOG_FIELDS,
     });
+    recordCatalogMatch(saved, captured);
     void countEvent("downloads");
-    void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});
+    void getMatch(Number(matchId)).then((info) => rememberResults(saved, info), () => {});
   })();
   inFlight.set(matchId, job);
   try {

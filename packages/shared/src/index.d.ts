@@ -33,6 +33,8 @@ export interface Game {
   starting_age_id: number;
   treaty_length: number;
   multiplayer: boolean;
+  /** Lobby setting for sharing exploration with teammates. Older parsed replays omit it. */
+  shared_exploration?: boolean;
   players: Player[];
   /** Number of the player whose game recorded the file. Optional: older replays lack it. */
   recorded_by?: number | null;

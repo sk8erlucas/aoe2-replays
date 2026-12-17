@@ -20,7 +20,7 @@ export function parsedReplay({ map = "Black Forest" } = {}) {
   const player = (number, team_id) => ({ number, name: `Player ${number}`, profile_id: 1000 + number, civilization: "Franks", civilization_id: 2, color_id: number - 1, team_id });
   return {
     schema_version: 1,
-    game: { game_version: "VER 9.4", save_version: 68.9, duration_ms: 1_800_000, players: [player(1, 1), player(2, 2)] },
+    game: { game_version: "VER 9.4", save_version: 68.9, duration_ms: 1_800_000, starting_age_id: 0, shared_exploration: true, players: [player(1, 1), player(2, 2)] },
     map: { id: 1, name: map, size: 120 },
     timeline: [],
     camera: [],
@@ -36,21 +36,55 @@ async function freePort() {
   return port;
 }
 
-/** Any upload parses to the same match, unless the file says BROKEN, DOWN (the parser is restarting) or OUTDATED (it is still the previous version). */
+/** The upload marker selects a fixture: default, ACTIVITY, OPENINGS, BROKEN, MEMORY, DOWN or OUTDATED. */
 function fakeParser() {
-  return createServer(async (req, res) => {
+  const state = { gate: null };
+  const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const file = Buffer.concat(chunks);
     const broken = file.includes("BROKEN");
+    if (file.includes("WAIT")) await state.gate?.();
+    if (file.includes("MEMORY")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "memory_limit", message: "Try again." } }));
+      return;
+    }
+    if (file.includes("PARSER_SIZE")) {
+      res.writeHead(413, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "too_large", message: "Parser limit." } }));
+      return;
+    }
+    if (file.includes("TIMEOUT") || file.includes("INTERNAL")) {
+      res.writeHead(file.includes("TIMEOUT") ? 504 : 500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "parser_error", message: "Try again." } }));
+      return;
+    }
     if (file.includes("DOWN")) {
       res.writeHead(503, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "parser_unavailable", message: "Try again." } }));
       return;
     }
     res.writeHead(broken ? 422 : 200, { "content-type": "application/json" });
-    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : { ...parsedReplay(), ...(file.includes("OUTDATED") && { camera: undefined }) }));
+    const parsed = parsedReplay({ map: file.includes("ISOLATED") ? "Nomad" : "Black Forest" });
+    if (file.includes("ISOLATED")) {
+      parsed.game.players[0].civilization = "Malians";
+      parsed.game.players[1].civilization = "Turks";
+    }
+    if (file.includes("ACTIVITY")) {
+      parsed.timeline = [
+        ...Array.from({ length: 36 }, (_, i) => ({ t: i * 1000, type: "MOVE", player: 1 })),
+        { t: 90_000, type: "RESIGN", player: 1 },
+        { t: 100_000, type: "MOVE", player: 1 },
+      ];
+    }
+    if (file.includes("OPENINGS")) {
+      parsed.timeline.push(...[562, 68, 12].map((building_id, i) => ({ t: 120_000 + i * 60_000, player: 2, type: "BUILD", building_id })));
+    }
+    if (file.includes("OUTDATED")) delete parsed.game.shared_exploration;
+    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : parsed));
   });
+  return { server, state };
 }
 
 /**
@@ -60,21 +94,24 @@ function fakeParser() {
  * them). `down` makes both fail. `requests` has every path asked for.
  */
 function fakeUpstream() {
-  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, requests: [] };
-  const server = createServer((req, res) => {
+  const state = { replays: new Map(), replayStatus: new Map(), profiles: new Map(), matches: [], down: false, status: 0, companionStatus: 0, requests: [], matchGate: null };
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://fake");
     state.requests.push(req.url);
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (state.down) return json(500, {});
+    if (state.down || state.status) return json(state.status || 500, {});
     if (url.pathname.startsWith("/api.ageofempires.com/")) {
-      const replay = state.replays.get(`${url.searchParams.get("gameId")}:${url.searchParams.get("profileId")}`);
+      const key = `${url.searchParams.get("gameId")}:${url.searchParams.get("profileId")}`;
+      if (state.replayStatus.has(key)) return json(state.replayStatus.get(key), {});
+      const replay = state.replays.get(key);
       if (replay == null) return json(404, {});
       res.writeHead(200, { "content-type": "application/zip" });
       return res.end(typeof replay === "string" ? zipSync({ "AgeIIDE_Replay.aoe2record": strToU8(replay) }) : replay);
     }
+    if (state.companionStatus) return json(state.companionStatus, {});
     const [, kind, id] = url.pathname.match(/^\/data\.aoe2companion\.com\/api\/(profiles|matches)(?:\/(\d+))?$/) ?? [];
     if (kind === "profiles" && id) return state.profiles.has(id) ? json(200, { profileId: Number(id), name: state.profiles.get(id) }) : json(404, {});
     if (kind === "profiles") {
@@ -83,6 +120,7 @@ function fakeUpstream() {
       return json(200, { profiles: found.map(([profileId, name]) => ({ profileId: Number(profileId), name })) });
     }
     if (kind === "matches" && id) {
+      await state.matchGate?.(id);
       const match = state.matches.find((m) => m.matchId === Number(id));
       return match ? json(200, match) : json(404, {});
     }
@@ -112,7 +150,7 @@ export async function startSite(seed) {
   await seed(sql);
 
   const parser = fakeParser();
-  const parserPort = await listen(parser);
+  const parserPort = await listen(parser.server);
   const upstream = fakeUpstream();
   const upstreamPort = await listen(upstream.server);
   const port = await freePort();
@@ -156,8 +194,8 @@ export async function startSite(seed) {
       site.kill();
       await closed;
     }
-    parser.closeAllConnections();
-    parser.close();
+    parser.server.closeAllConnections();
+    parser.server.close();
     upstream.server.closeAllConnections();
     upstream.server.close();
     await sql.end();
@@ -174,5 +212,5 @@ export async function startSite(seed) {
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return { origin, sql, stop, log: () => log, upstream: upstream.state };
+  return { origin, sql, stop, log: () => log, upstream: upstream.state, parser: parser.state };
 }

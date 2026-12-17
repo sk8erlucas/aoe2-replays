@@ -5,6 +5,9 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { formatTime } from "@aoe2-replays/viewer";
 import { FollowControls } from "@/components/FollowControls";
+import { OpeningTable } from "@/components/OpeningTable";
+import { openingPath, summarizeOpenings } from "@/lib/openings";
+import type { ProfileReplayStats } from "@/lib/profileReplayStats";
 import { errorText, useI18n } from "@/i18n/I18nProvider";
 import type { Messages } from "@/i18n/messages";
 import type { MatchSummary, Profile } from "@/lib/aoe2companion";
@@ -13,7 +16,7 @@ import { playerStats, type StatRow } from "@/lib/playerStats";
 type Load =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; profile: Profile; matches: MatchSummary[]; page: number; more: boolean };
+  | ({ kind: "ready"; profile: Profile; matches: MatchSummary[]; page: number; more: boolean } & ProfileReplayStats);
 
 // aoe2companion pages hold 20 matches; a shorter page is the last one.
 const PAGE_SIZE = 20;
@@ -29,12 +32,14 @@ function result(t: Messages, m: MatchSummary, profileId: number) {
   return me.won ? { label: t.profile.win, win: true } : { label: t.profile.loss, win: false };
 }
 
-export type ProfileData = { profile: Profile; matches: MatchSummary[] };
+export type ProfileData = { profile: Profile; matches: MatchSummary[] } & ProfileReplayStats;
 
-const ready = ({ profile, matches }: ProfileData): Load => ({
+const ready = ({ profile, matches, apm, openings }: ProfileData): Load => ({
   kind: "ready",
   profile,
   matches,
+  apm,
+  openings,
   page: 1,
   more: matches.length >= PAGE_SIZE,
 });
@@ -82,7 +87,7 @@ export function ProfileView({ initial }: { initial: ProfileData | null }) {
     );
   }
 
-  const { profile, matches } = load;
+  const { profile, matches, apm, openings } = load;
 
   async function loadMore() {
     if (load.kind !== "ready") return;
@@ -100,6 +105,8 @@ export function ProfileView({ initial }: { initial: ProfileData | null }) {
         return {
           ...l,
           matches: [...l.matches, ...next.filter((m) => !seen.has(m.matchId))],
+          apm: { ...l.apm, ...json.apm },
+          openings: { ...l.openings, ...json.openings },
           page,
           more: next.length >= PAGE_SIZE && page < 50,
         };
@@ -112,6 +119,11 @@ export function ProfileView({ initial }: { initial: ProfileData | null }) {
   }
   const ratings = profile.ratings.filter((r) => r.rating != null);
   const stats = playerStats(matches, id);
+  const rates = Object.values(apm);
+  const openingStats = summarizeOpenings([...new Set(matches.map((m) => m.matchId))].flatMap((id) => {
+    const opening = openings[id];
+    return opening ? [{ buildings: opening.buildings, path: openingPath(`/m/${id}`, opening.player) }] : [];
+  }));
 
   return (
     <main className="page">
@@ -167,12 +179,19 @@ export function ProfileView({ initial }: { initial: ProfileData | null }) {
           <section>
             <h2>{t.profile.statsTitle}</h2>
             <p className="muted small">{t.profile.statsOf(stats.games, stats.wins, stats.losses)}</p>
+            {rates.length > 0 && (
+              <p className="muted small">
+                {t.profile.replayApm(Math.round(rates.reduce((sum, rate) => sum + rate, 0) / rates.length), rates.length)}
+              </p>
+            )}
             <div className="player-stats">
               <StatTable rows={stats.civs} label={t.profile.civs} t={t} />
               <StatTable rows={stats.maps} label={t.profile.maps} t={t} />
             </div>
           </section>
         )}
+
+        {openingStats.sample > 0 && <OpeningTable stats={openingStats} words={t.openings} />}
 
         <section>
           <h2>{t.profile.recent}</h2>
@@ -193,6 +212,7 @@ export function ProfileView({ initial }: { initial: ProfileData | null }) {
                           inBrowser &&
                           ` · ${new Date(m.started).toLocaleString(t.common.dateLocale, { dateStyle: "medium", timeStyle: "short" })}`}
                         {ms != null && ` · ${formatTime(ms)}`}
+                        {apm[m.matchId] != null && ` · ${apm[m.matchId]} APM`}
                       </span>
                     </div>
                     {res && <span className={`result ${res.win ? "win" : "loss"}`}>{res.label}</span>}

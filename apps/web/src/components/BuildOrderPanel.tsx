@@ -71,11 +71,13 @@ export function BuildOrderPanel({
   replay,
   t,
   onSeek,
+  initialPlayer,
 }: {
   data: ReplayData;
   replay: Replay;
   t: number;
   onSeek: (ms: number) => void;
+  initialPlayer?: number;
 }) {
   const { t: tr } = useI18n();
   const b = tr.buildOrder;
@@ -83,7 +85,7 @@ export function BuildOrderPanel({
     () => [...data.game.players].sort((a, c) => a.team_id - c.team_id || a.number - c.number),
     [data],
   );
-  const [player, setPlayer] = useState(players[0]?.number ?? 1);
+  const [player, setPlayer] = useState(initialPlayer ?? players[0]?.number ?? 1);
   const [every, setEvery] = useState<Every>("30");
   const [military, setMilitary] = useState(true);
   const [until, setUntil] = useState<Until>("castle");
@@ -276,6 +278,7 @@ function Step({
             const change = k === "idle" ? 0 : step.changes[k];
             return (
               <span key={k} className={`bo-job${k === "idle" ? " idle" : ""}`} title={words.jobs[k]}>
+                {k !== "idle" && k !== "build" && <span className={`bo-icon ${k}`} aria-hidden="true" />}
                 {words.jobsShort[k]} {v[k]}
                 {change !== 0 && <span className={change > 0 ? "up" : "down"}> {change > 0 ? `+${change}` : change}</span>}
               </span>

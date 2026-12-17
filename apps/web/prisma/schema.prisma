@@ -51,6 +51,8 @@ model Replay {
 model Match {
   /// The game's match id.
   id              String   @id
+  /// Identifies this stored instance if the same match is deleted and imported again.
+  instanceId      String   @default(dbgenerated("gen_random_uuid()")) @map("instance_id") @db.Uuid
   /// Profile whose replay copy was downloaded.
   sourceProfileId String   @map("source_profile_id")
   importedAt      DateTime @default(now()) @map("imported_at")
@@ -69,9 +71,10 @@ model Match {
   /// Parser output, gzip-compressed JSON.
   data      Bytes
   dataBytes Int   @map("data_bytes")
-  /// MATCH_PARSER_REVISION (lib/matches.ts) it was last processed (or tried) with:
-  /// older matches are downloaded and parsed again when opened.
+  /// MATCH_PARSER_REVISION (lib/matches.ts) of the data actually stored.
   parserRevision Int @default(0) @map("parser_revision")
+  /// Latest revision that could not permanently refresh this copy.
+  refreshFailedRevision Int @default(0) @map("refresh_failed_revision")
   /// [{ profile_id, won, rating }] from aoe2companion (the replay doesn't say who
   /// won). Null until the match is opened after it was decided.
   results        Json?

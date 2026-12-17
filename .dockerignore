@@ -4,3 +4,7 @@
 **/.venv
 **/__pycache__
 fixtures
+
+# Dokploy supplies configuration at runtime. Keep local values out of build layers.
+**/.env
+**/.env.*

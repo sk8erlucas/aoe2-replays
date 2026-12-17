@@ -155,6 +155,7 @@ type ViewerProps = {
   data: ReplayData;
   actions?: React.ReactNode;
   extras?: Map<number, PlayerExtra>;
+  openingPlayer?: number;
   /** Where saved moments point to; without it there is no "Save moment". */
   moment?: MomentTarget;
   /** Embedded in another site: only the map and basic controls, with a link to this page of ours. */
@@ -197,10 +198,10 @@ export function ReplayViewer(props: ViewerProps) {
       </>
     );
   }
-  return <ReplayStage {...props} replay={built.replay} />;
+  return <ReplayStage key={props.openingPlayer} {...props} replay={built.replay} />;
 }
 
-function ReplayStage({ data, actions, extras, moment, embedPath, replay }: ViewerProps & { replay: Replay }) {
+function ReplayStage({ data, actions, extras, moment, embedPath, replay, openingPlayer }: ViewerProps & { replay: Replay }) {
   const { t: tr } = useI18n();
   const chatCount = useMemo(() => playerChat(data).length, [data]);
   const feed = useMemo(() => messageFeed(replay), [replay]);
@@ -222,7 +223,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
   const [fog, setFogState] = useState<number | null>(null);
   const fogRef = useRef<number | null>(null);
   const [tooltip, setTooltip] = useState<Tooltip>(null);
-  const [tab, setTab] = useState<"events" | "chat" | "analysis" | "buildOrder" | "ai">("events");
+  const [tab, setTab] = useState<"events" | "chat" | "analysis" | "buildOrder" | "ai">(openingPlayer == null ? "events" : "buildOrder");
   const [notice, setNotice] = useState<string | null>(null);
   const [logPlayer, setLogPlayer] = useState<number | null>(null); // events of one player, or all
   const [qualityPref, setQualityPref] = useState<QualityPref>(readQualityPref);
@@ -234,7 +235,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
   const root = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
-  const [panels, setPanels] = useState(() => embedPath == null && readPanels());
+  const [panels, setPanels] = useState(() => embedPath == null && (openingPlayer != null || readPanels()));
   const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
   const [scoreOverlay, setScoreOverlay] = useState(readScoreOverlay);
   const [healthBars, setHealthBarsState] = useState(readHealthBars);
@@ -794,7 +795,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay }: Viewe
             ))}
           </div>
           {tab === "analysis" && <AnalysisPanel data={data} replay={replay} onSeek={seek} />}
-          {tab === "buildOrder" && <BuildOrderPanel data={data} replay={replay} t={t} onSeek={seek} />}
+          {tab === "buildOrder" && <BuildOrderPanel data={data} replay={replay} t={t} onSeek={seek} initialPlayer={openingPlayer} />}
           {tab === "ai" && <AiContextPanel data={data} />}
           {tab === "chat" && <ChatPanel data={data} t={t} onSeek={seek} />}
           {tab === "events" && (

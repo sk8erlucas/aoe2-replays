@@ -23,7 +23,9 @@ import { BUILDING_FIRE, RANGED_STOP } from './palette.js';
 
 export const SEEN = 2;
 export const EXPLORED = 1;
-const EXPLORE_STEP_MS = 30_000;
+const EXPLORE_STEP_MS = 10_000;
+const CHECKPOINT_STEPS = 3;
+const CARTOGRAPHY = 19;
 const DEFAULT_UNIT_LOS = 4;
 const DEFAULT_BUILDING_LOS = 4;
 const TOWN_CENTER_LOS = 8;
@@ -36,9 +38,13 @@ export class Fog {
     this.size = replay.data.map.size;
     const me = replay.playerByNumber.get(player);
     const team = me?.team_id ?? 0;
-    // Players without a team (1 or less) see alone.
-    this.viewers = new Set(team > 1 ? replay.players.filter((p) => p.team_id === team).map((p) => p.number) : [player]);
-    this.explored = []; // explored[k]: union of what was seen up to k * EXPLORE_STEP_MS
+    this.solo = new Set([player]);
+    this.team = team > 1 ? new Set(replay.players.filter((p) => p.team_id === team).map((p) => p.number)) : this.solo;
+    // Older parser output didn't include the setting; preserve its team vision.
+    this.shareAt = replay.data.game.shared_exploration !== false ? 0 : replay.researches
+      .find((r) => r.player === player && r.techId === CARTOGRAPHY && r.t1 <= (replay.resignedAt.get(player) ?? Infinity))?.t1 ?? Infinity;
+    this.explored = []; // one cumulative grid per 30 s, plus the current 10 s sample
+    this.partial = null;
     this.reveal = replay.data.game.reveal_map ?? 'normal';
   }
 
@@ -69,7 +75,12 @@ export class Fog {
     return grid[ty * this.size + tx] === SEEN;
   }
 
+  viewersAt(t) {
+    return t >= this.shareAt ? this.team : this.solo;
+  }
+
   #seen(t) {
+    const viewers = this.viewersAt(t);
     const n = this.size;
     const grid = new Uint8Array(n * n);
     const stamp = (x, y, r) => {
@@ -87,12 +98,12 @@ export class Fog {
     for (const u of this.replay.units) {
       if (u.player <= 0 || u.spawnT > t || u.removedAt <= t) continue;
       if (u.hidden.length && u.hiddenAt(t)) continue;
-      if (!this.viewers.has(u.player)) {
-        // An enemy attacking one of the team's shows itself.
-        if (!u.targets || u.activityAt(t) !== 'attack') continue;
+      if (!viewers.has(u.player)) {
+        // Allies without shared vision aren't enemies that can give themselves away by firing.
+        if (this.team.has(u.player) || !u.targets || u.activityAt(t) !== 'attack') continue;
         let target = null;
         for (const o of u.targets) if (o.t <= t) target = o.target;
-        if (!target || !this.viewers.has(target.player) || target.removedAt <= t) continue;
+        if (!target || !viewers.has(target.player) || target.removedAt <= t) continue;
         const at = u.positionAt(t);
         const to = target.positionAt ? target.positionAt(t) : target;
         if (Math.hypot(to.x - at.x, to.y - at.y) <= ATTACK_REACH + (target.size ?? 0) / 2) stamp(at.x, at.y, ATTACKER_REVEAL);
@@ -104,9 +115,9 @@ export class Fog {
     }
     for (const b of this.replay.buildings) {
       if (b.t > t || b.removedAt <= t) continue;
-      if (!this.viewers.has(b.player)) {
+      if (!viewers.has(b.player)) {
         // An enemy castle or tower shooting at the team's units.
-        const fire = b.player > 0 && BUILDING_FIRE[this.replay.objectName(b.typeId)];
+        const fire = b.player > 0 && !this.team.has(b.player) && BUILDING_FIRE[this.replay.objectName(b.typeId)];
         if (!fire || t < b.startT + b.buildTime) continue;
         const reach = fire.range + b.size / 2;
         if (ours.some((at) => Math.abs(at.x - b.x) <= reach && Math.abs(at.y - b.y) <= reach && Math.hypot(at.x - b.x, at.y - b.y) <= reach)) {
@@ -122,13 +133,30 @@ export class Fog {
   }
 
   #exploredUntil(t) {
-    const k = Math.max(0, Math.floor(t / EXPLORE_STEP_MS));
-    for (let i = this.explored.length; i <= k; i++) {
-      const now = this.#seen(i * EXPLORE_STEP_MS);
-      const before = this.explored[i - 1];
-      if (before) for (let j = 0; j < now.length; j++) now[j] = now[j] || before[j];
-      this.explored.push(now);
+    const step = Math.max(0, Math.floor(t / EXPLORE_STEP_MS));
+    const k = Math.floor(step / CHECKPOINT_STEPS);
+    const merge = (grid, i) => {
+      const seen = this.#seen(i * EXPLORE_STEP_MS);
+      for (let j = 0; j < grid.length; j++) grid[j] |= seen[j];
+    };
+    while (this.explored.length <= k) {
+      const i = this.explored.length;
+      if (i === 0) {
+        this.explored.push(this.#seen(0));
+        continue;
+      }
+      const previous = (i - 1) * CHECKPOINT_STEPS;
+      const cached = this.partial?.checkpoint === i - 1 ? this.partial : null;
+      const grid = cached?.grid ?? this.explored[i - 1].slice();
+      for (let j = (cached?.step ?? previous) + 1; j <= i * CHECKPOINT_STEPS; j++) merge(grid, j);
+      if (cached) this.partial = null;
+      this.explored.push(grid);
     }
-    return this.explored[k];
+    if (step % CHECKPOINT_STEPS === 0) return this.explored[k];
+    if (this.partial?.checkpoint !== k || this.partial.step > step) {
+      this.partial = { checkpoint: k, step: k * CHECKPOINT_STEPS, grid: this.explored[k].slice() };
+    }
+    while (this.partial.step < step) merge(this.partial.grid, ++this.partial.step);
+    return this.partial.grid;
   }
 }

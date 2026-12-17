@@ -108,3 +108,24 @@ test('Town Watch makes towers see farther, from the game effects', () => {
   assert.ok(!fog.sees(fog.at(10_000), 40, 50), 'a tower sees 8 tiles');
   assert.ok(fog.sees(fog.at(30_000), 40, 50), 'and 12 with Town Watch');
 });
+
+test('an ally stays out of sight until Cartography finishes when sharing is disabled', () => {
+  const r = match();
+  r.data.game.shared_exploration = false;
+  r.researches.push({ player: 1, techId: 19, t0: 4_000, t1: 11_000 });
+  const fog = new Fog(r, 1);
+  assert.equal(fog.at(10_999)[10 * 50 + 40], 0);
+  assert.equal(fog.at(11_000)[10 * 50 + 40], SEEN);
+  assert.equal(fog.at(9_000)[10 * 50 + 40], 0, 'seeking back does not keep allied vision');
+});
+
+test('exploration keeps areas seen between checkpoints without leaking from later samples', () => {
+  const r = match([
+    { t: 0, type: 'MOVE', player: 1, object_ids: [101], x: 10, y: 25 },
+    { t: 16_000, type: 'MOVE', player: 1, object_ids: [101], x: 10, y: 45 },
+  ]);
+  const fog = new Fog(r, 1);
+  assert.equal(fog.at(30_000)[20 * 50 + 10], EXPLORED);
+  assert.equal(fog.at(10_000)[29 * 50 + 10], 0);
+  assert.ok(fog.at(25_000)[29 * 50 + 10] > 0);
+});
