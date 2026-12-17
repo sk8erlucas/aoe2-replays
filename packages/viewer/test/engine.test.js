@@ -202,8 +202,8 @@ test('one villager Shift-queuing two houses builds them one after the other', ()
 test('gathered trees disappear and the villager moves to the nearest one', () => {
   const r = forest([{ t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 200, x: 20, y: 21 }]);
   const tree = (id) => r.resources.find((x) => x.id === id);
-  // 100 wood at 0.33/s: about 304 s (plus ~2 s walking).
-  assert.ok(tree(200).depletedAt > 300_000 && tree(200).depletedAt < 310_000, `${tree(200).depletedAt}`);
+  // 100 wood at 0.31/s: about 323 s (plus ~2 s walking).
+  assert.ok(tree(200).depletedAt > 320_000 && tree(200).depletedAt < 330_000, `${tree(200).depletedAt}`);
   assert.ok(tree(201).depletedAt > tree(200).depletedAt + 300_000);
   assert.equal(tree(202).depletedAt, Infinity);
   const v = r.unitById.get(101);
@@ -511,8 +511,8 @@ const ANIMALS = { 1060: { name: 'Deer', category: 'animal' }, 594: { name: 'Shee
 test('hunted animals disappear when their food runs out', () => {
   const r = forest([{ t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 402, x: 22, y: 20 }], DEER, ANIMALS);
   const deer = r.unitById.get(402);
-  // 140 food at 0.4/s: 350 s, plus a few seconds walking.
-  assert.ok(deer.removedAt >= 350_000 && deer.removedAt < 360_000, `deer gone at ${deer.removedAt}`);
+  // 140 food at 0.34/s: 412 s, plus a few seconds walking.
+  assert.ok(deer.removedAt >= 411_000 && deer.removedAt < 422_000, `deer gone at ${deer.removedAt}`);
   assert.equal(r.unitById.get(101).activityAt(deer.removedAt + 1000), null);
 });
 
@@ -527,8 +527,8 @@ test('several villagers share an animal and move on to the next sheep', () => {
     ANIMALS,
   );
   const first = r.unitById.get(403);
-  // 100 food eaten by two: about 125 s.
-  assert.ok(first.removedAt > 120_000 && first.removedAt < 135_000, `${first.removedAt}`);
+  // 100 food eaten by two at 0.3/s: about 167 s.
+  assert.ok(first.removedAt > 162_000 && first.removedAt < 177_000, `${first.removedAt}`);
   const v = r.unitById.get(101);
   assert.equal(v.activityAt(first.removedAt + 10_000), 'shepherd');
   const at = v.positionAt(first.removedAt + 10_000);
@@ -576,15 +576,16 @@ test('hunters done with theirs leave alone a pig its player names later', () => 
     { ...ANIMALS, 1245: { name: 'Pig', category: 'animal' } },
   );
   const first = r.unitById.get(403);
-  assert.ok(first.removedAt < 300_000);
+  assert.ok(first.removedAt < 380_000);
   assert.equal(r.unitById.get(101).activityAt(first.removedAt + 10_000), null);
   assert.equal(r.unitById.get(404).removedAt, Infinity);
 });
 
 test('a tapir is hunted like a boar, also in replays parsed without its name', () => {
   const r = forest(
-    [{ t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 405, x: 22, y: 20 }],
+    [{ t: 0, type: 'ORDER', player: 1, object_ids: [101, 102], target_id: 405, x: 22, y: 20 }],
     [
+      { id: 102, player: 1, type_id: 83, class_id: 70, x: 20, y: 19 },
       { id: 405, player: 0, type_id: 2589, class_id: 10, x: 22, y: 20 },
       { id: 406, player: 0, type_id: 2589, class_id: 10, x: 25, y: 20 },
     ],
@@ -592,8 +593,8 @@ test('a tapir is hunted like a boar, also in replays parsed without its name', (
   );
   assert.equal(r.objectName(2589), 'Tapir');
   const tapir = r.unitById.get(405);
-  // 340 food at 0.4/s.
-  assert.ok(tapir.removedAt > 800_000 && tapir.removedAt < 900_000, String(tapir.removedAt));
+  // 340 food for two at 0.34/s.
+  assert.ok(tapir.removedAt > 495_000 && tapir.removedAt < 520_000, String(tapir.removedAt));
   assert.equal(r.unitById.get(406).removedAt, Infinity); // never walked to by itself
   assert.equal(r.unitById.get(101).activityAt(tapir.removedAt + 5000), null);
   assert.deepEqual(r.lures, [{ t: 0, player: 1, name: 'Tapir' }]);
@@ -933,12 +934,13 @@ test('villagers done with their sheep move on to a boar already lured nearby', (
     [
       { t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 403, x: 20, y: 22 },
       // Someone lured the boar next to the sheep: a click on it there.
-      // (the sheep, 100 food for one villager, lasts until ~255 s)
+      // (the sheep, 100 food for one villager, lasts until ~335 s). Turned
+      // back long before getting near it: it never shot it.
       { t: 200_000, type: 'ORDER', player: 1, object_ids: [102], target_id: 405, x: 25, y: 22 },
-      { t: 205_000, type: 'MOVE', player: 1, object_ids: [102], x: 5, y: 5 },
+      { t: 201_000, type: 'MOVE', player: 1, object_ids: [102], x: 5, y: 5 },
     ],
     [
-      { id: 102, player: 1, type_id: 83, class_id: 70, x: 25, y: 24 },
+      { id: 102, player: 1, type_id: 83, class_id: 70, x: 8, y: 8 },
       { id: 403, player: 1, type_id: 594, class_id: 58, x: 20, y: 22 },
       { id: 405, player: 0, type_id: 48, class_id: 58, x: 26, y: 22 },
     ],
@@ -989,7 +991,7 @@ test('shift-queued farms are shared out, one villager each', () => {
 });
 
 // Two players on opposite teams, with game data for barracks, castles and town centers.
-function battle(timeline, { duration = 900_000, objects = [], combat = null, totals } = {}) {
+function battle(timeline, { duration = 900_000, objects = [], combat = null, totals, map } = {}) {
   const gameData = {
     ...(combat ?? {}),
     units: {
@@ -1010,7 +1012,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         { number: 2, name: 'B', color_id: 2, team_id: 3, start: { x: 90, y: 90 } },
       ],
     },
-    map: { size: 100, terrain: [], elevation: [] },
+    map: map ?? { size: 100, terrain: [], elevation: [] },
     initial_objects: [
       { id: 100, player: 1, type_id: 109, x: 10, y: 10 },
       { id: 101, player: 1, type_id: 83, x: 12, y: 10 },
@@ -2390,7 +2392,7 @@ function coast(timeline, { objects = [], duration = 300_000, gameData = true, la
         109: { name: 'Town Center', category: 'building' }, 45: { name: 'Dock', category: 'building' },
         70: { name: 'House', category: 'building' }, 349: { name: 'Tree (Oak)', category: 'tree' },
         83: { name: 'Villager', category: 'unit' }, 545: { name: 'Transport Ship', category: 'unit' },
-        13: { name: 'Fishing Ship', category: 'unit' }, 199: { name: 'Fish Trap', category: 'building' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
+        17: { name: 'Trade Cog', category: 'unit' }, 13: { name: 'Fishing Ship', category: 'unit' }, 199: { name: 'Fish Trap', category: 'building' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
       },
     },
   }, {
@@ -2398,6 +2400,7 @@ function coast(timeline, { objects = [], duration = 300_000, gameData = true, la
       units: {
         83: { speed: 0.8, class: 4, train: [[109, 25]] },
         545: { speed: 1.45, class: 20, train: [[45, 46]] },
+        17: { speed: 1.32, class: 2, train: [[45, 36]] },
         13: { speed: 1.26, class: 21, train: [[45, 40]] },
       },
       buildings: {},
@@ -2785,8 +2788,8 @@ test('hunters bring a boar down with their bows before they eat it, then it is a
   assert.equal(r.shootsPreyAt(v, boar.killedAt + 5_000), false);
   assert.equal(v.activityAt(boar.killedAt + 5_000), 'hunt'); // eating it now
   assert.equal(r.carcassOf(48), 356);
-  // 340 food at 0.4/s each, from when it went down.
-  assert.ok(boar.removedAt > boar.killedAt + 400_000 && boar.removedAt < boar.killedAt + 440_000, `eaten by ${boar.removedAt}`);
+  // 340 food at 0.34/s each, from when it went down.
+  assert.ok(boar.removedAt > boar.killedAt + 490_000 && boar.removedAt < boar.killedAt + 520_000, `eaten by ${boar.removedAt}`);
 });
 
 const ONAGER_DATA = {
@@ -3038,4 +3041,215 @@ test('onagers researched after their player resigned open no woods', () => {
   const fellAt = (timeline) => upgrading(timeline, soldier).resources.find((x) => x.id === 210).depletedAt;
   assert.equal(fellAt(walks), 50_000);
   assert.equal(fellAt([{ t: 10_000, type: 'RESIGN', player: 1 }, ...walks]), Infinity);
+});
+
+test('a boar shot by a villager goes after them, and stays where they get away', () => {
+  const r = forest(
+    [
+      { t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 405, x: 23, y: 20 },
+      { t: 6000, type: 'MOVE', player: 1, object_ids: [101], x: 12, y: 13 },
+    ],
+    [{ id: 405, player: 0, type_id: 48, class_id: 58, x: 23, y: 20 }],
+    ANIMALS,
+    HUNT_DATA,
+  );
+  const boar = r.unitById.get(405);
+  assert.equal(boar.positionAt(0).x, 23);
+  const at = boar.positionAt(60_000);
+  assert.ok(Math.hypot(at.x - 12, at.y - 13) < 2, `${at.x},${at.y}`);
+  assert.equal(boar.removedAt, Infinity);
+});
+
+test('a villager turned back far from the boar never shot it', () => {
+  const r = forest(
+    [
+      { t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 405, x: 35, y: 20 },
+      { t: 2000, type: 'MOVE', player: 1, object_ids: [101], x: 12, y: 13 },
+    ],
+    [{ id: 405, player: 0, type_id: 48, class_id: 58, x: 35, y: 20 }],
+    ANIMALS,
+    HUNT_DATA,
+  );
+  assert.equal(r.unitById.get(405).positionAt(60_000).x, 35);
+});
+
+test('a gather point set before the building has a known ID still counts', () => {
+  const r = battle([
+    { t: 1000, type: 'BUILD', player: 1, building_id: 12, object_ids: [101], x: 20, y: 10 },
+    { t: 100_000, type: 'GATHER_POINT', player: 1, object_ids: [500], target_id: -1, x: 40, y: 30 },
+    { t: 120_000, type: 'DE_QUEUE', player: 1, object_ids: [500], amount: 1, unit_id: 74 },
+  ]);
+  const at = r.units.find((u) => u.typeId === 74).positionAt(300_000);
+  assert.ok(Math.hypot(at.x - 40, at.y - 30) < 0.5, `${at.x},${at.y}`);
+});
+
+// Player 1's cart and market, and another market of player 2 on the far side.
+function caravan(timeline) {
+  return new Replay({
+    game: {
+      duration_ms: 600_000,
+      players: [1, 2].map((number) => ({ number, name: `P${number}`, color_id: number, team_id: 2, start: { x: 10, y: 10 } })),
+    },
+    map: { size: 100, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 300, player: 1, type_id: 84, x: 10, y: 50 },
+      { id: 301, player: 2, type_id: 84, x: 70, y: 50 },
+      { id: 302, player: 1, type_id: 128, x: 13, y: 50 },
+    ],
+    timeline,
+    chat: [],
+    legend: { objects: { 84: { name: 'Market', category: 'building' }, 128: { name: 'Trade Cart', category: 'unit' } } },
+  }, {
+    gameData: {
+      units: { 128: { speed: 1, class: 19, train: [[84, 50]], cost: [0, 100, 50, 0] } },
+      buildings: { 84: { size: 4, buildTime: 60 } },
+      techs: {},
+    },
+  });
+}
+
+test('a cart sent to another market goes back and forth, and brings gold home each round', () => {
+  const r = caravan([{ t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 }]);
+  const cart = r.unitById.get(302);
+  const xs = Array.from({ length: 60 }, (_, i) => cart.positionAt(i * 10_000).x);
+  assert.ok(Math.max(...xs) > 60 && xs.slice(10).some((x) => x < 20), xs.map(Math.round).join(' '));
+  assert.ok(cart.sold.length >= 3 && cart.sold.length <= 6, String(cart.sold.length));
+  assert.ok(cart.sold.every(({ gold }) => gold > 20 && gold < 60), JSON.stringify(cart.sold));
+});
+
+test('a cart whose market falls on its way back is paid only at another one', () => {
+  const r = caravan([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 },
+    { t: 80_000, type: 'DELETE', player: 1, object_ids: [300] }, // on its way back
+  ]);
+  const cart = r.unitById.get(302);
+  assert.ok(r.buildingById.get(300).removedAt < 100_000);
+  assert.equal(cart.sold?.length ?? 0, 0);
+});
+
+test('a trade cog with its own dock on another lake brings no gold', () => {
+  const cog = (lake) => coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [170], target_id: 220, x: 28.5, y: 30.5 },
+  ], {
+    lake,
+    rival: true,
+    objects: [
+      { id: 170, player: 1, type_id: 17, x: 27.5, y: 10.5 },
+      { id: 220, player: 2, type_id: 45, x: 28.5, y: 30.5 },
+    ],
+  }).unitById.get(170);
+  assert.ok(cog(false).sold?.length > 0, 'one lake: it trades');
+  assert.equal(cog(true).sold?.length ?? 0, 0);
+});
+
+test('a cart told something else stops trading', () => {
+  const r = caravan([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 },
+    { t: 30_000, type: 'MOVE', player: 1, object_ids: [302], x: 30, y: 80 },
+  ]);
+  const cart = r.unitById.get(302);
+  assert.ok(Math.hypot(cart.positionAt(500_000).x - 30, cart.positionAt(500_000).y - 80) < 0.5);
+  assert.equal(cart.sold?.length ?? 0, 0);
+});
+
+test('researches and civilization bonuses change what villagers bring and what things cost', () => {
+  const r = new Replay({
+    game: { duration_ms: 100_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 2, start: { x: 10, y: 10 } }] },
+    map: { size: 40, terrain: [], elevation: [] },
+    initial_objects: [{ id: 100, player: 1, type_id: 109, x: 10, y: 10 }],
+    timeline: [{ t: 1000, type: 'RESEARCH', player: 1, object_ids: [100], technology_id: 1 }],
+    chat: [],
+    legend: { objects: { 109: { name: 'Town Center', category: 'building' } } },
+  }, {
+    gameData: {
+      units: { 74: { speed: 1, class: 6, train: [], cost: [50, 0, 20, 0] } },
+      buildings: { 109: { size: 4, buildTime: 0 } },
+      // Woodcutters 20 % faster, and infantry 10 % cheaper.
+      techs: { 1: { at: [[109, 20]], fx: [[5, 123, -1, 13, 1.2], [5, -1, 6, 100, 0.9]] } },
+      work: { 123: 0.39 },
+      carry: { 123: 10 },
+    },
+  });
+  const before = r.gatherRate(1, 'tree', 0);
+  const after = r.gatherRate(1, 'tree', 60_000);
+  // Faster work, the same walk between loads: less than 20 % more.
+  assert.ok(after > before * 1.1 && after < before * 1.2, `${before} -> ${after}`);
+  assert.deepEqual(r.costAt(1, 74, 0), [50, 0, 20, 0]);
+  assert.deepEqual(r.costAt(1, 74, 60_000), [45, 0, 18, 0]);
+  assert.equal(r.costAt(1, 999, 0), null);
+});
+
+// --- Fights ---
+// An archer of player 2 that shoots from farther than player 1's militia can see.
+const SNIPER = {
+  ...COMBAT,
+  units: {
+    ...COMBAT.units,
+    74: { ...COMBAT.units[74], los: 4 },
+    5: { speed: 0.96, class: 44, train: [], hp: 35, arm: [[4, 0], [3, 0]], atk: [[3, 4]], reload: 4, range: 9, los: 12 },
+  },
+};
+const sniper = ({ timeline = [], map, accuracy = 100 } = {}) => battle([
+  { t: 1000, type: 'ORDER', player: 2, object_ids: [250], target_id: 150, x: 50, y: 50 },
+  ...timeline,
+  { t: 800_000, type: 'MOVE', player: 1, object_ids: [101, 150], x: 15, y: 10 },
+  { t: 800_000, type: 'MOVE', player: 2, object_ids: [200, 250], x: 90, y: 90 },
+], {
+  objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }, { id: 250, player: 2, type_id: 5, x: 58.5, y: 50 }],
+  combat: { ...SNIPER, units: { ...SNIPER.units, 5: { ...SNIPER.units[5], acc: accuracy } } },
+  map,
+});
+
+test('a soldier goes after whoever hits it from out of its sight, unless told to stand', () => {
+  const free = sniper().unitById.get(150).positionAt(20_000);
+  assert.ok(free.x > 55, JSON.stringify(free));
+  const still = sniper({ timeline: [{ t: 500, type: 'STANCE', player: 1, stance_id: 2, object_ids: [150] }] }).unitById.get(150);
+  assert.equal(still.positionAt(20_000).x, 50);
+});
+
+test('hits from higher ground take more, from lower ground less', () => {
+  const lost = (height) => {
+    const elevation = new Array(100 * 100).fill(1);
+    for (let y = 0; y < 100; y++) for (let x = 56; x < 62; x++) elevation[y * 100 + x] = height;
+    const r = sniper({ map: { size: 100, terrain: [], elevation }, timeline: [{ t: 500, type: 'STANCE', player: 1, stance_id: 2, object_ids: [150] }] });
+    return r.unitById.get(150).damage[1];
+  };
+  const same = lost(1);
+  assert.deepEqual([lost(0), lost(2)], [same * 0.75, same * 1.25]);
+});
+
+test('a death after a conversion is the new owner\'s', () => {
+  const group = (t, ids) => ({ t, type: 'MOVE', player: 2, object_ids: ids, x: 70, y: 70 });
+  const r = battle([
+    { t: 10_000, type: 'ORDER', player: 2, object_ids: [210], target_id: 150, x: 50, y: 50 },
+    group(40_000, [150, 251, 252, 253]),
+    group(60_000, [251, 252, 253]),
+  ], {
+    objects: [
+      { id: 150, player: 1, type_id: 74, x: 50, y: 50 },
+      { id: 210, player: 2, type_id: 125, x: 58, y: 50 },
+      ...[251, 252, 253].map((id, i) => ({ id, player: 2, type_id: 74, x: 80, y: 60 + i })),
+    ],
+  });
+  const [was, now] = r.units.filter((u) => u.id === 150);
+  assert.equal(was.fell, false);
+  assert.equal(was.fellExact, undefined);
+  assert.equal(now.fell, true);
+  assert.ok(now.removedAt > 40_000 && now.removedAt <= 60_000, String(now.removedAt));
+});
+
+test('a converted unit goes on under its new player, and is no death', () => {
+  const r = battle([
+    { t: 10_000, type: 'ORDER', player: 2, object_ids: [210], target_id: 150, x: 50, y: 50 },
+    { t: 40_000, type: 'MOVE', player: 2, object_ids: [150], x: 70, y: 70 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }, { id: 210, player: 2, type_id: 125, x: 58, y: 50 }] });
+  const [was, now] = r.units.filter((u) => u.id === 150);
+  assert.deepEqual([was.player, now.player], [1, 2]);
+  assert.equal(was.converted, true);
+  assert.equal(was.removedAt, now.spawnT);
+  assert.ok(now.spawnT > 10_000 && now.spawnT < 40_000, String(now.spawnT));
+  assert.equal(r.unitById.get(150), now);
+  const at = now.positionAt(200_000);
+  assert.ok(Math.hypot(at.x - 70, at.y - 70) < 0.5, `${at.x},${at.y}`);
+  assert.ok(!r.stateAt(100_000).units.some((s) => s.unit === was));
 });

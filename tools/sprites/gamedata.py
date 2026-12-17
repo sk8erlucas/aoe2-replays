@@ -24,9 +24,12 @@
   second), with the effects that change the first two (Herbal Medicine...);
 - carry: what each villager task unit carries at once (hunters 35, the rest 10),
   and buildings' class, which some of those effects target (towers);
+- work: how much each villager task unit gathers a second while at it, and what a
+  trade cart or cog makes, with the effects that change them (Double-Bit Axe,
+  Caravan, civilization bonuses); the same effects change costs;
 - solid: the map's own objects nobody walks through (cliffs, trees, the bushes
   of some woods): the tiles they take along x and y;
-- animals: what a hunted animal takes to bring down (hp, armours) and what it
+- animals: its speed, what a hunted animal takes to bring down (hp, armours) and what it
   leaves (dead: the carcass object, drawn while it is eaten); hunter: the
   attack, reload and range a villager hunts with.
 
@@ -40,11 +43,13 @@ from pathlib import Path
 
 UNIT, BUILDING = 70, 80
 # Effect commands the engine applies: 0 set, 4 add, 5 multiply; on hit points
-# (0), line of sight (1), speed (5), armour (8), attack (9), reload (10), range
-# (12), carry capacity (14), healing inside (108) and regeneration (109).
+# (0), line of sight (1), speed (5), armour (8), attack (9), reload (10),
+# accuracy (11), range (12), work rate (13), carry capacity (14), costs (100 all, 103-106 food, wood,
+# gold and stone), healing inside (108) and regeneration (109).
 FX_TYPES = {0, 4, 5}
-FX_ATTRIBUTES = {0, 1, 5, 8, 9, 10, 12, 14, 108, 109}
+FX_ATTRIBUTES = {0, 1, 5, 8, 9, 10, 11, 12, 13, 14, 100, 103, 104, 105, 106, 108, 109}
 VILLAGER_CLASS = 4
+TRADE_CLASSES = {2, 19}  # cogs and carts
 HUNTER = 122  # the male hunter: the female one (216) fights the same
 UPGRADE_UNIT = 3
 # Villagers build the foundation (621), which turns into this one when done: it
@@ -190,6 +195,8 @@ def game_data(dat, game: Path):
             carries[unit.id] = round(amount)
     carry = {unit.id: round(unit.resource_capacity) for unit in gaia
              if unit is not None and unit.class_ == VILLAGER_CLASS and unit.resource_capacity > 0}
+    work = {unit.id: round(unit.bird.work_rate, 3) for unit in gaia
+            if unit is not None and unit.class_ in {VILLAGER_CLASS, *TRADE_CLASSES} and unit.bird and unit.bird.work_rate > 0}
     solid = {unit.id: [round(unit.collision_size_x * 2), round(unit.collision_size_y * 2)] for unit in gaia
              if unit is not None and unit.class_ in (CLIFF_CLASS, TREE_CLASS) and unit.obstruction_type == SOLID}
     animals = {}
@@ -197,7 +204,7 @@ def game_data(dat, game: Path):
         if unit is None or unit.id not in carries or unit.hit_points <= 0 or unit.type != UNIT:
             continue
         t50 = getattr(unit, 'type_50', None)
-        entry = {'hp': unit.hit_points, 'arm': [[a.class_, a.amount] for a in t50.armours] if t50 else []}
+        entry = {'speed': round(unit.speed, 3), 'hp': unit.hit_points, 'arm': [[a.class_, a.amount] for a in t50.armours] if t50 else []}
         if unit.dead_unit_id >= 0:
             entry['dead'] = unit.dead_unit_id
         animals[unit.id] = entry
@@ -239,7 +246,7 @@ def game_data(dat, game: Path):
         if bonuses:
             civs[civ_id] = bonuses
     return {'units': units, 'buildings': buildings, 'techs': techs, 'gaia': carries, 'names': names, 'civs': civs,
-            'carry': carry, 'solid': solid, 'animals': animals, 'hunter': hunter}
+            'carry': carry, 'work': work, 'solid': solid, 'animals': animals, 'hunter': hunter}
 
 
 def write(dat, game: Path, out: Path):

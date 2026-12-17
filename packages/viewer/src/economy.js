@@ -12,7 +12,7 @@
 // far, since it is corrected every sync.
 
 import {
-  FARM_RATE, GATHER_RATES, MARKET_START_PRICE, MARKET_STEP, MEAT_RATE, RELIC_GOLD, STARTING_STOCK, TRIBUTE_FEE,
+  MARKET_START_PRICE, MARKET_STEP, RELIC_GOLD, STARTING_STOCK, TRIBUTE_FEE,
 } from './palette.js';
 
 export const RESOURCES = ['food', 'wood', 'gold', 'stone'];
@@ -25,16 +25,9 @@ const STONE = 3;
 const GAME_RESOURCE = { 0: FOOD, 1: WOOD, 2: STONE, 3: GOLD };
 // What Coinage and Banking leave of the tribute fee, by tech.
 const FEE_AFTER = { 23: 0.2, 17: 0 };
-// Activity -> [resource, rate per game second].
+// Activity -> resource (how fast: Replay.gatherRate).
 const INCOME = {
-  tree: [WOOD, GATHER_RATES.tree],
-  gold: [GOLD, GATHER_RATES.gold],
-  stone: [STONE, GATHER_RATES.stone],
-  berries: [FOOD, GATHER_RATES.berries],
-  hunt: [FOOD, MEAT_RATE],
-  shepherd: [FOOD, MEAT_RATE],
-  farm: [FOOD, FARM_RATE],
-  fish: [FOOD, GATHER_RATES.fish],
+  tree: WOOD, gold: GOLD, stone: STONE, berries: FOOD, hunt: FOOD, shepherd: FOOD, farm: FOOD, fish: FOOD,
 };
 
 /**
@@ -51,11 +44,9 @@ export function stockTimeline(replay) {
   if (!syncs?.length) return null;
   const players = replay.players.map((p) => p.number);
   const flows = new Map(players.map((n) => [n, []])); // player -> [{ t, delta: [4] }]
-  const flow = (player, t, delta, unit = null) => flows.get(player)?.push({ t, delta, unit });
-  const cost = (c, k = 1) => (c ? c.map((v) => -v * k) : null);
+  const flow = (player, t, delta, unit = null, income = false) => flows.get(player)?.push({ t, delta, unit, income });
+  const cost = (c) => (c ? c.map((v) => -v) : null);
 
-  const units = replay.game?.units ?? {};
-  const buildings = replay.game?.buildings ?? {};
   const techs = replay.game?.techs ?? {};
   const prices = [MARKET_START_PRICE, MARKET_START_PRICE, MARKET_START_PRICE, MARKET_START_PRICE];
   for (const e of replay.data.timeline) {
@@ -86,12 +77,12 @@ export function stockTimeline(replay) {
   // engine has them: what was taken out of a queue is not there (its cost came back).
   for (const u of replay.units) {
     if (u.queuedAt == null) continue;
-    const c = cost(units[u.queuedType]?.cost);
+    const c = cost(replay.costAt(u.player, u.queuedType, u.queuedAt));
     if (c) flow(u.player, u.queuedAt, c, u);
   }
   for (const b of replay.buildings) {
     if (b.t <= 0) continue; // the map's
-    const c = cost(buildings[b.typeId]?.cost);
+    const c = cost(replay.costAt(b.player, b.typeId, b.t, true));
     if (c) flow(b.player, b.t, c);
   }
   for (const r of replay.researches) {
@@ -100,28 +91,37 @@ export function stockTimeline(replay) {
   }
   // Taken out of a queue: paid when queued, given back when taken out.
   for (const x of replay.cancelled ?? []) {
-    const c = x.techId != null ? techs[x.techId]?.cost : units[x.unitId]?.cost;
+    const c = x.techId != null ? techs[x.techId]?.cost : replay.costAt(x.player, x.unitId, x.at);
     if (!c) continue;
     flow(x.player, x.at, cost(c));
     flow(x.player, x.t, [...c]);
   }
 
   // Income: what each unit was gathering, as rate changes over time.
+  const upgrades = new Map(players.map((n) => [n, replay.researches.filter((r) => r.player === n).map((r) => r.t1).sort((a, b) => a - b)]));
   const rates = new Map(players.map((n) => [n, []])); // player -> [{ t, r, rate }]
   for (const u of replay.units) {
     const list = rates.get(u.player);
     if (!list) continue;
     for (const a of u.activities) {
       const what = INCOME[a.kind];
-      if (!what) continue;
+      if (what == null) continue;
       const t1 = Math.min(a.t1, u.removedAt);
       // A hunter brings food in only once its animal is down (before, it shoots).
       const t0 = a.prey ? Math.max(a.t0, a.prey.killedAt) : a.t0;
       if (t1 <= t0) continue;
-      const rate = (a.rate ?? what[1]) / 1000;
-      list.push({ t: t0, r: what[0], rate });
-      if (Number.isFinite(t1)) list.push({ t: t1, r: what[0], rate: -rate });
+      // A new rate every time one of its player's researches is done.
+      const ship = replay.isShip(u.typeId);
+      for (let from = t0; from < t1;) {
+        const to = upgrades.get(u.player).find((t) => t > from && t < t1) ?? t1;
+        const rate = replay.gatherRate(u.player, a.kind, from, { own: a.rate, ship }) / 1000;
+        list.push({ t: from, r: what, rate });
+        if (Number.isFinite(to)) list.push({ t: to, r: what, rate: -rate });
+        from = to;
+      }
     }
+    // What its carts bring home.
+    for (const { t, gold } of u.sold ?? []) if (t < u.removedAt) flow(u.player, t, [0, 0, gold, 0], u, true);
   }
   for (const r of replay.relics ?? []) {
     const list = rates.get(r.player);
@@ -169,7 +169,15 @@ export function stockTimeline(replay) {
           const ch = changes[c++];
           rate[ch.r] = Math.max(0, rate[ch.r] + ch.rate);
         } else {
-          const { delta, unit } = moves[m++];
+          const { delta, unit, income } = moves[m++];
+          if (income) {
+            // Brought by a cart: none if it was never paid for.
+            if (!refused.has(unit)) delta.forEach((v, i) => {
+              stock[i] += v;
+              earned[i] += v;
+            });
+            continue;
+          }
           if (!affordable(stock, delta)) {
             if (unit) refused.add(unit);
             continue;
