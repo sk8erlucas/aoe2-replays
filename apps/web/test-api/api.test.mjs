@@ -604,6 +604,93 @@ test("a late failure cannot replace a newer revision's recorded failure", async 
   }
 });
 
+test("a temporary failure discovering other copies stays retryable", async () => {
+  const id = "510000140";
+  await insertMatch(site.sql, id, new Date(), 6);
+  site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }] }] });
+  site.upstream.replays.set(`${id}:1002`, "OPENINGS");
+  site.upstream.companionStatus = 503;
+  const path = `/api/matches/${id}/data`;
+  try {
+    assert.equal(expect(await browser().call("GET", path), 200).headers.get("cache-control"), "no-store");
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+    assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 0 });
+    expect(await browser().call("POST", "/api/matches/510000144", { json: { profileId: "1001" } }), 502, "source_unavailable");
+  } finally {
+    site.upstream.companionStatus = 0;
+  }
+  assert.match(expect(await browser().call("GET", path), 200).headers.get("cache-control"), /max-age/);
+  const { rows } = await site.sql.query("SELECT parser_revision, players FROM matches WHERE id = $1", [id]);
+  assert.equal(rows[0].parser_revision, 8);
+  assert.deepEqual(rows[0].players[1].opening, ["lumberCamp", "mill", "barracks"]);
+  await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+});
+
+test("a late refresh cannot modify a replacement match", async () => {
+  for (const [index, marker] of ["WAIT BROKEN", "WAIT"].entries()) {
+    const id = String(510000141 + index);
+    await insertMatch(site.sql, id, new Date(), 6);
+    const importedAt = (await site.sql.query("SELECT imported_at FROM matches WHERE id = $1", [id])).rows[0].imported_at;
+    site.upstream.replays.set(`${id}:1001`, marker);
+    let release;
+    let arrived;
+    const waiting = new Promise((resolve) => { arrived = resolve; });
+    site.parser.gate = () => {
+      arrived();
+      return new Promise((resolve) => { release = resolve; });
+    };
+    const pending = browser().call("GET", `/api/matches/${id}/data`);
+    try {
+      await waiting;
+      await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+      await insertMatch(site.sql, id, new Date(), 6);
+      await site.sql.query("UPDATE matches SET imported_at = $2, map_name = 'Replacement' WHERE id = $1", [id, importedAt]);
+      release();
+      expect(await pending, 200);
+      const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision, map_name FROM matches WHERE id = $1", [id]);
+      assert.deepEqual(rows[0], { parser_revision: 6, refresh_failed_revision: 0, map_name: "Replacement" });
+    } finally {
+      if (release) release();
+      site.parser.gate = null;
+      await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+    }
+  }
+});
+
+test("a replacement can refresh while the deleted match is still being processed", async () => {
+  const id = "510000143";
+  await insertMatch(site.sql, id, new Date(), 6);
+  const importedAt = (await site.sql.query("SELECT imported_at FROM matches WHERE id = $1", [id])).rows[0].imported_at;
+  site.upstream.replays.set(`${id}:1001`, "WAIT BROKEN");
+  let release;
+  let arrived;
+  const waiting = new Promise((resolve) => { arrived = resolve; });
+  site.parser.gate = () => {
+    arrived();
+    return new Promise((resolve) => { release = resolve; });
+  };
+  const pending = browser().call("GET", `/api/matches/${id}/data`);
+  try {
+    await waiting;
+    await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+    await insertMatch(site.sql, id, new Date(), 6);
+    await site.sql.query("UPDATE matches SET imported_at = $2 WHERE id = $1", [id, importedAt]);
+    site.upstream.replays.set(`${id}:1001`, "OPENINGS");
+    const fresh = expect(await browser().call("GET", `/api/matches/${id}/data`), 200);
+    assert.match(fresh.headers.get("cache-control"), /max-age/);
+    release();
+    expect(await pending, 200);
+    const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision, players FROM matches WHERE id = $1", [id]);
+    assert.equal(rows[0].parser_revision, 8);
+    assert.equal(rows[0].refresh_failed_revision, 0);
+    assert.deepEqual(rows[0].players[1].opening, ["lumberCamp", "mill", "barracks"]);
+  } finally {
+    if (release) release();
+    site.parser.gate = null;
+    await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+  }
+});
+
 const HOUR = 3600_000;
 let nextId = 700_000_000;
 /** A player aoe2companion knows. A new one per test: the site caches what it answers. */

@@ -61,11 +61,11 @@ export async function findMatch(id: string) {
  * revision. Without `refresh` an outdated copy is served as it is.
  */
 export async function matchData(id: string, { refresh = true } = {}): Promise<{ data: Uint8Array; current: boolean } | null> {
-  const row = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true, refreshFailedRevision: true, sourceProfileId: true } });
+  const row = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true, refreshFailedRevision: true, sourceProfileId: true, instanceId: true } });
   if (!row) return null;
   void markViewed(id);
   if (row.parserRevision >= MATCH_PARSER_REVISION) return { data: row.data, current: true };
-  const fresh = refresh && row.refreshFailedRevision < MATCH_PARSER_REVISION ? await refreshMatch(id, row.sourceProfileId) : null;
+  const fresh = refresh && row.refreshFailedRevision < MATCH_PARSER_REVISION ? await refreshMatch(id, row.sourceProfileId, row.instanceId) : null;
   return fresh ? { data: fresh, current: true } : { data: row.data, current: false };
 }
 
@@ -114,8 +114,11 @@ function storedMatch(data: ReplayData, raw: string) {
  * on every visit. Transient parser errors remain retryable. Refreshes take at most half of the
  * site's hourly imports: the rest is for new matches.
  */
-async function refreshMatch(id: string, profileId: string): Promise<Uint8Array | null> {
-  let job = refreshing.get(id);
+async function refreshMatch(id: string, profileId: string, instanceId: string): Promise<Uint8Array | null> {
+  // A deleted match can be imported again while the old refresh is still running.
+  const identity = { id, instanceId };
+  const key = JSON.stringify([id, instanceId]);
+  let job = refreshing.get(key);
   if (!job) {
     if (!allow("refresh:all", Math.ceil(LIMITS.importsPerHourGlobal / 2), 3600_000)) return null;
     if (!allow("import:all", LIMITS.importsPerHourGlobal, 3600_000)) return null;
@@ -124,13 +127,13 @@ async function refreshMatch(id: string, profileId: string): Promise<Uint8Array |
         const { replay } = await downloadAny(id, profileId);
         const parsed = await parseReplay(new Blob([replay as BlobPart]));
         if (!parsed.ok) {
-          if ([400, 413, 422].includes(parsed.status)) await markRefreshFailed(id);
+          if ([400, 413, 422].includes(parsed.status)) await markRefreshFailed(identity);
           return null;
         }
         if (!isCurrent(parsed.data)) return null; // tried again on another visit
         const stored = storedMatch(parsed.data, parsed.raw);
         const written = await db().match.updateMany({
-          where: { id, parserRevision: { lt: MATCH_PARSER_REVISION } },
+          where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION } },
           data: { ...stored, parserRevision: MATCH_PARSER_REVISION },
         });
         if (written.count) {
@@ -138,29 +141,29 @@ async function refreshMatch(id: string, profileId: string): Promise<Uint8Array |
           return stored.data;
         }
         // Another process may already have stored a newer revision.
-        const current = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true } });
+        const current = await db().match.findFirst({ where: identity, select: { data: true, parserRevision: true } });
         return current && current.parserRevision >= MATCH_PARSER_REVISION ? current.data : null;
       } catch (err) {
-        if (err instanceof ImportError && err.status === 404) await markRefreshFailed(id);
+        if (err instanceof ImportError && err.status === 404) await markRefreshFailed(identity);
         else console.error("could not refresh match", id, err);
         return null;
       } finally {
-        refreshing.delete(id);
+        refreshing.delete(key);
       }
     })();
-    refreshing.set(id, job);
+    refreshing.set(key, job);
   }
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), REFRESH_WAIT_MS));
   return Promise.race([job, timeout]);
 }
 
-async function markRefreshFailed(id: string) {
+async function markRefreshFailed(identity: { id: string; instanceId: string }) {
   await db()
     .match.updateMany({
-      where: { id, parserRevision: { lt: MATCH_PARSER_REVISION }, refreshFailedRevision: { lt: MATCH_PARSER_REVISION } },
+      where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION }, refreshFailedRevision: { lt: MATCH_PARSER_REVISION } },
       data: { refreshFailedRevision: MATCH_PARSER_REVISION },
     })
-    .catch((err) => console.error("could not mark match refresh failure", id, err));
+    .catch((err) => console.error("could not mark match refresh failure", identity.id, err));
 }
 
 // At most one write per match and day: the condition makes repeat views a no-op.
@@ -249,7 +252,9 @@ async function downloadAny(matchId: string, profileId: string): Promise<{ replay
     return { replay: await download(matchId, profileId), source: profileId };
   } catch (err) {
     if (!(err instanceof ImportError && err.code === "replay_unavailable" && err.status === 404)) throw err;
-    const match = await getMatch(Number(matchId)).catch(() => null);
+    const match = await getMatch(Number(matchId)).catch(() => {
+      throw new ImportError(502, "source_unavailable", "Could not find other replay copies.");
+    });
     const others = (match?.teams ?? [])
       .flatMap((team) => team.players.map((p) => p.profileId))
       .filter((id): id is number => id != null && String(id) !== profileId)

@@ -4,13 +4,15 @@ Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está e
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:6cc850674897a4509b49dab966e9f448df6a7f3a7048ab42b29e2781a372a37c -->
+<!-- coderabbit-ai-generated-section:v1:f8667f46195deec7a0f9f90b9a5deb4709bc4457891e09680511e204deebef83 -->
 
 ## Correcciones de revisión del 17/12/2026
 
 - **Replays guardados:** los errores temporales se reintentan; un fallo definitivo queda registrado aparte de la versión de datos guardados. La base impide que una versión anterior sobrescriba una posterior.
 - **Visor:** las unidades eliminadas por daño de área no atacan después de caer en el mismo paso.
 - **Docker:** el contexto del parser también excluye los archivos de entorno.
+
+- **Revisión posterior:** los asediadores destruidos por daño de área dejan de atacar en ese paso. Los errores al buscar copias alternativas se reintentan y cada registro de partida tiene una identidad para que una actualización tardía no altere un reemplazo.
 
 ## Hecho el 17/12/2026 (segunda tanda)
 

@@ -4068,6 +4068,7 @@ export class Replay {
   // game data are left to the assault rule (#estimateRazed).
   #attackBuildings(units, now) {
     for (const u of units) {
+      if (u.killedBySplash) continue;
       const b = u.targets[u.targets.length - 1].target;
       if (!b || !this.game?.buildings?.[b.typeId]?.hp) continue;
       if (b.removedAt <= now) {

@@ -2682,6 +2682,25 @@ test('a fighter killed by splash cannot attack later in the same combat step', (
   assert.equal(r.unitById.get(153).hp, undefined, 'friendly unit took no attack from the dead fighter');
 });
 
+test('a besieger killed by splash cannot attack a building later in the same combat step', () => {
+  const fighter = { speed: 0.1, class: 22, train: [], hp: 40, arm: [[4, 0]], atk: [[4, 95]], reload: 2, range: 3 };
+  const demo = { ...fighter, reload: 0, range: 0, blast: [3, 66] };
+  const r = battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 202, x: 80, y: 80 },
+    { t: 1000, type: 'ORDER', player: 2, object_ids: [151], target_id: 155, x: 80, y: 81 },
+  ], {
+    duration: 10_000,
+    combat: { units: { 527: demo, 21: fighter }, buildings: { 70: { size: 2, hp: 550, arm: [[4, 0]] } } },
+    objects: [
+      { id: 150, player: 1, type_id: 527, x: 79, y: 80 },
+      { id: 151, player: 2, type_id: 21, x: 79, y: 81 },
+      { id: 155, player: 1, type_id: 70, x: 80, y: 81 },
+    ],
+  });
+  assert.ok(r.unitById.get(151).removedAt < Infinity, 'besieger was killed by the blast');
+  assert.equal(r.buildingById.get(155).hp, undefined, 'friendly building took no attack from the dead besieger');
+});
+
 test('an attack on land does not make a ship a land unit', () => {
   const r = coast([
     { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [120], amount: 1, unit_id: 13 },

@@ -80,7 +80,7 @@ function fakeParser() {
  * them). `down` makes both fail. `requests` has every path asked for.
  */
 function fakeUpstream() {
-  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, status: 0, requests: [] };
+  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, status: 0, companionStatus: 0, requests: [] };
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://fake");
     state.requests.push(req.url);
@@ -95,6 +95,7 @@ function fakeUpstream() {
       res.writeHead(200, { "content-type": "application/zip" });
       return res.end(typeof replay === "string" ? zipSync({ "AgeIIDE_Replay.aoe2record": strToU8(replay) }) : replay);
     }
+    if (state.companionStatus) return json(state.companionStatus, {});
     const [, kind, id] = url.pathname.match(/^\/data\.aoe2companion\.com\/api\/(profiles|matches)(?:\/(\d+))?$/) ?? [];
     if (kind === "profiles" && id) return state.profiles.has(id) ? json(200, { profileId: Number(id), name: state.profiles.get(id) }) : json(404, {});
     if (kind === "profiles") {

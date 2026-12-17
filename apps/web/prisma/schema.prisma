@@ -51,6 +51,8 @@ model Replay {
 model Match {
   /// The game's match id.
   id              String   @id
+  /// Identifies this stored instance if the same match is deleted and imported again.
+  instanceId      String   @default(dbgenerated("gen_random_uuid()")) @map("instance_id") @db.Uuid
   /// Profile whose replay copy was downloaded.
   sourceProfileId String   @map("source_profile_id")
   importedAt      DateTime @default(now()) @map("imported_at")
