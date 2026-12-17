@@ -4,7 +4,7 @@ Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está e
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:f8667f46195deec7a0f9f90b9a5deb4709bc4457891e09680511e204deebef83 -->
+<!-- coderabbit-ai-generated-section:v1:598fc2d4086d6d3f28d970d0306aac9db4b79d09593d421fc97d2ab6daa38b85 -->
 
 ## Correcciones de revisión del 17/12/2026
 
@@ -13,6 +13,8 @@ Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está e
 - **Docker:** el contexto del parser también excluye los archivos de entorno.
 
 - **Revisión posterior:** los asediadores destruidos por daño de área dejan de atacar en ese paso. Los errores al buscar copias alternativas se reintentan y cada registro de partida tiene una identidad para que una actualización tardía no altere un reemplazo.
+
+- **Reintentos y catálogo:** los fallos de memoria del parser se reintentan y las lecturas del catálogo esperan a que termine una consulta en curso antes de lanzar otra.
 
 ## Hecho el 17/12/2026 (segunda tanda)
 

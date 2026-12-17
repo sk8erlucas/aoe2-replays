@@ -489,7 +489,7 @@ test("the embedded viewer gets the stored match; only the match page tries to do
 });
 
 test("temporary parser failures retry, including revision-7 copies that may have been marked prematurely", async () => {
-  for (const [index, failure] of ["INTERNAL", "TIMEOUT"].entries()) {
+  for (const [index, failure] of ["INTERNAL", "TIMEOUT", "MEMORY"].entries()) {
     const id = String(510000100 + index);
     await insertMatch(site.sql, id, new Date(), 7);
     const request = () => browser().call("GET", `/api/matches/${id}/data`);

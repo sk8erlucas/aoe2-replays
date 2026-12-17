@@ -127,7 +127,7 @@ async function refreshMatch(id: string, profileId: string, instanceId: string): 
         const { replay } = await downloadAny(id, profileId);
         const parsed = await parseReplay(new Blob([replay as BlobPart]));
         if (!parsed.ok) {
-          if ([400, 413, 422].includes(parsed.status)) await markRefreshFailed(identity);
+          if ([400, 413, 422].includes(parsed.status) && parsed.code !== "memory_limit") await markRefreshFailed(identity);
           return null;
         }
         if (!isCurrent(parsed.data)) return null; // tried again on another visit

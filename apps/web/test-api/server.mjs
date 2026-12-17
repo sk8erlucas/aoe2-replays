@@ -36,7 +36,7 @@ async function freePort() {
   return port;
 }
 
-/** The upload marker selects a fixture: default, ACTIVITY, OPENINGS, BROKEN, DOWN or OUTDATED. */
+/** The upload marker selects a fixture: default, ACTIVITY, OPENINGS, BROKEN, MEMORY, DOWN or OUTDATED. */
 function fakeParser() {
   const state = { gate: null };
   const server = createServer(async (req, res) => {
@@ -45,6 +45,11 @@ function fakeParser() {
     const file = Buffer.concat(chunks);
     const broken = file.includes("BROKEN");
     if (file.includes("WAIT")) await state.gate?.();
+    if (file.includes("MEMORY")) {
+      res.writeHead(422, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "memory_limit", message: "Try again." } }));
+      return;
+    }
     if (file.includes("TIMEOUT") || file.includes("INTERNAL")) {
       res.writeHead(file.includes("TIMEOUT") ? 504 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "parser_error", message: "Try again." } }));
