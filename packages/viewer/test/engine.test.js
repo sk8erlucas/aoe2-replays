@@ -2392,7 +2392,7 @@ function coast(timeline, { objects = [], duration = 300_000, gameData = true, la
         109: { name: 'Town Center', category: 'building' }, 45: { name: 'Dock', category: 'building' },
         70: { name: 'House', category: 'building' }, 349: { name: 'Tree (Oak)', category: 'tree' },
         83: { name: 'Villager', category: 'unit' }, 545: { name: 'Transport Ship', category: 'unit' },
-        13: { name: 'Fishing Ship', category: 'unit' }, 199: { name: 'Fish Trap', category: 'building' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
+        17: { name: 'Trade Cog', category: 'unit' }, 13: { name: 'Fishing Ship', category: 'unit' }, 199: { name: 'Fish Trap', category: 'building' }, 53: { name: 'Fish (Perch)', category: 'decoration' },
       },
     },
   }, {
@@ -2400,6 +2400,7 @@ function coast(timeline, { objects = [], duration = 300_000, gameData = true, la
       units: {
         83: { speed: 0.8, class: 4, train: [[109, 25]] },
         545: { speed: 1.45, class: 20, train: [[45, 46]] },
+        17: { speed: 1.32, class: 2, train: [[45, 36]] },
         13: { speed: 1.26, class: 21, train: [[45, 40]] },
       },
       buildings: {},
@@ -3116,6 +3117,31 @@ test('a cart sent to another market goes back and forth, and brings gold home ea
   assert.ok(cart.sold.every(({ gold }) => gold > 20 && gold < 60), JSON.stringify(cart.sold));
 });
 
+test('a cart whose market falls on its way back is paid only at another one', () => {
+  const r = caravan([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 },
+    { t: 80_000, type: 'DELETE', player: 1, object_ids: [300] }, // on its way back
+  ]);
+  const cart = r.unitById.get(302);
+  assert.ok(r.buildingById.get(300).removedAt < 100_000);
+  assert.equal(cart.sold?.length ?? 0, 0);
+});
+
+test('a trade cog with its own dock on another lake brings no gold', () => {
+  const cog = (lake) => coast([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [170], target_id: 220, x: 28.5, y: 30.5 },
+  ], {
+    lake,
+    rival: true,
+    objects: [
+      { id: 170, player: 1, type_id: 17, x: 27.5, y: 10.5 },
+      { id: 220, player: 2, type_id: 45, x: 28.5, y: 30.5 },
+    ],
+  }).unitById.get(170);
+  assert.ok(cog(false).sold?.length > 0, 'one lake: it trades');
+  assert.equal(cog(true).sold?.length ?? 0, 0);
+});
+
 test('a cart told something else stops trading', () => {
   const r = caravan([
     { t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 },
@@ -3190,6 +3216,26 @@ test('hits from higher ground take more, from lower ground less', () => {
   };
   const same = lost(1);
   assert.deepEqual([lost(0), lost(2)], [same * 0.75, same * 1.25]);
+});
+
+test('a death after a conversion is the new owner\'s', () => {
+  const group = (t, ids) => ({ t, type: 'MOVE', player: 2, object_ids: ids, x: 70, y: 70 });
+  const r = battle([
+    { t: 10_000, type: 'ORDER', player: 2, object_ids: [210], target_id: 150, x: 50, y: 50 },
+    group(40_000, [150, 251, 252, 253]),
+    group(60_000, [251, 252, 253]),
+  ], {
+    objects: [
+      { id: 150, player: 1, type_id: 74, x: 50, y: 50 },
+      { id: 210, player: 2, type_id: 125, x: 58, y: 50 },
+      ...[251, 252, 253].map((id, i) => ({ id, player: 2, type_id: 74, x: 80, y: 60 + i })),
+    ],
+  });
+  const [was, now] = r.units.filter((u) => u.id === 150);
+  assert.equal(was.fell, false);
+  assert.equal(was.fellExact, undefined);
+  assert.equal(now.fell, true);
+  assert.ok(now.removedAt > 40_000 && now.removedAt <= 60_000, String(now.removedAt));
 });
 
 test('a converted unit goes on under its new player, and is no death', () => {

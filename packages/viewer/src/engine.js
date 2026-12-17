@@ -421,6 +421,7 @@ export class Unit {
     this.hitBy = undefined;
     this.killed = undefined;
     this.converted = undefined; // a monk took it: it goes on as another Unit of its new player (#convert)
+    this.was = undefined; // ...and that one's Unit before it
     this.fellExact = undefined;
     this.garrison = undefined;
     this.inside = undefined; // transports and rams: who was in it, like a building's
@@ -657,6 +658,9 @@ const TRANSPORT_CLASS = 20;
 const COG_CLASS = 2;
 const DOCK = /^(Dock|Harbor|Port|Shipyard)\b/;
 const MARKET = /^Market/;
+// Farther than this from a market's side (tiles), a cart or cog didn't get to it.
+// Wide enough for a crowd around it. Estimated.
+const TRADE_REACH = 6;
 const TRADE_STOP_MS = 2000; // at each end, at least (estimated)
 const VILLAGER = 83;
 const VILLAGER_CLASS = 4;
@@ -822,7 +826,8 @@ export class Replay {
     this.ledgers = new Map();
     if (!dry && gameData?.units && data.object_totals?.length) {
       const intervals = new Map(this.players.map((p) => [p.number, lossIntervals(data.object_totals, p.number)]));
-      placeDeaths(this.evidence.fell, (id) => this.ownerOfId.get(id), (player) => intervals.get(player));
+      const lastOwner = new Map([...this.ownerOfId, ...this.conversions.map((c) => [c.id, c.player])]);
+      placeDeaths(this.evidence.fell, (id) => lastOwner.get(id), (player) => intervals.get(player));
       for (const [player, list] of intervals) if (list.length) this.ledgers.set(player, new LossLedger(list));
     }
     this.#loadInitialObjects();
@@ -1191,16 +1196,32 @@ export class Replay {
     const old = this.unitById.get(id);
     if (!old || old.player === player || old.removedAt <= t || old.spawnT > t || this.objectCategory(old.typeId) === 'animal') return;
     const { x, y } = old.positionAt(t);
+    if (old.fell) {
+      // The death its orders show is its new player's.
+      const scheduled = this.#ledgerOf(old)?.scheduled;
+      const set = scheduled?.indexOf(old.removedAt) ?? -1;
+      if (set >= 0) scheduled.splice(set, 1);
+      old.fell = false;
+      old.fellExact = undefined;
+    }
     old.removedAt = t;
     old.converted = true;
     old.hitBy = undefined; // nobody's kill
     this.gatherers.delete(old);
     const unit = this.#addUnit(new Unit({ id, player, typeId: old.typeAt(t), x, y, t, approx: old.approx }));
+    unit.was = old;
     unit.hp = old.hp;
     if (old.damage?.length) {
       unit.damage = [t, old.damage.at(-1)];
       this.wounded.add(unit);
     }
+  }
+
+  // The unit with this ID at t: another one before it was converted.
+  #unitAt(id, t) {
+    let unit = this.unitById.get(id);
+    while (unit?.was && t < unit.spawnT) unit = unit.was;
+    return unit;
   }
 
   // A soldier the orders show died (see #deathEvidence) is gone from then on,
@@ -1472,8 +1493,11 @@ export class Replay {
     const opened = this.dry || !this.game ? null : this.#openedWood();
     for (const [index, e] of this.data.timeline.entries()) {
       yield e.t;
+      while (this.conversions[0]?.t <= e.t) {
+        this.#advanceGathering(this.conversions[0].t);
+        this.#convert(this.conversions.shift());
+      }
       if (!this.dry) this.#advanceGathering(e.t);
-      while (this.conversions[0]?.t <= e.t) this.#convert(this.conversions.shift());
       if (opened?.has(e) && this.#treesFall(e.t)) this.#fellAround(e.x, e.y, OPENED_RADIUS, e.t);
       let ids = selected(e);
       if (specialOrder(e) === DEQUEUE_ORDER) {
@@ -2216,6 +2240,27 @@ export class Replay {
         continue;
       }
       if (trade.arrives > now) continue;
+      const end = trade.back ? trade.home : trade.away;
+      const at = unit.positionAt(now);
+      const there = Math.max(Math.abs(at.x - end.x), Math.abs(at.y - end.y)) - end.size / 2 <= TRADE_REACH;
+      if (!there) {
+        // No way to it (a dock on another lake).
+        this.traders.delete(unit);
+        unit.trade = null;
+        continue;
+      }
+      if (trade.back && end.removedAt <= now) {
+        // Its market fell while it came back: on to another one, still loaded.
+        trade.home = this.#ownNearest(unit, trade.kind, now);
+        if (trade.home) {
+          this.#approach(unit, now, trade.home, trade.home.size / 2 + MELEE_STOP, trade.i, true);
+          trade.arrives = Math.max(now + TRADE_STOP_MS, unit.arrivalT());
+        } else {
+          this.traders.delete(unit);
+          unit.trade = null;
+        }
+        continue;
+      }
       if (trade.back) (unit.sold ??= []).push({ t: now, gold: this.#tradeGold(unit, trade, now) });
       trade.back = !trade.back;
       if (trade.back && trade.home.removedAt <= now) trade.home = this.#ownNearest(unit, trade.kind, now);
@@ -4702,7 +4747,7 @@ export class Replay {
       if (shooters.length && !target && e.x != null && !this.unitById.has(e.target_id)) {
         target = this.#enemyBuildingAt(e.player, e.x, e.y, e.t);
       }
-      const shot = target ?? this.unitById.get(e.target_id);
+      const shot = target ?? this.#unitAt(e.target_id, e.t);
       // Animals too (a town center shooting a boar), until they are down.
       const animal = !target && shot?.player === 0 && !!this.game?.animals?.[shot.typeId];
       if (shot && (this.#enemies(e.player, shot.player) || animal)) {
@@ -4718,7 +4763,7 @@ export class Replay {
       // Shift orders start when what came before ends: their time says little.
       if (!e.queued) a.queued = false;
       for (const id of ids) {
-        const unit = this.unitById.get(id);
+        const unit = this.#unitAt(id, e.t);
         if (!unit || unit.player !== e.player || this.#isVillager(unit)) continue;
         a.attackers.add(unit);
         if (SIEGE_CLASSES.has(this.game?.units?.[unit.typeId]?.class) || SIEGE_NAME.test(this.objectName(unit.typeId))) a.siege = true;
@@ -4979,7 +5024,7 @@ export class Replay {
       const ids = selected(e);
       if (!RELIC_INTERRUPTS.has(e.type)) return;
       for (const id of ids) {
-        const u = this.unitById.get(id);
+        const u = this.#unitAt(id, e.t);
         if (!u || u.player !== e.player || !monk(u, e.t)) continue;
         if (!orders.has(u)) orders.set(u, []);
         orders.get(u).push({ e, index });

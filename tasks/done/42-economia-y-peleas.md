@@ -16,8 +16,8 @@ Pedido de Lucas del 16/12/2026: avanzar los pendientes del motor del visor en do
 | min 10-20 | 31 | 30 |
 | min 20-30 | 66 | 57 |
 | min 30-40 | 188 | 129 |
-| min 40 en adelante | 423 | 239 |
-| Error neto por jugador y minuto, min 40 en adelante | 460 | 76 |
+| min 40 en adelante | 423 | 240 |
+| Error neto por jugador y minuto, min 40 en adelante | 460 | 77 |
 | Aldeanos con carga dentro de un edificio | 1,16 % | 0,15 % |
 | Clics sobre animales de caza a más de 4 casillas de donde los tenía el motor | 345 de 4409 | 132 de 4409 |
 
@@ -31,11 +31,11 @@ La diferencia de recursos es la de cada `sync` (cada pocos segundos o minutos), 
 
 | | Antes | Ahora |
 |---|---|---|
-| Bajas a tiempo | 86,8 % | 86,7 % |
-| Tarde | 11,3 % | 11,3 % |
-| Nunca | 1,8 % | 2,0 % |
-| Posición típica, min 30-40 | 1,54 casillas | 1,49 |
-| Posición típica, min 40 en adelante | 4,54 casillas | 4,90 |
+| Bajas a tiempo | 86,8 % | 86,5 % |
+| Tarde | 11,3 % | 11,5 % |
+| Nunca | 1,8 % | 2,1 % |
+| Posición típica, min 30-40 | 1,54 casillas | 1,48 |
+| Posición típica, min 40 en adelante | 4,54 casillas | 4,92 |
 
 **Los cambios de peleas no mejoran estos números.** Apagándolos de a uno, la diferencia queda en ±0,3 puntos, dentro del ruido. Quedan porque son reglas del juego y se ven mejor, no porque midan mejor. La posición pasado el minuto 40 empeoró un poco, y ya estaba así con los cambios de economía solos.
 

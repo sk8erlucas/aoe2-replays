@@ -188,3 +188,14 @@ test('two monks after one relic: only one takes it', () => {
   assert.equal(r.relics.length, 1);
   assert.equal(r.relicsAt(1, 200_000), 1);
 });
+
+test('a relic a monk left in a monastery still counts after the monk is converted', () => {
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 100, x: 10, y: 20 },
+    { t: 100_000, type: 'MOVE', player: 2, object_ids: [150], x: 40, y: 40 },
+  ]);
+  assert.equal(r.unitById.get(150).player, 2);
+  assert.equal(r.relics.length, 1);
+  assert.equal(r.relics[0].player, 1);
+});

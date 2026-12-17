@@ -3,7 +3,7 @@
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
 ## Hecho el 16/12/2026 (segunda tanda)
-- **Economía del motor** ([42](./42-economia-y-peleas.md)): recolección y costos según mejoras y civilización, comercio de carretas y barcos, viajes a depositar que rodean edificios y jabalíes que persiguen al aldeano. Pasado el minuto 40, la diferencia típica con los recursos reales baja de 423 a 239. Medidor nuevo: `tools/measure/stock.mjs`.
+- **Economía del motor** ([42](./42-economia-y-peleas.md)): recolección y costos según mejoras y civilización, comercio de carretas y barcos, viajes a depositar que rodean edificios y jabalíes que persiguen al aldeano. Pasado el minuto 40, la diferencia típica con los recursos reales baja de 423 a 240. Medidor nuevo: `tools/measure/stock.mjs`.
 - **Peleas** ([42](./42-economia-y-peleas.md)): los soldados van a buscar al que les pega desde lejos, la altura cuenta, y las unidades convertidas siguen con su dueño nuevo.
 
 ## Hecho el 16/12/2026
