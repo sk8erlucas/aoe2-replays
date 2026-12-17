@@ -94,8 +94,8 @@ function fakeParser() {
  * them). `down` makes both fail. `requests` has every path asked for.
  */
 function fakeUpstream() {
-  const state = { replays: new Map(), replayStatus: new Map(), profiles: new Map(), matches: [], down: false, status: 0, companionStatus: 0, requests: [] };
-  const server = createServer((req, res) => {
+  const state = { replays: new Map(), replayStatus: new Map(), profiles: new Map(), matches: [], down: false, status: 0, companionStatus: 0, requests: [], matchGate: null };
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://fake");
     state.requests.push(req.url);
     const json = (status, body) => {
@@ -120,6 +120,7 @@ function fakeUpstream() {
       return json(200, { profiles: found.map(([profileId, name]) => ({ profileId: Number(profileId), name })) });
     }
     if (kind === "matches" && id) {
+      await state.matchGate?.(id);
       const match = state.matches.find((m) => m.matchId === Number(id));
       return match ? json(200, match) : json(404, {});
     }

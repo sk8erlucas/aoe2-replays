@@ -3,8 +3,9 @@
 import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { analyze } from "@aoe2-replays/viewer";
+import { Prisma } from "@/generated/prisma/client";
 import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
-import { CATALOG_FIELDS, invalidateMatchCatalog, recordCatalogMatch } from "@/lib/catalog";
+import { captureCatalogWrite, CATALOG_FIELDS, invalidateMatchCatalog, recordCatalogMatch } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { newResults } from "@/lib/matchResults";
 import { minimapPng } from "@/lib/minimap";
@@ -132,13 +133,14 @@ async function refreshMatch(id: string, profileId: string, instanceId: string): 
         }
         if (!isCurrent(parsed.data)) return null; // tried again on another visit
         const stored = storedMatch(parsed.data, parsed.raw);
+        const captured = captureCatalogWrite();
         const written = await db().match.updateManyAndReturn({
           where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION } },
           data: { ...stored, parserRevision: MATCH_PARSER_REVISION },
           select: CATALOG_FIELDS,
         });
         if (written.length) {
-          recordCatalogMatch(written[0]);
+          recordCatalogMatch(written[0], captured);
           return stored.data;
         }
         // Another process may already have stored a newer revision.
@@ -175,15 +177,28 @@ async function markViewed(id: string) {
     .catch((err) => console.error("could not mark match as viewed", err));
 }
 
-/** Stores who won, once it is known, or what was missing in `stored`. Never fails: the match is fine without it. */
-export async function rememberResults(id: string, info: MatchSummary | null, stored: unknown = null) {
-  const results = newResults(stored, info);
-  if (!results) return;
+/** Stores more complete results for the same match instance. Never fails: the match is fine without them. */
+export async function rememberResults(snapshot: { id: string; instanceId: string; results: Prisma.JsonValue }, info: MatchSummary | null) {
   try {
-    const updated = await db().match.updateManyAndReturn({ where: { id }, data: { results }, select: CATALOG_FIELDS });
-    if (updated.length) recordCatalogMatch(updated[0]);
+    let current = snapshot;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const results = newResults(current.results, info);
+      if (!results) return;
+      const captured = captureCatalogWrite();
+      const updated = await db().match.updateManyAndReturn({
+        where: { id: current.id, instanceId: current.instanceId, results: { equals: current.results === null ? Prisma.AnyNull : current.results as Prisma.InputJsonValue } },
+        data: { results }, select: CATALOG_FIELDS,
+      });
+      if (updated.length) {
+        recordCatalogMatch(updated[0], captured);
+        return;
+      }
+      const latest = await db().match.findUnique({ where: { id: current.id }, select: { id: true, instanceId: true, results: true } });
+      if (!latest || latest.instanceId !== snapshot.instanceId) return;
+      current = latest;
+    }
   } catch (err) {
-    console.error("could not store the results of match", id, err);
+    console.error("could not store the results of match", snapshot.id, err);
   }
 }
 
@@ -291,6 +306,7 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
     const { replay, source } = await downloadAny(matchId, profileId);
     const parsed = await parseReplay(new Blob([replay as BlobPart]));
     if (!parsed.ok) throw new ImportError(parsed.status, parsed.code, parsed.message);
+    const captured = captureCatalogWrite();
     const saved = await db().match.upsert({
       where: { id: matchId },
       create: {
@@ -302,9 +318,9 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
       update: {},
       select: CATALOG_FIELDS,
     });
-    recordCatalogMatch(saved);
+    recordCatalogMatch(saved, captured);
     void countEvent("downloads");
-    void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});
+    void getMatch(Number(matchId)).then((info) => rememberResults(saved, info), () => {});
   })();
   inFlight.set(matchId, job);
   try {

@@ -20,14 +20,16 @@ function deferred() {
 test("sequential saves are immediately visible without querying the whole catalog again", async () => {
   const rows = new Map([["1", row(1)]]);
   let queries = 0;
-  const cache = createCatalogCache(async () => { queries++; return [...rows.values()].sort(newest); }, async (id) => rows.get(id) ?? null, 600_000);
+  let pointQueries = 0;
+  const cache = createCatalogCache(async () => { queries++; return [...rows.values()].sort(newest); }, async (id) => { pointQueries++; return rows.get(id) ?? null; }, 600_000);
   await Promise.all([cache.read(), cache.read()]);
   for (let i = 2; i <= 40; i++) {
     rows.set(String(i), row(i));
-    await cache.stored(rows.get(String(i)));
+    await cache.stored(rows.get(String(i)), cache.capture());
     assert.deepEqual(await cache.read(), buildCatalog([...rows.values()].sort(newest)));
   }
   assert.equal(queries, 1);
+  assert.equal(pointQueries, 0);
   assert.ok(!JSON.stringify(await cache.read()).includes("private name"));
 });
 
@@ -37,8 +39,8 @@ test("a save during a pending query is included for later readers without overla
   const cache = createCatalogCache(() => { queries++; return pending.promise; }, async () => null, 600_000);
   const first = cache.read();
   await Promise.resolve();
-  const saving = cache.stored(row(2));
-  const savingAgain = cache.stored(row(3));
+  const saving = cache.stored(row(2), cache.capture());
+  const savingAgain = cache.stored(row(3), cache.capture());
   assert.equal(saving, undefined, "a committed save does not wait for the catalog query");
   const later = [cache.read(), cache.read()];
   assert.equal(queries, 1);
@@ -56,11 +58,48 @@ test("a deleted and reimported match is reconciled against its current row", asy
   const cache = createCatalogCache(async () => [current], async () => { pointQueries++; return current; }, 600_000);
   await cache.read();
   current = { ...row(1, 2, "new-instance"), mapName: "Arena" };
-  await cache.stored(current);
+  await cache.stored(current, cache.capture());
   assert.deepEqual(await cache.read(), buildCatalog([current]));
-  await cache.stored(row(1)); // an old write completed after the new import
+  await cache.stored(row(1), cache.capture()); // an old write completed after the new import
   assert.deepEqual(await cache.read(), buildCatalog([current]));
   assert.equal(pointQueries, 2);
+});
+
+test("a delayed write cannot reintroduce a match after a deletion reload", async () => {
+  let rows = [row(1)];
+  let pointQueries = 0;
+  const cache = createCatalogCache(async () => rows, async (id) => { pointQueries++; return rows.find((r) => r.id === id) ?? null; }, 600_000);
+  await cache.read();
+  const token = cache.capture();
+  rows = [];
+  cache.invalidate();
+  assert.deepEqual(await cache.read(), buildCatalog([]));
+  cache.stored(row(1), token);
+  assert.deepEqual(await cache.read(), buildCatalog([]));
+  assert.equal(pointQueries, 1);
+
+  const fresh = row(2);
+  rows = [fresh];
+  cache.stored(fresh, token);
+  assert.deepEqual(await cache.read(), buildCatalog([fresh]), "a valid import is revalidated and remains visible");
+});
+
+test("a reconciliation failure keeps an already loaded catalog available", async () => {
+  let offline = false;
+  let current = row(1);
+  const cache = createCatalogCache(async () => {
+    if (offline) throw new Error("database unavailable");
+    return [current];
+  }, async () => { throw new Error("database unavailable"); }, 600_000, 5000, 0);
+  assert.deepEqual(await cache.read(), buildCatalog([current]));
+  offline = true;
+  const old = current;
+  current = row(1, 2, "new-instance");
+  cache.stored(current, cache.capture());
+  assert.deepEqual(await cache.read(), buildCatalog([old]));
+  assert.deepEqual(await cache.read(), buildCatalog([old]), "a retry failure also serves the warm snapshot");
+  offline = false;
+  assert.deepEqual(await cache.read(), buildCatalog([current]), "a later retry sees the replacement");
 });
 
 test("reconciliation refills a full catalog when a cached match was deleted", async () => {
@@ -69,7 +108,7 @@ test("reconciliation refills a full catalog when a cached match was deleted", as
   const cache = createCatalogCache(async () => { queries++; return rows; }, async () => null, 600_000, 2);
   await cache.read();
   rows = [row(3), row(1)];
-  await cache.stored(row(2, 2, "replacement"));
+  await cache.stored(row(2, 2, "replacement"), cache.capture());
   assert.deepEqual(await cache.read(), buildCatalog(rows));
   assert.equal(queries, 2);
 });
@@ -81,19 +120,19 @@ test("failed loads are not cached and do not cause committed saves to fail", asy
     return [row(1)];
   }, async () => null, 600_000);
   const first = cache.read();
-  const saved = Promise.resolve().then(() => cache.stored(row(1)));
+  const saved = Promise.resolve().then(() => cache.stored(row(1), cache.capture()));
   await assert.rejects(first, /database unavailable/);
   await assert.doesNotReject(saved);
   assert.deepEqual(await cache.read(), buildCatalog([row(1)]));
 });
 
-test("a failed reconciliation drops the cache and the next reader reloads", async () => {
+test("a failed reconciliation retries with a full reload on the next read", async () => {
   let current = row(1);
   let queries = 0;
   const cache = createCatalogCache(async () => { queries++; return [current]; }, async () => { throw new Error("unavailable"); }, 600_000);
   await cache.read();
   current = row(1, 2, "replacement");
-  cache.stored(current);
+  cache.stored(current, cache.capture());
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(await cache.read(), buildCatalog([current]));
   assert.equal(queries, 2);
@@ -119,7 +158,7 @@ test("a pending incremental update cannot indefinitely postpone expiry", async (
   const cache = createCatalogCache(async () => { queries++; return rows; }, async () => null, 0);
   await cache.read();
   rows = [row(2), row(1)];
-  const saving = cache.stored(row(2));
+  const saving = cache.stored(row(2), cache.capture());
   const afterExpiry = cache.read();
   await saving;
   assert.deepEqual(await afterExpiry, buildCatalog(rows));
@@ -134,7 +173,7 @@ test("deletion during a load queues one fresh query and keeps later writes", asy
   await Promise.resolve();
   cache.invalidate();
   const afterDeletion = cache.read();
-  cache.stored(row(2));
+  cache.stored(row(2), cache.capture());
   const afterWrite = cache.read();
   assert.equal(queries, 1);
   pending.resolve([row(1)]);

@@ -990,6 +990,67 @@ test("who won is stored when a match is opened, once it is decided", async () =>
   assert.ok(html.includes(`/m/${OLD_PARSER_MATCH}-black-forest-1v1`), "new results update the already loaded catalog");
 });
 
+test("delayed results respect replacement matches and concurrent improvements", async () => {
+  const team = (profileId, won) => ({ players: [{ profileId, won, rating: 2500 }] });
+  const incoming = [1001, 1002].map((profile_id, i) => ({ profile_id, won: i === 0, rating: 2500 }));
+  const richer = incoming.map((p) => ({ ...p, rating: 3000 }));
+  const incomplete = incoming.map((p) => ({ ...p, rating: null }));
+  for (const [id, replacement, concurrent, expected] of [
+    ["510000230", true, richer, richer],
+    ["510000231", false, richer, richer],
+    ["510000232", false, incomplete, incoming],
+  ]) {
+    await insertMatch(site.sql, id, new Date());
+    site.upstream.matches.push({ matchId: Number(id), teams: [team(1001, true), team(1002, false)] });
+    let arrived;
+    let release;
+    const waiting = new Promise((resolve) => { arrived = resolve; });
+    const gate = new Promise((resolve) => { release = resolve; });
+    let calls = 0;
+    site.upstream.matchGate = (matchId) => {
+      if (matchId !== id) return;
+      if (++calls === 2) arrived(); // The page has read the row before its request.
+      return gate;
+    };
+    const pending = browser().call("GET", `/m/${id}-black-forest-1v1`);
+    const locker = await site.sql.connect();
+    try {
+      await Promise.race([waiting, new Promise((_, reject) => setTimeout(() => reject(new Error("match requests did not arrive")), 8000))]);
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM matches WHERE id = $1 FOR UPDATE", [id]);
+      release();
+      // Wait for the background update to reach the row lock, so the change
+      // happens between its read and its write rather than relying on timing.
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i++) {
+        const activity = await site.sql.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE%matches%' AND pid <> pg_backend_pid()");
+        blocked = activity.rowCount > 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.ok(blocked, "the result update reached the locked row");
+      if (replacement) {
+        await locker.query("DELETE FROM matches WHERE id = $1", [id]);
+        await insertMatch(locker, id, new Date());
+      }
+      await locker.query("UPDATE matches SET results = $2 WHERE id = $1", [id, JSON.stringify(concurrent)]);
+      await locker.query("COMMIT");
+      expect(await pending, 200);
+      let stored;
+      for (let i = 0; i < 50; i++) {
+        stored = (await site.sql.query("SELECT results FROM matches WHERE id = $1", [id])).rows[0].results;
+        if (JSON.stringify(stored) === JSON.stringify(incoming) || (i >= 10 && JSON.stringify(stored) === JSON.stringify(expected))) break;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.deepEqual(stored, expected, id);
+    } finally {
+      release();
+      await locker.query("ROLLBACK");
+      locker.release();
+      site.upstream.matchGate = null;
+    }
+  }
+});
+
 test("link previews are images, for a stored match and for an unknown one", async () => {
   for (const id of [MATCH, "1"]) {
     const html = expect(await browser().call("GET", `/m/${id === MATCH ? `${id}-black-forest-1v1` : id}`), 200).bytes.toString();

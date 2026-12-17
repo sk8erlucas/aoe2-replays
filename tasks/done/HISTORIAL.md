@@ -16,7 +16,15 @@ Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está e
 
 - **Reintentos y catálogo:** los fallos de memoria del parser se reintentan y las lecturas del catálogo esperan a que termine una consulta en curso antes de lanzar otra.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:24ee9774a4974a9f0272cb9fdbecd83c3ecea092a5901b1f7f8f416d9978e96c -->
+
 - **Catálogo inmediato:** cada proceso actualiza solo los grupos afectados al guardar, reprocesar o completar los resultados de una partida, sin volver a leer ni agrupar las 5.000 partidas por cada escritura. La consulta completa sigue renovándose cada diez minutos.
+
+- **Carreras de catálogo y resultados:** las escrituras tardías se contrastan después de una recarga; si falla la consulta, se conserva la copia disponible y se reintenta. Los resultados se guardan solo para la misma partida y si no han cambiado desde la lectura.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **Descargas y reintentos:** si una copia falla temporalmente se prueban las otras; el límite de tamaño configurable del parser no impide un intento posterior.
 

@@ -1,9 +1,10 @@
 import { CatalogIndex, type IndexedRow } from "./catalogIndex.ts";
 
 /** A shared snapshot, updated from saved matches without rereading the catalog. */
-export function createCatalogCache(load: () => Promise<IndexedRow[]>, loadOne: (id: string) => Promise<IndexedRow | null>, ttlMs: number, limit = 5000) {
+export function createCatalogCache(load: () => Promise<IndexedRow[]>, loadOne: (id: string) => Promise<IndexedRow | null>, ttlMs: number, limit = 5000, retryMs = 5000) {
   type Entry = { at: number; value: Promise<CatalogIndex>; refreshes: number };
   let cached: Entry | undefined;
+  let generation = 0;
 
   function track(entry: Entry, task: Promise<CatalogIndex>) {
     entry.value = task;
@@ -11,10 +12,24 @@ export function createCatalogCache(load: () => Promise<IndexedRow[]>, loadOne: (
   }
 
   function reload(entry: Entry, value: Promise<CatalogIndex>) {
+    generation++;
     entry.at = Date.now();
     entry.refreshes++;
     track(entry, value);
     value.then(() => { entry.refreshes--; }, () => { entry.refreshes--; });
+  }
+
+  function refresh(entry: Entry) {
+    const value = entry.value.then(async (index) => {
+      try {
+        return new CatalogIndex(await load(), limit);
+      } catch {
+        // Keep a usable snapshot and retry soon, instead of waiting the full TTL.
+        entry.at = Date.now() - ttlMs + Math.min(retryMs, ttlMs);
+        return index;
+      }
+    });
+    reload(entry, value);
   }
 
   function read() {
@@ -24,22 +39,24 @@ export function createCatalogCache(load: () => Promise<IndexedRow[]>, loadOne: (
       cached = entry;
       reload(entry, value);
     } else if (!cached.refreshes && Date.now() - cached.at >= ttlMs) {
-      const entry = cached;
-      const value = entry.value.then(load).then((rows) => new CatalogIndex(rows, limit));
-      reload(entry, value);
+      refresh(cached);
     }
     return cached.value.then((index) => index.snapshot());
   }
 
-  function stored(row: IndexedRow) {
+  function stored(row: IndexedRow, captured: number) {
     const entry = cached;
     if (!entry) return;
     const task = entry.value.then(async (index) => {
-      if (!index.put(row)) {
-        // An ID can be deleted and reimported while an older write is finishing.
-        const latest = await loadOne(row.id);
-        const reconciled = latest ? index.replace(latest) : index.delete(row.id);
-        if (!reconciled) return new CatalogIndex(await load(), limit);
+      if (captured !== generation || !index.put(row)) {
+        // A reload or replacement may have raced with this database write.
+        try {
+          const latest = await loadOne(row.id);
+          const reconciled = latest ? index.replace(latest) : index.delete(row.id);
+          if (!reconciled) return new CatalogIndex(await load(), limit);
+        } catch {
+          entry.at = 0;
+        }
       }
       return index;
     });
@@ -50,9 +67,8 @@ export function createCatalogCache(load: () => Promise<IndexedRow[]>, loadOne: (
   function invalidate() {
     const entry = cached;
     if (!entry) return;
-    const value = entry.value.then(load).then((rows) => new CatalogIndex(rows, limit));
-    reload(entry, value);
+    refresh(entry);
   }
 
-  return { read, stored, invalidate };
+  return { read, stored, invalidate, capture: () => generation };
 }

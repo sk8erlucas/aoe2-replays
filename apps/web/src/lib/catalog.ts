@@ -8,10 +8,10 @@ const MAX_MATCHES = 5000;
 export const CATALOG_FIELDS = { id: true, instanceId: true, importedAt: true, parserRevision: true, mapName: true, durationMs: true, players: true, results: true } as const;
 
 // App Router can bundle pages and route handlers separately in the same process.
-const state = globalThis as typeof globalThis & { aoe2MatchCatalogIndex?: ReturnType<typeof createCatalogCache> };
+const state = globalThis as typeof globalThis & { aoe2MatchCatalogGeneration?: ReturnType<typeof createCatalogCache> };
 
 function cache() {
-  return state.aoe2MatchCatalogIndex ??= createCatalogCache(
+  return state.aoe2MatchCatalogGeneration ??= createCatalogCache(
     () => db().match.findMany({ orderBy: [{ importedAt: "desc" }, { id: "desc" }], take: MAX_MATCHES, select: CATALOG_FIELDS }),
     (id) => db().match.findUnique({ where: { id }, select: CATALOG_FIELDS }),
     TTL_MS,
@@ -19,12 +19,16 @@ function cache() {
   );
 }
 
-export function recordCatalogMatch(row: IndexedRow) {
-  return state.aoe2MatchCatalogIndex?.stored(row);
+export function captureCatalogWrite() {
+  return cache().capture();
+}
+
+export function recordCatalogMatch(row: IndexedRow, captured: number) {
+  return state.aoe2MatchCatalogGeneration?.stored(row, captured);
 }
 
 export function invalidateMatchCatalog() {
-  state.aoe2MatchCatalogIndex?.invalidate();
+  state.aoe2MatchCatalogGeneration?.invalidate();
 }
 
 export function matchCatalog() {
