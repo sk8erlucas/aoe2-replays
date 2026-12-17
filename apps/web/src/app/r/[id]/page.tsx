@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { useAccount } from "@/components/AccountProvider";
 import { ReplayViewer } from "@/components/ReplayViewer";
@@ -51,23 +51,33 @@ export default function ReplayPage() {
   const account = useAccount();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [notice, setNotice] = useState<string | null>(null);
+  // Keep a consumed fragment through effect cleanup until the server has checked it.
+  const pendingToken = useRef<{ id: string; value: string } | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const token = takeTokenFromHash() ?? tokenFor(id);
+    let controller: AbortController | null = null;
+    const loadReplay = async (fragment: string | null) => {
+      if (fragment) pendingToken.current = { id, value: fragment };
+      const token = pendingToken.current?.id === id ? pendingToken.current.value : tokenFor(id);
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
       const headers: HeadersInit = token ? { "x-manage-token": token } : {};
+      setLoad({ kind: "loading" });
       try {
-        const metaRes = await fetch(`/api/replays/${id}`, { headers });
+        const metaRes = await fetch(`/api/replays/${id}`, { headers, signal });
+        if (signal.aborted) return;
         if (metaRes.status === 404) {
-          if (!cancelled) setLoad({ kind: "missing" });
+          pendingToken.current = null;
+          setLoad({ kind: "missing" });
           return;
         }
         if (!metaRes.ok) throw new Error(`HTTP ${metaRes.status}`);
         const meta: Meta = await metaRes.json();
-        const dataRes = await fetch(`/api/replays/${id}/data`, { headers });
+        const dataRes = await fetch(`/api/replays/${id}/data`, { headers, signal });
         if (!dataRes.ok) throw new Error(`HTTP ${dataRes.status}`);
         const data: ReplayData = await readReplayJson(dataRes);
+        if (signal.aborted) return;
         if (meta.tokenValid && token) {
           rememberOwned({
             id,
@@ -78,14 +88,21 @@ export default function ReplayPage() {
             createdAt: meta.createdAt,
           });
         }
-        if (cancelled) return;
+        pendingToken.current = null;
         setLoad({ kind: "ready", meta, data, token: meta.tokenValid ? token : null });
       } catch (err) {
-        if (!cancelled) setLoad({ kind: "error", message: err instanceof Error ? err.message : String(err) });
+        if (!signal.aborted) setLoad({ kind: "error", message: err instanceof Error ? err.message : String(err) });
       }
-    })();
+    };
+    const openManagementLink = () => {
+      const fragment = takeTokenFromHash();
+      if (fragment) void loadReplay(fragment);
+    };
+    window.addEventListener("hashchange", openManagementLink);
+    void loadReplay(takeTokenFromHash());
     return () => {
-      cancelled = true;
+      window.removeEventListener("hashchange", openManagementLink);
+      controller?.abort();
     };
   }, [id]);
 

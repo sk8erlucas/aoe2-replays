@@ -52,7 +52,8 @@ function Intro({ intro, children }: { intro: MatchIntro | null; children: React.
 type PageProps = { matchId: string; intro: MatchIntro | null };
 
 function MatchView({ matchId, intro }: PageProps) {
-  const profileId = useSearchParams().get("p");
+  const query = useSearchParams();
+  const profileId = query.get("p");
   const { t } = useI18n();
   const [load, setLoad] = useState<Load>({ kind: "loading", message: t.match.loading });
   const [notice, setNotice] = useState<string | null>(null);
@@ -140,6 +141,7 @@ function MatchView({ matchId, intro }: PageProps) {
   const shareTitle = (data: ReplayData) =>
     t.share.matchTitle(data.map.name ?? t.common.mapNumber(data.map.id), data.game.players.map((p) => p.name).join(", "));
   const title = shareTitle(load.data);
+  const openingPlayer = load.data.game.players.find((p) => String(p.number) === query.get("bo"))?.number;
   const actions = (
     <div className="replay-actions">
       <span className="badge public">{t.match.online}</span>
@@ -156,7 +158,7 @@ function MatchView({ matchId, intro }: PageProps) {
     </div>
   );
   return (
-    <ReplayViewer data={load.data} actions={actions} extras={extras} moment={{ kind: "match", targetId: matchId, title }} />
+    <ReplayViewer data={load.data} actions={actions} extras={extras} openingPlayer={openingPlayer} moment={{ kind: "match", targetId: matchId, title }} />
   );
 }
 

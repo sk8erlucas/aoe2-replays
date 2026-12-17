@@ -2,10 +2,13 @@
 // once per match id. Matches are public, so there is no access token.
 import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
+import { analyze } from "@aoe2-replays/viewer";
 import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
+import { invalidateMatchCatalog } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { newResults } from "@/lib/matchResults";
 import { minimapPng } from "@/lib/minimap";
+import { recordedOpenings } from "@/lib/openings";
 import { MAX_UPLOAD_BYTES, parseReplay } from "@/lib/parser";
 import { storedGame } from "@/lib/replays";
 import { extractReplay, replayUrl } from "@/lib/replayZip";
@@ -26,13 +29,13 @@ const DAY_MS = 86400_000;
  * and the names of tapirs and other new animals (03/12/2026). 5: object_totals,
  * each player's losses as the game counted them (07/12/2026). 6: the look of
  * trees, mines and houses, the recorder's camera, gather points of several
- * buildings and units let out one by one (08/12/2026).
+ * buildings and units let out one by one (08/12/2026). 7: lobby shared exploration.
  */
-export const MATCH_PARSER_REVISION = 6;
+export const MATCH_PARSER_REVISION = 7;
 // While a new version goes out, the parser can still be the old one: what it gives
 // doesn't count as this revision. Update it with the revision: something every
 // replay has since then.
-const isCurrent = (data: ReplayData) => data.camera != null;
+const isCurrent = (data: ReplayData) => data.camera != null && typeof data.game.shared_exploration === "boolean";
 // Longest a viewer waits for a refresh before getting the stored copy.
 const REFRESH_WAIT_MS = 20_000;
 
@@ -91,6 +94,16 @@ export async function matchMinimap(id: string): Promise<string | null> {
 
 const refreshing = new Map<string, Promise<Uint8Array | null>>();
 
+function storedMatch(data: ReplayData, raw: string) {
+  const stored = storedGame(data, raw);
+  const rates = new Map(analyze(data).players.map(({ number, apm }) => [number, apm]));
+  const openings = recordedOpenings(data);
+  return {
+    ...stored,
+    players: stored.players.map((p) => ({ ...p, apm: rates.get(p.number) ?? null, opening: openings.get(p.number) ?? null })),
+  };
+}
+
 /**
  * Downloads and parses a stored match again with the current parser, and
  * stores it. Null (the stored copy stays) if Microsoft can't be reached, the
@@ -114,8 +127,9 @@ async function refreshMatch(id: string, profileId: string): Promise<Uint8Array |
           return null;
         }
         if (!isCurrent(parsed.data)) return null; // tried again on another visit
-        const stored = storedGame(parsed.data, parsed.raw);
+        const stored = storedMatch(parsed.data, parsed.raw);
         await db().match.update({ where: { id }, data: { ...stored, parserRevision: MATCH_PARSER_REVISION } });
+        invalidateMatchCatalog();
         return stored.data;
       } catch (err) {
         if (err instanceof ImportError && err.status === 404) await markRevision(id);
@@ -253,10 +267,11 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
         id: matchId,
         sourceProfileId: source,
         parserRevision: isCurrent(parsed.data) ? MATCH_PARSER_REVISION : MATCH_PARSER_REVISION - 1,
-        ...storedGame(parsed.data, parsed.raw),
+        ...storedMatch(parsed.data, parsed.raw),
       },
       update: {},
     });
+    invalidateMatchCatalog();
     void countEvent("downloads");
     void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});
   })();

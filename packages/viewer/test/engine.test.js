@@ -2617,6 +2617,37 @@ test('a demolition ship blows up with its one hit, on a ship or a building', () 
   assert.equal(house.buildingById.get(202).hp, 235);
 });
 
+test('a demolition ship damages nearby enemies once, including a building at the edge of the blast', () => {
+  const ship = { speed: 0.1, class: 22, train: [], hp: 300, arm: [[4, 0]] };
+  const demo = { ...ship, atk: [[4, 95]], reload: 0, range: 0, blast: [3, 66] };
+  const objects = [
+    { id: 150, player: 1, type_id: 527, x: 70, y: 80 },
+    { id: 151, player: 2, type_id: 21, x: 70.5, y: 80 },
+    { id: 152, player: 2, type_id: 21, x: 70, y: 82 },
+    { id: 153, player: 2, type_id: 21, x: 70, y: 85 },
+    { id: 154, player: 1, type_id: 21, x: 70, y: 81 },
+    { id: 155, player: 2, type_id: 70, x: 67, y: 80 },
+  ];
+  const run = (extra) => battle([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 151, x: 70.5, y: 80 },
+    ...extra,
+  ], {
+    duration: 60_000,
+    combat: { units: { 527: demo, 21: ship }, buildings: { 70: { size: 2, hp: 550, arm: [[4, 0]] } } },
+    objects,
+  });
+  const replay = run([]);
+  assert.ok(replay.unitById.get(150).removedAt < 60_000);
+  for (const id of [151, 152]) assert.equal(replay.unitById.get(id).hp, 205);
+  assert.equal(replay.unitById.get(153).hp, undefined);
+  assert.equal(replay.unitById.get(154).hp, undefined);
+  assert.equal(replay.buildingById.get(155).hp, 455);
+
+  const kept = run([{ t: 5_000, type: 'MOVE', player: 1, object_ids: [150], x: 67, y: 80 }]);
+  assert.equal(kept.unitById.get(150).removedAt, Infinity);
+  assert.equal(kept.unitById.get(152).hp, undefined);
+});
+
 test('an attack on land does not make a ship a land unit', () => {
   const r = coast([
     { t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [120], amount: 1, unit_id: 13 },

@@ -2,6 +2,14 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 17/12/2026 (segunda tanda)
+- **Aperturas registradas** ([44](./44-aperturas-y-visor.md)): perfiles, mapas y civilizaciones comparan las primeras órdenes de construcción y abren el build order de cada ejemplo.
+- **Visor y medios** ([44](./44-aperturas-y-visor.md)): menos memoria al asociar IDs, daño cercano de petardos y barcos de demolición, capturas con la orientación actual y herramienta para grabar el navegador.
+- **Parser** ([44](./44-aperturas-y-visor.md)): replays 66.3 y 66.6 de prueba, sin versionarlos en el repo.
+
+## Hecho el 17/12/2026
+- **Revisión de pendientes** ([43](./43-revision-de-pendientes.md)): niebla conforme a la configuración registrada, medición de proyectiles, evaluación de dos heurísticas de asedio y APM de los replays online procesados. Se recuperaron los fixtures de prueba que faltaban y se corrigió la apertura de enlaces de gestión en la misma pestaña.
+
 ## Hecho el 16/12/2026 (segunda tanda)
 - **Economía del motor** ([42](./42-economia-y-peleas.md)): recolección y costos según mejoras y civilización, comercio de carretas y barcos, viajes a depositar que rodean edificios y jabalíes que persiguen al aldeano. Pasado el minuto 40, la diferencia típica con los recursos reales baja de 423 a 240. Medidor nuevo: `tools/measure/stock.mjs`.
 - **Peleas** ([42](./42-economia-y-peleas.md)): los soldados van a buscar al que les pega desde lejos, la altura cuenta, y las unidades convertidas siguen con su dueño nuevo.

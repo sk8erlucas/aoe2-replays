@@ -8,7 +8,7 @@ El stack es `docker-compose.yml` (raíz del repo):
 | `migrate` | Aplica las migraciones de Prisma y termina | No |
 | `web` | Next.js (puerto 3000) | Sí, por el dominio de Dokploy |
 
-La base de datos no está en el compose: se crea aparte en Dokploy y se pasa por `DATABASE_URL`.
+La base de datos no está en el compose: se crea aparte en Dokploy y se pasa por `DATABASE_URL`. Los archivos `.env` y `.env.*` se excluyen del contexto de Docker; usá **Environment** en Dokploy para inyectar las variables al ejecutar los contenedores.
 
 ## 1. Subir el código a GitHub
 Crear un repo **privado** vacío (sin README) en GitHub y, desde la carpeta del proyecto:

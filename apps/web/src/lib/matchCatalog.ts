@@ -1,6 +1,7 @@
 // Stored online matches grouped by map and by civilization, for /maps and /civs.
 // Players' names never get here. Pure, so it is testable.
 import { matchPath, nameSlug, teamSizes } from "./matchSlug.ts";
+import { openingPath, readOpening, summarizeOpenings, type Opening, type OpeningSummary } from "./openings.ts";
 
 export type CatalogRow = { id: string; mapName: string | null; durationMs: number; players: unknown; results?: unknown };
 export type CatalogMatch = { id: string; path: string; map: string | null; size: string | null; durationMs: number; civs: string[] };
@@ -12,6 +13,7 @@ export type Group = Count & {
   /** The other side, most played first: civilizations on a map, maps of a civilization. */
   played: Count[];
   latest: CatalogMatch[];
+  openings: OpeningSummary;
 };
 export type Catalog = { maps: Group[]; civs: Group[]; featured: FeaturedMatch[] };
 
@@ -52,6 +54,7 @@ function readResults(value: unknown): Map<number, Result> {
 
 /** Did the side with this civilization win? Null if both had it or it isn't known. */
 type Won = boolean | null;
+type CatalogOpening = { civ: string | null; opening: Opening };
 
 function tally(count: Pick<Count, "won" | "decided">, won: Won) {
   if (won == null) return;
@@ -62,15 +65,18 @@ function tally(count: Pick<Count, "won" | "decided">, won: Won) {
 const byGames = (a: Count, b: Count) => b.games - a.games || a.name.localeCompare(b.name);
 
 class Grouping {
-  #groups = new Map<string, { name: string; matches: CatalogMatch[]; played: Map<string, Count>; won: number; decided: number }>();
+  #groups = new Map<string, { name: string; matches: CatalogMatch[]; played: Map<string, Count>; won: number; decided: number; openings: Array<{ buildings: Opening["buildings"]; path: string }> }>();
 
   /** A match counts once per group and per name, however many players picked the same civilization. */
-  add(name: string | null, match: CatalogMatch, others: Array<{ name: string | null; won: Won }>, won: Won = null) {
+  add(name: string | null, match: CatalogMatch, others: Array<{ name: string | null; won: Won }>, openings: CatalogOpening[], won: Won = null) {
     const slug = nameSlug(name);
     if (!name || !slug) return;
     let group = this.#groups.get(slug);
-    if (!group) this.#groups.set(slug, (group = { name, matches: [], played: new Map(), won: 0, decided: 0 }));
+    if (!group) this.#groups.set(slug, (group = { name, matches: [], played: new Map(), won: 0, decided: 0, openings: [] }));
     group.matches.push(match);
+    for (const { opening } of openings) {
+      group.openings.push({ buildings: opening.buildings, path: openingPath(match.path, opening.player) });
+    }
     tally(group, won);
     for (const other of others) {
       const otherSlug = nameSlug(other.name);
@@ -93,6 +99,7 @@ class Grouping {
         medianMs: median(g.matches.map((m) => m.durationMs)),
         played: [...g.played.values()].sort(byGames).slice(0, TOP),
         latest: g.matches.slice(0, LATEST),
+        openings: summarizeOpenings(g.openings),
       }))
       .sort(byGames);
   }
@@ -104,9 +111,10 @@ export function buildCatalog(rows: CatalogRow[]): Catalog {
   const civs = new Grouping();
   const rated: FeaturedMatch[] = [];
   for (const [i, row] of rows.entries()) {
-    const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown; team_id?: unknown } | null>;
+    const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown; team_id?: unknown; opening?: unknown; number?: unknown } | null>;
     const results = readResults(row.results);
     const picks: string[] = [];
+    const openings: CatalogOpening[] = [];
     const wonWith = new Map<string, Won>();
     const sideOf = new Map<string, string>();
     const ratings: number[] = [];
@@ -114,6 +122,8 @@ export function buildCatalog(rows: CatalogRow[]): Catalog {
       const result = results.get(Number(p?.profile_id ?? NaN));
       if (result?.rating != null) ratings.push(result.rating);
       const civ = p?.civilization;
+      const opening = readOpening(p);
+      if (opening) openings.push({ civ: typeof civ === "string" ? civ : null, opening });
       if (typeof civ !== "string" || civ === "") continue;
       picks.push(civ);
       const won = result?.won ?? null;
@@ -131,8 +141,8 @@ export function buildCatalog(rows: CatalogRow[]): Catalog {
       durationMs: row.durationMs,
       civs: picks,
     };
-    maps.add(row.mapName, match, [...wonWith].map(([name, won]) => ({ name, won })));
-    for (const [civ, won] of wonWith) civs.add(civ, match, [{ name: row.mapName, won }], won);
+    maps.add(row.mapName, match, [...wonWith].map(([name, won]) => ({ name, won })), openings);
+    for (const [civ, won] of wonWith) civs.add(civ, match, [{ name: row.mapName, won }], openings.filter((o) => o.civ === civ), won);
     // Everyone's rating is known: one strong player doesn't make the match.
     if (i < FEATURED_FROM && row.durationMs >= FEATURED_MIN_MS && ratings.length > 1 && ratings.length === players.length) {
       const rating = Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length);

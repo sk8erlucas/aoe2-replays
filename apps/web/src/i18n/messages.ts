@@ -223,6 +223,8 @@ const es = {
     statsTitle: "Lo que más juega",
     statsOf: (games: number, wins: number, losses: number) =>
       `En las ${games} partidas cargadas abajo: ${wins} victorias y ${losses} derrotas. Con "Ver más partidas" se suman.`,
+    replayApm: (apm: number, count: number) =>
+      `${apm} APM de promedio en ${count} ${count === 1 ? "replay analizado" : "replays analizados"}.`,
     civs: "Civilización",
     maps: "Mapa",
     games: "Partidas",
@@ -248,6 +250,18 @@ const es = {
     open: "Abrir en AoE2 Replays",
     failed: "No se pudo cargar la partida. Probá de nuevo.",
     notStored: "Esta partida no está cargada todavía. Abrila en AoE2 Replays para verla.",
+  },
+  openings: {
+    title: "Aperturas registradas",
+    sample: (n: number) => `${n} ${n === 1 ? "apertura observada" : "aperturas observadas"} en los replays procesados. Se cuentan las primeras tres órdenes para edificios clave distintos, en partidas con inicio estándar y antes de pulsar Castillos o del minuto 15. Abrí una fila para ver el build order completo de un ejemplo.`,
+    count: "Veces",
+    sequence: "Orden de construcción",
+    watch: "Abrir el build order del ejemplo",
+    buildings: {
+      barracks: "Cuartel", dock: "Muelle", mill: "Molino", market: "Mercado", range: "Galería de tiro con arco",
+      stable: "Establo", blacksmith: "Herrería", lumberCamp: "Campamento maderero",
+      miningCamp: "Campamento minero", muleCart: "Carreta de mulas",
+    },
   },
   catalog: {
     mapsTitle: "Partidas por mapa",
@@ -1119,6 +1133,8 @@ const en: Messages = {
     statsTitle: "What they play most",
     statsOf: (games: number, wins: number, losses: number) =>
       `In the ${games} matches loaded below: ${wins} wins and ${losses} losses. "Load more matches" adds to them.`,
+    replayApm: (apm: number, count: number) =>
+      `${apm} average APM across ${count} analyzed ${count === 1 ? "replay" : "replays"}.`,
     civs: "Civilization",
     maps: "Map",
     games: "Matches",
@@ -1144,6 +1160,18 @@ const en: Messages = {
     open: "Open in AoE2 Replays",
     failed: "Couldn't load the match. Try again.",
     notStored: "This match isn't loaded yet. Open it in AoE2 Replays to watch it.",
+  },
+  openings: {
+    title: "Recorded openings",
+    sample: (n: number) => `${n} observed ${n === 1 ? "opening" : "openings"} across processed replays. This counts the first three commands for different key buildings in standard starts, before clicking Castle Age or minute 15. Open a row for an example's full build order.`,
+    count: "Count",
+    sequence: "Build sequence",
+    watch: "Open the example build order",
+    buildings: {
+      barracks: "Barracks", dock: "Dock", mill: "Mill", market: "Market", range: "Archery Range",
+      stable: "Stable", blacksmith: "Blacksmith", lumberCamp: "Lumber Camp",
+      miningCamp: "Mining Camp", muleCart: "Mule Cart",
+    },
   },
   catalog: {
     mapsTitle: "Matches by map",

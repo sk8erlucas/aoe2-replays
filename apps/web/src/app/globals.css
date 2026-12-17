@@ -890,6 +890,11 @@ button.link:hover { color: var(--bronze); }
 .bo-jobs { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px !important; }
 .bo-job { font-size: 11px; padding: 0 5px; border: 1px solid var(--rule); border-radius: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bo-job.idle { color: var(--ink-faint); }
+.bo-icon { display: inline-block; width: 12px; height: 12px; margin-inline-end: 3px; vertical-align: -2px; background: center / contain no-repeat; }
+.bo-icon.food { background-image: url("/images/visor/food.png"); }
+.bo-icon.wood { background-image: url("/images/visor/wood.png"); }
+.bo-icon.gold { background-image: url("/images/visor/gold.png"); }
+.bo-icon.stone { background-image: url("/images/visor/stone.png"); }
 .bo-job .up { color: var(--bronze-dark); font-weight: 700; }
 .bo-job .down { color: var(--ink-faint); }
 .bo-actions { list-style: none; margin: 3px 0 0; padding: 0; font-size: 12px; color: var(--ink-soft); }

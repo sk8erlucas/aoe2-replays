@@ -20,7 +20,7 @@ export function parsedReplay({ map = "Black Forest" } = {}) {
   const player = (number, team_id) => ({ number, name: `Player ${number}`, profile_id: 1000 + number, civilization: "Franks", civilization_id: 2, color_id: number - 1, team_id });
   return {
     schema_version: 1,
-    game: { game_version: "VER 9.4", save_version: 68.9, duration_ms: 1_800_000, players: [player(1, 1), player(2, 2)] },
+    game: { game_version: "VER 9.4", save_version: 68.9, duration_ms: 1_800_000, starting_age_id: 0, shared_exploration: true, players: [player(1, 1), player(2, 2)] },
     map: { id: 1, name: map, size: 120 },
     timeline: [],
     camera: [],
@@ -36,7 +36,7 @@ async function freePort() {
   return port;
 }
 
-/** Any upload parses to the same match, unless the file says BROKEN, DOWN (the parser is restarting) or OUTDATED (it is still the previous version). */
+/** The upload marker selects a fixture: default, ACTIVITY, OPENINGS, BROKEN, DOWN or OUTDATED. */
 function fakeParser() {
   return createServer(async (req, res) => {
     const chunks = [];
@@ -49,7 +49,19 @@ function fakeParser() {
       return;
     }
     res.writeHead(broken ? 422 : 200, { "content-type": "application/json" });
-    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : { ...parsedReplay(), ...(file.includes("OUTDATED") && { camera: undefined }) }));
+    const parsed = parsedReplay();
+    if (file.includes("ACTIVITY")) {
+      parsed.timeline = [
+        ...Array.from({ length: 36 }, (_, i) => ({ t: i * 1000, type: "MOVE", player: 1 })),
+        { t: 90_000, type: "RESIGN", player: 1 },
+        { t: 100_000, type: "MOVE", player: 1 },
+      ];
+    }
+    if (file.includes("OPENINGS")) {
+      parsed.timeline.push(...[562, 68, 12].map((building_id, i) => ({ t: 120_000 + i * 60_000, player: 2, type: "BUILD", building_id })));
+    }
+    if (file.includes("OUTDATED")) delete parsed.game.shared_exploration;
+    res.end(JSON.stringify(broken ? { error: { code: "corrupt_replay", message: "Damaged." } } : parsed));
   });
 }
 

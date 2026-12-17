@@ -35,7 +35,10 @@ before(async () => {
     for (const [i, id] of RATED_MATCHES.entries()) {
       await insertMatch(sql, id, new Date());
       const results = [1001, 1002].map((profile_id, k) => ({ profile_id, won: k === 0, rating: 2000 + 100 * i }));
-      await sql.query("UPDATE matches SET results = $2 WHERE id = $1", [id, JSON.stringify(results)]);
+      await sql.query(
+        "UPDATE matches SET results = $2, players = jsonb_set(players, '{0,opening}', $3) WHERE id = $1",
+        [id, JSON.stringify(results), JSON.stringify(["lumberCamp", "mill", "miningCamp"])],
+      );
     }
     await insertMatch(sql, STALE_MATCH, new Date(Date.now() - 91 * 86400_000));
     await sql.query(
@@ -650,6 +653,30 @@ test("downloading a match: from any player's copy, stored once, and watched by a
   assert.deepEqual(JSON.parse(gunzipSync(again.bytes).toString()), parsedReplay());
 });
 
+test("the profile shows APM and openings only for its already processed public matches", async () => {
+  site.upstream.profiles.set("1001", "Profile with replay");
+  const id = played(["1001", "1002"]);
+  played(["1001", "1002"]); // still unprocessed
+  const visitor = browser();
+  const profile = "/api/players/1001";
+  const read = (url) => visitor.call("GET", url).then((res) => expect(res, 200).json);
+  const catalog = async () => expect(await visitor.call("GET", "/maps/black-forest"), 200).bytes.toString();
+  assert.ok(!(await catalog()).includes(`/m/${id}-black-forest-1v1?bo=2`));
+
+  assert.deepEqual((await read(profile)).apm, {});
+  assert.deepEqual((await read(profile)).openings, {});
+  site.upstream.replays.set(`${id}:1001`, "ACTIVITY OPENINGS");
+  expect(await visitor.call("POST", `/api/matches/${id}`, { json: { profileId: "1001" } }), 201);
+  assert.deepEqual((await read(profile)).apm, { [id]: 24 });
+  assert.deepEqual((await read(`${profile}?page=2`)).apm, { [id]: 24 });
+  const other = await read("/api/players/1002?page=2");
+  assert.deepEqual(other.apm, { [id]: 0 }, "returns the requested player's APM");
+  assert.deepEqual(other.openings, { [id]: { player: 2, buildings: ["lumberCamp", "mill", "barracks"] } });
+  assert.deepEqual((await read(profile)).openings, {}, "does not publish another player's opening on this profile");
+  const openingLinks = [...(await catalog()).matchAll(/href="(\/m\/[^"]+\?bo=\d+)"/g)].map((m) => m[1]);
+  assert.ok(openingLinks.includes(`/m/${id}-black-forest-1v1?bo=2`), `refreshes the catalog after import: ${openingLinks.join(", ")}`);
+});
+
 test("a match that can't be downloaded says why, stores nothing and counts for the limit", async () => {
   const a = player("Unlucky");
   const visitor = browser();
@@ -690,6 +717,7 @@ test("matches by map and by civilization: lists, pages without player names, and
   for (const path of ["/maps/black-forest", "/civs/franks"]) {
     const html = await get(path);
     assert.ok(html.includes(`/m/${MATCH}-black-forest-1v1`), path);
+    assert.ok(html.includes("Recorded openings") && html.includes("Lumber Camp") && html.includes("?bo=1"), path);
     assert.ok(!html.includes("Player 1"), path);
   }
   for (const path of ["/maps/nothing", "/civs/nothing", "/maps/__proto__"]) expect(await b.call("GET", path), 404);
