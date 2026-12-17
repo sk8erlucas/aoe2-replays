@@ -55,6 +55,15 @@ function readResults(value: unknown): Map<number, Result> {
 /** Did the side with this civilization win? Null if both had it or it isn't known. */
 type Won = boolean | null;
 type CatalogOpening = { civ: string | null; opening: Opening };
+export type GroupFragment = {
+  slug: string;
+  name: string;
+  matches: CatalogMatch[];
+  played: Count[];
+  won: number;
+  decided: number;
+  openings: Array<{ buildings: Opening["buildings"]; path: string }>;
+};
 
 function tally(count: Pick<Count, "won" | "decided">, won: Won) {
   if (won == null) return;
@@ -88,6 +97,10 @@ class Grouping {
     }
   }
 
+  fragments(): GroupFragment[] {
+    return [...this.#groups].map(([slug, group]) => ({ ...group, slug, played: [...group.played.values()] }));
+  }
+
   list(): Group[] {
     return [...this.#groups]
       .map(([slug, g]) => ({
@@ -105,49 +118,63 @@ class Grouping {
   }
 }
 
+function addRow(row: CatalogRow, maps: Grouping, civs: Grouping): FeaturedMatch | null {
+  const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown; team_id?: unknown; opening?: unknown; number?: unknown } | null>;
+  const results = readResults(row.results);
+  const picks: string[] = [];
+  const openings: CatalogOpening[] = [];
+  const wonWith = new Map<string, Won>();
+  const sideOf = new Map<string, string>();
+  const ratings: number[] = [];
+  for (const [k, p] of players.entries()) {
+    const result = results.get(Number(p?.profile_id ?? NaN));
+    if (result?.rating != null) ratings.push(result.rating);
+    const civ = p?.civilization;
+    const opening = readOpening(p);
+    if (opening) openings.push({ civ: typeof civ === "string" ? civ : null, opening });
+    if (typeof civ !== "string" || civ === "") continue;
+    picks.push(civ);
+    const won = result?.won ?? null;
+    // Team 1 (or less) is no team: each of those players is a side.
+    const side = Number(p?.team_id ?? 0) > 1 ? `team ${p?.team_id}` : `player ${k}`;
+    const again = sideOf.has(civ);
+    if (!again) sideOf.set(civ, side);
+    wonWith.set(civ, again && (sideOf.get(civ) !== side || wonWith.get(civ) !== won) ? null : won);
+  }
+  const match: CatalogMatch = {
+    id: row.id,
+    path: matchPath(row.id, row.mapName, row.players),
+    map: row.mapName,
+    size: teamSizes(row.players),
+    durationMs: row.durationMs,
+    civs: picks,
+  };
+  maps.add(row.mapName, match, [...wonWith].map(([name, won]) => ({ name, won })), openings);
+  for (const [civ, won] of wonWith) civs.add(civ, match, [{ name: row.mapName, won }], openings.filter((o) => o.civ === civ), won);
+  // Everyone's rating is known: one strong player doesn't make the match.
+  if (row.durationMs >= FEATURED_MIN_MS && ratings.length > 1 && ratings.length === players.length) {
+    const rating = Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length);
+    if (rating >= FEATURED_MIN_RATING) return { ...match, rating };
+  }
+  return null;
+}
+
+/** Contributions of one match, without truncating groups or opening examples. */
+export function catalogFragment(row: CatalogRow) {
+  const maps = new Grouping();
+  const civs = new Grouping();
+  const featured = addRow(row, maps, civs);
+  return { maps: maps.fragments(), civs: civs.fragments(), featured };
+}
+
 /** `rows` newest first. */
 export function buildCatalog(rows: CatalogRow[]): Catalog {
   const maps = new Grouping();
   const civs = new Grouping();
   const rated: FeaturedMatch[] = [];
   for (const [i, row] of rows.entries()) {
-    const players = (Array.isArray(row.players) ? row.players : []) as Array<{ civilization?: unknown; profile_id?: unknown; team_id?: unknown; opening?: unknown; number?: unknown } | null>;
-    const results = readResults(row.results);
-    const picks: string[] = [];
-    const openings: CatalogOpening[] = [];
-    const wonWith = new Map<string, Won>();
-    const sideOf = new Map<string, string>();
-    const ratings: number[] = [];
-    for (const [k, p] of players.entries()) {
-      const result = results.get(Number(p?.profile_id ?? NaN));
-      if (result?.rating != null) ratings.push(result.rating);
-      const civ = p?.civilization;
-      const opening = readOpening(p);
-      if (opening) openings.push({ civ: typeof civ === "string" ? civ : null, opening });
-      if (typeof civ !== "string" || civ === "") continue;
-      picks.push(civ);
-      const won = result?.won ?? null;
-      // Team 1 (or less) is no team: each of those players is a side.
-      const side = Number(p?.team_id ?? 0) > 1 ? `team ${p?.team_id}` : `player ${k}`;
-      const again = sideOf.has(civ);
-      if (!again) sideOf.set(civ, side);
-      wonWith.set(civ, again && (sideOf.get(civ) !== side || wonWith.get(civ) !== won) ? null : won);
-    }
-    const match: CatalogMatch = {
-      id: row.id,
-      path: matchPath(row.id, row.mapName, row.players),
-      map: row.mapName,
-      size: teamSizes(row.players),
-      durationMs: row.durationMs,
-      civs: picks,
-    };
-    maps.add(row.mapName, match, [...wonWith].map(([name, won]) => ({ name, won })), openings);
-    for (const [civ, won] of wonWith) civs.add(civ, match, [{ name: row.mapName, won }], openings.filter((o) => o.civ === civ), won);
-    // Everyone's rating is known: one strong player doesn't make the match.
-    if (i < FEATURED_FROM && row.durationMs >= FEATURED_MIN_MS && ratings.length > 1 && ratings.length === players.length) {
-      const rating = Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length);
-      if (rating >= FEATURED_MIN_RATING) rated.push({ ...match, rating });
-    }
+    const featured = addRow(row, maps, civs);
+    if (i < FEATURED_FROM && featured) rated.push(featured);
   }
   const featured = rated.sort((a, b) => b.rating - a.rating).slice(0, FEATURED);
   return { maps: maps.list(), civs: civs.list(), featured };

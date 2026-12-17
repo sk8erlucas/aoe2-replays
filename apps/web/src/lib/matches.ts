@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { analyze } from "@aoe2-replays/viewer";
 import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
-import { invalidateMatchCatalog } from "@/lib/catalog";
+import { CATALOG_FIELDS, invalidateMatchCatalog, recordCatalogMatch } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { newResults } from "@/lib/matchResults";
 import { minimapPng } from "@/lib/minimap";
@@ -127,17 +127,18 @@ async function refreshMatch(id: string, profileId: string, instanceId: string): 
         const { replay } = await downloadAny(id, profileId);
         const parsed = await parseReplay(new Blob([replay as BlobPart]));
         if (!parsed.ok) {
-          if ([400, 413, 422].includes(parsed.status) && parsed.code !== "memory_limit") await markRefreshFailed(identity);
+          if ([400, 422].includes(parsed.status) && parsed.code !== "memory_limit") await markRefreshFailed(identity);
           return null;
         }
         if (!isCurrent(parsed.data)) return null; // tried again on another visit
         const stored = storedMatch(parsed.data, parsed.raw);
-        const written = await db().match.updateMany({
+        const written = await db().match.updateManyAndReturn({
           where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION } },
           data: { ...stored, parserRevision: MATCH_PARSER_REVISION },
+          select: CATALOG_FIELDS,
         });
-        if (written.count) {
-          invalidateMatchCatalog();
+        if (written.length) {
+          recordCatalogMatch(written[0]);
           return stored.data;
         }
         // Another process may already have stored a newer revision.
@@ -178,15 +179,19 @@ async function markViewed(id: string) {
 export async function rememberResults(id: string, info: MatchSummary | null, stored: unknown = null) {
   const results = newResults(stored, info);
   if (!results) return;
-  await db()
-    .match.updateMany({ where: { id }, data: { results } })
-    .catch((err) => console.error("could not store the results of match", id, err));
+  try {
+    const updated = await db().match.updateManyAndReturn({ where: { id }, data: { results }, select: CATALOG_FIELDS });
+    if (updated.length) recordCatalogMatch(updated[0]);
+  } catch (err) {
+    console.error("could not store the results of match", id, err);
+  }
 }
 
 /** Deletes matches nobody opened in MATCH_TTL_DAYS (0 keeps them forever). */
 export async function deleteStaleMatches() {
   if (MATCH_TTL_DAYS <= 0) return;
-  await db().match.deleteMany({ where: { lastViewedAt: { lt: new Date(Date.now() - MATCH_TTL_DAYS * DAY_MS) } } });
+  const deleted = await db().match.deleteMany({ where: { lastViewedAt: { lt: new Date(Date.now() - MATCH_TTL_DAYS * DAY_MS) } } });
+  if (deleted.count) invalidateMatchCatalog();
 }
 
 async function readCapped(res: Response, max: number): Promise<Uint8Array> {
@@ -245,13 +250,17 @@ async function download(matchId: string, profileId: string): Promise<Uint8Array>
 // Each player's game uploads its own copy, and some are missing (in two 4v4s
 // tested on 12/11/2026, 3 and 4 of 8 copies gave 404 while the rest were there).
 const MAX_OTHER_COPIES = 7;
+const tryAnotherCopy = (err: unknown): err is ImportError => err instanceof ImportError && (
+  (err.status === 404 && err.code === "replay_unavailable") || (err.status === 502 && err.code === "source_unavailable")
+);
 
 /** The given player's copy, or else the first copy found among the other players of the match. */
 async function downloadAny(matchId: string, profileId: string): Promise<{ replay: Uint8Array; source: string }> {
   try {
     return { replay: await download(matchId, profileId), source: profileId };
   } catch (err) {
-    if (!(err instanceof ImportError && err.code === "replay_unavailable" && err.status === 404)) throw err;
+    if (!tryAnotherCopy(err)) throw err;
+    let transient = err.status === 502 ? err : null;
     const match = await getMatch(Number(matchId)).catch(() => {
       throw new ImportError(502, "source_unavailable", "Could not find other replay copies.");
     });
@@ -263,10 +272,11 @@ async function downloadAny(matchId: string, profileId: string): Promise<{ replay
       try {
         return { replay: await download(matchId, String(id)), source: String(id) };
       } catch (other) {
-        if (!(other instanceof ImportError && other.code === "replay_unavailable" && other.status === 404)) throw other;
+        if (!tryAnotherCopy(other)) throw other;
+        if (other.status === 502) transient ??= other;
       }
     }
-    throw err;
+    throw transient ?? err;
   }
 }
 
@@ -281,7 +291,7 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
     const { replay, source } = await downloadAny(matchId, profileId);
     const parsed = await parseReplay(new Blob([replay as BlobPart]));
     if (!parsed.ok) throw new ImportError(parsed.status, parsed.code, parsed.message);
-    await db().match.upsert({
+    const saved = await db().match.upsert({
       where: { id: matchId },
       create: {
         id: matchId,
@@ -290,8 +300,9 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
         ...storedMatch(parsed.data, parsed.raw),
       },
       update: {},
+      select: CATALOG_FIELDS,
     });
-    invalidateMatchCatalog();
+    recordCatalogMatch(saved);
     void countEvent("downloads");
     void getMatch(Number(matchId)).then((info) => rememberResults(matchId, info), () => {});
   })();

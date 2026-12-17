@@ -50,6 +50,11 @@ function fakeParser() {
       res.end(JSON.stringify({ error: { code: "memory_limit", message: "Try again." } }));
       return;
     }
+    if (file.includes("PARSER_SIZE")) {
+      res.writeHead(413, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "too_large", message: "Parser limit." } }));
+      return;
+    }
     if (file.includes("TIMEOUT") || file.includes("INTERNAL")) {
       res.writeHead(file.includes("TIMEOUT") ? 504 : 500, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: "parser_error", message: "Try again." } }));
@@ -61,7 +66,11 @@ function fakeParser() {
       return;
     }
     res.writeHead(broken ? 422 : 200, { "content-type": "application/json" });
-    const parsed = parsedReplay();
+    const parsed = parsedReplay({ map: file.includes("ISOLATED") ? "Nomad" : "Black Forest" });
+    if (file.includes("ISOLATED")) {
+      parsed.game.players[0].civilization = "Malians";
+      parsed.game.players[1].civilization = "Turks";
+    }
     if (file.includes("ACTIVITY")) {
       parsed.timeline = [
         ...Array.from({ length: 36 }, (_, i) => ({ t: i * 1000, type: "MOVE", player: 1 })),
@@ -85,7 +94,7 @@ function fakeParser() {
  * them). `down` makes both fail. `requests` has every path asked for.
  */
 function fakeUpstream() {
-  const state = { replays: new Map(), profiles: new Map(), matches: [], down: false, status: 0, companionStatus: 0, requests: [] };
+  const state = { replays: new Map(), replayStatus: new Map(), profiles: new Map(), matches: [], down: false, status: 0, companionStatus: 0, requests: [] };
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://fake");
     state.requests.push(req.url);
@@ -95,7 +104,9 @@ function fakeUpstream() {
     };
     if (state.down || state.status) return json(state.status || 500, {});
     if (url.pathname.startsWith("/api.ageofempires.com/")) {
-      const replay = state.replays.get(`${url.searchParams.get("gameId")}:${url.searchParams.get("profileId")}`);
+      const key = `${url.searchParams.get("gameId")}:${url.searchParams.get("profileId")}`;
+      if (state.replayStatus.has(key)) return json(state.replayStatus.get(key), {});
+      const replay = state.replays.get(key);
       if (replay == null) return json(404, {});
       res.writeHead(200, { "content-type": "application/zip" });
       return res.end(typeof replay === "string" ? zipSync({ "AgeIIDE_Replay.aoe2record": strToU8(replay) }) : replay);

@@ -489,7 +489,7 @@ test("the embedded viewer gets the stored match; only the match page tries to do
 });
 
 test("temporary parser failures retry, including revision-7 copies that may have been marked prematurely", async () => {
-  for (const [index, failure] of ["INTERNAL", "TIMEOUT", "MEMORY"].entries()) {
+  for (const [index, failure] of ["INTERNAL", "TIMEOUT", "MEMORY", "PARSER_SIZE"].entries()) {
     const id = String(510000100 + index);
     await insertMatch(site.sql, id, new Date(), 7);
     const request = () => browser().call("GET", `/api/matches/${id}/data`);
@@ -497,7 +497,7 @@ test("temporary parser failures retry, including revision-7 copies that may have
     assert.equal(expect(await request(), 200).headers.get("cache-control"), "no-store");
     const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
     assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
-    site.upstream.replays.set(`${id}:1001`, "OPENINGS");
+    site.upstream.replays.set(`${id}:1001`, failure === "PARSER_SIZE" ? "OPENINGS ISOLATED" : "OPENINGS");
     assert.match(expect(await request(), 200).headers.get("cache-control"), /max-age/);
     const refreshed = await site.sql.query("SELECT parser_revision, refresh_failed_revision, players FROM matches WHERE id = $1", [id]);
     assert.equal(refreshed.rows[0].parser_revision, 8);
@@ -524,6 +524,41 @@ test("a Microsoft outage stays retryable and is not reported as a missing replay
   }
   site.upstream.replays.set(`${id}:1001`, "replay");
   assert.match(expect(await b.call("GET", path), 200).headers.get("cache-control"), /max-age/);
+});
+
+test("a temporary failure of one copy tries the other players' copies", async () => {
+  for (const [index, status] of [408, 429, 500].entries()) {
+    const id = String(510000210 + index);
+    site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }] }] });
+    site.upstream.replayStatus.set(`${id}:1001`, status);
+    site.upstream.replays.set(`${id}:1002`, "ISOLATED");
+    expect(await browser().call("POST", `/api/matches/${id}`, { json: { profileId: "1001" } }), 201);
+    const { rows } = await site.sql.query("SELECT source_profile_id FROM matches WHERE id = $1", [id]);
+    assert.equal(rows[0].source_profile_id, "1002");
+    await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+  }
+  const id = "510000219";
+  site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }] }] });
+  site.upstream.replayStatus.set(`${id}:1001`, 500);
+  const download = () => browser().call("POST", `/api/matches/${id}`, { json: { profileId: "1001" } });
+  expect(await download(), 502, "source_unavailable");
+  site.upstream.replays.set(`${id}:1002`, "ISOLATED");
+  expect(await download(), 201);
+  await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
+});
+
+test("temporary failures among missing copies remain retryable", async () => {
+  const id = "510000220";
+  await insertMatch(site.sql, id, new Date(), 7);
+  site.upstream.matches.push({ matchId: Number(id), teams: [{ players: [{ profileId: 1001 }, { profileId: 1002 }, { profileId: 1003 }] }] });
+  site.upstream.replayStatus.set(`${id}:1002`, 500);
+  const request = () => browser().call("GET", `/api/matches/${id}/data`);
+  assert.equal(expect(await request(), 200).headers.get("cache-control"), "no-store");
+  const { rows } = await site.sql.query("SELECT parser_revision, refresh_failed_revision FROM matches WHERE id = $1", [id]);
+  assert.deepEqual(rows[0], { parser_revision: 7, refresh_failed_revision: 0 });
+  site.upstream.replays.set(`${id}:1003`, "OPENINGS ISOLATED");
+  assert.match(expect(await request(), 200).headers.get("cache-control"), /max-age/);
+  await site.sql.query("DELETE FROM matches WHERE id = $1", [id]);
 });
 
 test("a permanent failure keeps the stored data stale without retrying every view", async () => {
@@ -940,12 +975,19 @@ test("who won is stored when a match is opened, once it is decided", async () =>
   const stored = async () => (await site.sql.query("SELECT results FROM matches WHERE id = $1", [OLD_PARSER_MATCH])).rows[0].results;
   const open = () => browser().call("GET", `/m/${OLD_PARSER_MATCH}-black-forest-1v1`);
   assert.equal(await stored(), null);
-  const team = (profileId, won) => ({ teamId: won ? 1 : 2, players: [{ profileId, name: "?", won, rating: 1200 }] });
+  const team = (profileId, won) => ({ teamId: won ? 1 : 2, players: [{ profileId, name: "?", won, rating: 2800 }] });
   site.upstream.matches.push({ matchId: Number(OLD_PARSER_MATCH), teams: [team(1001, true), team(1002, false)] });
   expect(await open(), 200);
   // Stored after answering.
   for (let i = 0; i < 50 && !(await stored()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.deepEqual(await stored(), [{ profile_id: 1001, won: true, rating: 1200 }, { profile_id: 1002, won: false, rating: 1200 }]);
+  assert.deepEqual(await stored(), [{ profile_id: 1001, won: true, rating: 2800 }, { profile_id: 1002, won: false, rating: 2800 }]);
+  const featured = async () => expect(await browser().call("GET", "/"), 200).bytes.toString();
+  let html = await featured();
+  for (let i = 0; i < 50 && !html.includes(`/m/${OLD_PARSER_MATCH}-black-forest-1v1`); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    html = await featured();
+  }
+  assert.ok(html.includes(`/m/${OLD_PARSER_MATCH}-black-forest-1v1`), "new results update the already loaded catalog");
 });
 
 test("link previews are images, for a stored match and for an unknown one", async () => {
@@ -1084,4 +1126,16 @@ test("the statistics page is public and shows no small country and no match with
   assert.ok(!html.includes(RATED_MATCHES[1]) && !html.includes(RATED_MATCHES[2]));
   assert.ok(!html.includes("@example.com"));
   expect(await browser().call("GET", "/stats?days=nothing"), 200);
+});
+
+test("a refreshed match appears in the already loaded catalog immediately", async () => {
+  const id = "510000190";
+  await insertMatch(site.sql, id, new Date(), 6);
+  const visitor = browser();
+  const catalog = async () => expect(await visitor.call("GET", "/maps/black-forest"), 200).bytes.toString();
+  const link = `/m/${id}-black-forest-1v1?bo=2`;
+  assert.ok(!(await catalog()).includes(link));
+  site.upstream.replays.set(`${id}:1001`, "OPENINGS");
+  assert.match(expect(await visitor.call("GET", `/api/matches/${id}/data`), 200).headers.get("cache-control"), /max-age/);
+  assert.ok((await catalog()).includes(link));
 });
