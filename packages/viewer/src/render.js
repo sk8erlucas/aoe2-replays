@@ -102,6 +102,7 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.replay = replay;
+    this.mines = replay.mines;
     const { size, elevation } = replay.data.map;
     this.size = size;
     this.elevation = elevation;
@@ -238,10 +239,15 @@ export class Renderer {
   // (units) or explored (buildings).
   #fogShows(fog, player, x, y, building = false) {
     if (!fog || player <= 0 || fog.viewers.has(player)) return true;
+    const v = this.#fogAt(fog, x, y);
+    return building ? v > 0 : v === SEEN;
+  }
+
+  // 0 never seen, SEEN right now, else seen before.
+  #fogAt(fog, x, y) {
     const tx = Math.floor(x);
     const ty = Math.floor(y);
-    const v = tx >= 0 && ty >= 0 && tx < this.size && ty < this.size ? fog.grid[ty * this.size + tx] : 0;
-    return building ? v > 0 : v === SEEN;
+    return tx >= 0 && ty >= 0 && tx < this.size && ty < this.size ? fog.grid[ty * this.size + tx] : 0;
   }
 
   // Tile (x, y) maps to the screen with an affine transform (elevation aside), so
@@ -1704,7 +1710,7 @@ export class Renderer {
 
   // ---------- picking ----------
 
-  /** What is under the cursor: a unit first, then a building. */
+  /** What is under the cursor: a unit first, then a building, then a gold or stone mine. */
   pick(state, sx, sy) {
     const s = this.cam.scale;
     const reach = Math.max(8, s * 0.5);
@@ -1720,6 +1726,9 @@ export class Renderer {
     const [wx, wy] = this.toWorld(sx, sy);
     const hit = state.buildings.find(({ building: b }) => this.#fogShows(fog, b.player, b.x, b.y, true)
       && Math.abs(b.x - wx) <= b.size / 2 + 0.5 && Math.abs(b.y - wy) <= b.size / 2 + 0.5);
-    return hit ? { kind: 'building', ...hit } : null;
+    if (hit) return { kind: 'building', ...hit };
+    const mine = this.mines.find((m) => Math.abs(m.x - wx) <= 0.6 && Math.abs(m.y - wy) <= 0.6 && m.depletedAt > state.t
+      && (!fog || this.#fogAt(fog, m.x, m.y) === SEEN)); // how much is left would tell who mines there
+    return mine ? { kind: 'mine', mine } : null;
   }
 }

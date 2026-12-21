@@ -8,9 +8,10 @@ import struct
 from mgz import fast
 
 from aoe2_parser import reference
-from aoe2_parser.vendor import mgz_actions, mgz_header, mgz_sync
+from aoe2_parser.vendor import mgz_actions, mgz_body, mgz_header, mgz_sync
 
 mgz_actions.install()
+mgz_body.install()
 mgz_sync.install()
 
 SCHEMA_VERSION = 1

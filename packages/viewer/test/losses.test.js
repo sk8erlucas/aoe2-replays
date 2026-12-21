@@ -24,6 +24,13 @@ test('losses come out of the bodies, as they fade', () => {
   assert.deepEqual(lossIntervals(counts([], { base: 4000 }), 1).filter((x) => x.n), [], 'a lot held is not a loss');
 });
 
+test('part of a body is a death only when others fell lately', () => {
+  const at = (rows) => lossIntervals(rows.map(([s, held]) => ({ t: s * 1000, players: { 1: { held } } })), 1).filter((x) => x.n).map((x) => x.to / 1000);
+  assert.deepEqual(at([[20, 500], [40, 690]]), [], 'villagers loaded: 190 more is not a body');
+  assert.deepEqual(at([[20, 500], [40, 780]]), [40]);
+  assert.deepEqual(at([[20, 500], [40, 790], [60, 960]]), [40, 60], 'in a fight, over half is');
+});
+
 test('the ledger says how many deaths are due and whether one more fits', () => {
   const ledger = new LossLedger([{ from: 0, to: 10_000, n: 2 }, { from: 10_000, to: 20_000, n: 0 }]);
   ledger.advance(5_000);

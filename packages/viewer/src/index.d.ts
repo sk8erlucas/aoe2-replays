@@ -108,7 +108,19 @@ export interface State {
 
 export type Hit =
   | ({ kind: 'unit' } & State['units'][number])
-  | ({ kind: 'building' } & State['buildings'][number]);
+  | ({ kind: 'building' } & State['buildings'][number])
+  | { kind: 'mine'; mine: Mine };
+
+export interface Mine {
+  id: number;
+  category: 'gold' | 'stone';
+  x: number;
+  y: number;
+  /** At the start (the replay's). */
+  amount: number;
+  /** When it ran out (estimated), or Infinity. */
+  depletedAt: number;
+}
 
 /** Food, wood, gold, stone. */
 export type Cost = [number, number, number, number];
@@ -240,6 +252,15 @@ export class Replay {
    * with its player's upgrades and civilization bonuses (estimated). `own`: the job's rate, if not the usual.
    */
   gatherRate(player: number, kind: string, now: number, options?: { own?: number; ship?: boolean }): number;
+  /** The map's gold and stone mines. */
+  readonly mines: Mine[];
+  /** What is left in a mine at t (estimated: who mines where, at the engine's rates). */
+  resourceLeftAt(mine: Mine, t: number): number;
+  /**
+   * Who won (player numbers), or null if the replay doesn't tell: it has no result, so it is
+   * the only side with someone who didn't resign.
+   */
+  readonly winners: Set<number> | null;
   /** What a unit or building costs a player at `now`, with its discounts. Null if unknown. */
   costAt(player: number, typeId: number, now: number, building?: boolean): Cost | null;
   /** Each player's villagers at t by job (estimated). */

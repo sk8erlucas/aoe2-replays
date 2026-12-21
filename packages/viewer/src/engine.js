@@ -172,6 +172,8 @@ const LOSS_ANYWHERE_MS = 12 * 60_000;
 const COUNT_SLACK = 8;
 const COUNT_SLACK_SHARE = 0.06;
 const TOWN_CENTER_PARTS = 4;
+const MINES = new Set(['gold', 'stone']);
+const MINE_LOG_MS = 10_000; // how often what is left in a mine is written down
 const DROP_WINDOW_MS = 180_000; // the same group ordered again within this
 const GROUP_KEPT = 0.5; // ...keeping at least this share of it
 const DROP_LATEST_MS = 15_000; // in a longer window, it falls this long before the window ends
@@ -1087,6 +1089,10 @@ export class Replay {
       } else {
         const amount = o.amount ?? this.game?.gaia?.[o.type_id] ?? FISH_FOOD[o.type_id] ?? RESOURCE_AMOUNTS[category] ?? Infinity;
         const r = { ...o, category, remaining: amount, depletedAt: Infinity, stumpUntil: 0 };
+        if (MINES.has(category)) {
+          r.amount = amount;
+          r.left = []; // [t, amount left, ...] while it is mined (resourceLeftAt)
+        }
         this.resources.push(r);
         this.resourceById.set(o.id, r);
         const key = cellKey(Math.floor(o.x / GRID_CELL), Math.floor(o.y / GRID_CELL));
@@ -3613,6 +3619,10 @@ export class Replay {
           own: animal ? undefined : job?.rate, ship: !animal && resource.category === 'fish' && this.isShip(unit.typeId),
         });
         resource.remaining -= rate * (GATHER_STEP_MS / 1000);
+        const { left } = resource;
+        if (left && (resource.remaining <= 0 || !left.length || now - left[left.length - 2] >= MINE_LOG_MS)) {
+          left.push(now, Math.max(0, resource.remaining));
+        }
         if (animal) {
           resource.eatenAt = now;
           animal.killedAt = Math.min(animal.killedAt, now); // without the game's data: when first eaten
@@ -5235,6 +5245,41 @@ export class Replay {
         });
       }
     }
+  }
+
+  /** The map's gold and stone mines: { id, category, x, y, amount (at the start), depletedAt }. */
+  get mines() {
+    return this.resources.filter((r) => MINES.has(r.category));
+  }
+
+  /** What is left in a mine at t. Estimated: who mines where, at the engine's rates. */
+  resourceLeftAt(mine, t) {
+    const log = mine.left;
+    if (!log?.length || log[0] > t) return mine.amount;
+    let lo = 0;
+    let hi = log.length / 2 - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (log[mid * 2] <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    return log[lo * 2 + 1];
+  }
+
+  /**
+   * Who won, as player numbers, or null if the replay doesn't tell. The file has no
+   * result: it is the only side with someone who didn't resign. Other endings (a
+   * wonder, everyone's units killed, a recording that stops early) give null.
+   */
+  get winners() {
+    const sides = new Map(); // side -> whether someone is still in
+    for (const { number } of this.players) {
+      const side = this.#side(number);
+      sides.set(side, sides.get(side) || !this.resignedAt.has(number));
+    }
+    const standing = [...sides].filter(([, still]) => still);
+    if (sides.size < 2 || standing.length !== 1) return null;
+    return new Set(this.players.map((p) => p.number).filter((n) => this.#side(n) === standing[0][0]));
   }
 
   // Population a unit takes (sheep none, most units one).

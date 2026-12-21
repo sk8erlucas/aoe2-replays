@@ -363,6 +363,11 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     const at = pointer.current;
     const hit = r && at && r.pick(state, at.x, at.y);
     if (!hit || !at) return null;
+    if (hit.kind === "mine") {
+      const { mine } = hit;
+      const left = Math.max(1, Math.round(replay.resourceLeftAt(mine, state.t)));
+      return { x: at.x, y: at.y, text: `${tr.viewer.mine[mine.category]} · ${tr.viewer.mineLeft(left, Math.round(mine.amount))}` };
+    }
     const obj = hit.kind === "unit" ? hit.unit : hit.building;
     const typeId = hit.kind === "unit" ? hit.unit.typeAt(state.t) : obj.typeId;
     const parts = [typeId != null ? replay.objectName(typeId) : tr.viewer.unit, playerName(obj.player)];
@@ -609,6 +614,8 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
   const log = replay.logUntil(t);
   const logKey = log.length;
   const resigned = new Set([...replay.resignedAt].filter(([, rt]) => rt <= t).map(([p]) => p));
+  const winners = useMemo(() => replay.winners, [replay]);
+  const ended = winners != null && replay.players.every((p) => winners.has(p.number) || resigned.has(p.number));
   const logItems = useMemo(
     () => (logPlayer == null ? log : log.filter((e) => e.player === logPlayer)).slice(-200).reverse(),
     [logKey, logPlayer], // eslint-disable-line react-hooks/exhaustive-deps
@@ -760,6 +767,9 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
               const out = resigned.has(p.number);
               const extra = extras?.get(p.number);
               const rating = extra?.rating ?? replayRating(data.game.players, p.number);
+              // The known result (online matches), else what the resignations say, once the match is over: no spoilers.
+              const known = extra?.won ?? null;
+              const won = known ?? (winners && ended ? winners.has(p.number) : null);
               return (
                 <li key={p.number} className={out ? "resigned" : ""}>
                   <button type="button" className="player-jump" title={tr.viewer.goToTown(p.name)} onClick={() => goToTown(p.number)}>
@@ -771,8 +781,10 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
                       {rating != null && ` · ${rating}`}
                       {extra?.ratingDiff ? ` (${extra.ratingDiff > 0 ? "+" : ""}${extra.ratingDiff})` : ""}
                     </span>
-                    {extra?.won != null && (
-                      <span className={`result ${extra.won ? "win" : "loss"}`}>{extra.won ? tr.profile.win : tr.profile.loss}</span>
+                    {won != null && (
+                      <span className={`result ${won ? "win" : "loss"}`} title={known == null ? tr.viewer.winGuess : undefined}>
+                        {won ? tr.profile.win : tr.profile.loss}
+                      </span>
                     )}
                   </button>
                 </li>

@@ -110,6 +110,49 @@ test('resign is recorded once and logged', () => {
   assert.ok(r.stateAt(1500).resigned.has(1));
 });
 
+test('the winners are the only side with someone still in', () => {
+  const game = (teams, out) => new Replay({
+    game: { duration_ms: 60_000, players: teams.map((team_id, i) => ({ number: i + 1, name: `P${i + 1}`, color_id: i, team_id, start: { x: 10 * i, y: 10 } })) },
+    map: { size: 80, terrain: [], elevation: [] },
+    initial_objects: [],
+    timeline: out.map((player, i) => ({ t: 1000 * (i + 1), type: 'RESIGN', player })),
+    chat: [],
+    legend: { objects: {} },
+  }).winners;
+  assert.deepEqual(game([2, 2, 3, 3], [3, 1, 4]), new Set([1, 2]), 'one of them resigned before');
+  assert.equal(game([2, 2, 3, 3], [3]), null, 'a player of each side is still in');
+  assert.deepEqual(game([1, 1], [2]), new Set([1]), 'team 1 is no team');
+  assert.equal(game([1, 1, 1], [2]), null);
+  assert.equal(game([2, 2], [1]), null, 'nobody to beat');
+  assert.equal(game([2, 3], [1, 2]), null, 'everyone left');
+});
+
+test('a mine runs down while it is mined', () => {
+  const r = new Replay({
+    game: { duration_ms: 600_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 10, y: 10 } }] },
+    map: { size: 40, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 100, player: 1, type_id: 109, x: 10, y: 10 },
+      { id: 101, player: 1, type_id: 83, x: 20, y: 20 },
+      { id: 300, player: 0, type_id: 66, x: 20, y: 21, amount: 60 },
+      { id: 301, player: 0, type_id: 102, x: 30, y: 30, amount: 350 },
+    ],
+    timeline: [{ t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 300, x: 20, y: 21 }],
+    chat: [],
+    legend: { objects: {
+      109: { name: 'Town Center', category: 'building' }, 83: { name: 'Villager', category: 'unit' },
+      66: { name: 'Gold Mine', category: 'gold' }, 102: { name: 'Stone Mine', category: 'stone' },
+    } },
+  });
+  const [gold, stone] = r.mines;
+  const left = (t) => r.resourceLeftAt(gold, t);
+  assert.equal(left(0), 60);
+  assert.ok(left(60_000) < 60 && left(60_000) > left(120_000), `${left(60_000)} ${left(120_000)}`);
+  assert.ok(gold.depletedAt < 600_000);
+  assert.equal(left(600_000), 0);
+  assert.equal(r.resourceLeftAt(stone, 600_000), 350);
+});
+
 const SAMPLE = new URL('../../../fixtures/sample.json', import.meta.url);
 
 test('sample replay loads end to end', { skip: !existsSync(SAMPLE) && 'missing fixtures/sample.json' }, () => {

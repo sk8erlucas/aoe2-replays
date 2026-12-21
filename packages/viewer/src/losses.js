@@ -9,6 +9,9 @@
 
 const BODY = 300; // and the seconds it lasts
 const BASE_MAX = 3000;
+// With nobody lost lately, a jump has to be this much of a body to be a death: what
+// villagers carry also goes up and down, and was taken for deaths in the first minutes.
+const QUIET_NEED = 0.8;
 
 /** One player's losses: [{ from, to, n }], one per pair of consecutive counts (ms). */
 export function lossIntervals(totals, player) {
@@ -28,7 +31,8 @@ export function lossIntervals(totals, player) {
     const left = bodies.reduce((sum, b) => sum + b.n * (BODY - (t - b.t) / 1000), 0);
     const extra = held - left - base;
     const mid = (last + t) / 2;
-    const n = Math.max(0, Math.round(extra / Math.max(1, BODY - (t - mid) / 1000)));
+    const fallen = extra / Math.max(1, BODY - (t - mid) / 1000);
+    const n = !bodies.length && fallen < QUIET_NEED ? 0 : Math.max(0, Math.round(fallen));
     if (n) bodies.push({ t: mid, n });
     else base = Math.max(0, Math.min(Math.max(BASE_MAX, base), base + extra / 2));
     out.push({ from: last, to: t, n });
