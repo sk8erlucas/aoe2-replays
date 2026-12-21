@@ -2,6 +2,9 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 21/12/2026
+- **Cuerpos y escombros en el medidor** ([45](./45-cuerpos-en-el-medidor.md)): `tools/measure/objects.mjs` cuenta lo que dejan los muertos, como el juego. Gran parte del error que mostraba al final de las partidas era de la medición. Se probó conservar a los aldeanos descartados por dudosos y no se incorporó: empeoraba la posición.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:9873a7e4deb177a6814b4e13de04aef5e090c82d24497ac1f0e9233118476c3b -->
