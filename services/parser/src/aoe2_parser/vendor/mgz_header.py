@@ -29,6 +29,16 @@ def _compile_object_search():
 _compile_object_search()
 
 
+METADATA = struct.Struct('<24xf17xhbxb')
+# The game's speeds (1.69, 1, 1.5, 2), then the owner and the number of players.
+METADATA_LOOK = re.compile(
+    b'(?:'
+    + b'|'.join(re.escape(struct.pack('<f', speed)) for speed in (1.69, 1, 1.5, 2))
+    + b').{17}[\x01-\x08]\x00[\x02-\x09].[\x00\x01]',
+    re.DOTALL,
+)
+
+
 def aoc_string(data):
     """Read AOC string."""
     length = unpack('<h', data)
@@ -110,6 +120,9 @@ def object_block(data, pos, player_number, index):
 
 def parse_mod(header, num_players, version):
     """Parse Userpatch mod version."""
+    # aoe2-replays patch: only read for UserPatch, and it can fail in campaign missions.
+    if version is not Version.USERPATCH15:
+        return None
     cur = header.tell()
     name_length = unpack(f'<xx{num_players}x36x5xh', header)
     resources = unpack(f'<{name_length + 1}xIx', header)
@@ -481,8 +494,8 @@ def parse_de(data, version, save, skip=False):
             data.read(8)
         if save >= 64.3:
             data.read(4)
-        # aoe2-replays patch: 68.9 adds a trailing (usually empty) DE string per player.
-        if save >= 68.9:
+        # aoe2-replays patch: 67.2 adds a trailing (usually empty) DE string per player.
+        if save >= 67.2:
             de_string(data)
 
         players.append(dict(
@@ -541,7 +554,15 @@ def parse_de(data, version, save, skip=False):
     if save >= 25.22:
         data.read(8)
     mod = de_string(data)
-    data.read(33)
+    # aoe2-replays patch: 4 of these 33 bytes are a DE string, empty except in
+    # campaign missions, where it is the mission's name ("fcam7").
+    data.read(27)
+    if data.read(2) == b'\x60\x0a':
+        data.seek(-2, 1)
+        de_string(data)
+    else:
+        data.read(2)
+    data.read(2)
     if save >= 20.06:
         data.read(1)
     if save >= 20.16:
@@ -564,8 +585,8 @@ def parse_de(data, version, save, skip=False):
         c = unpack('<I', data)
         data.read(12)
         data.read(c * 4)
-    # aoe2-replays patch: 68.9 adds two more DE strings before the final one.
-    if save >= 68.9:
+    # aoe2-replays patch: 67.2 adds two more DE strings before the final one.
+    if save >= 67.2:
         de_string(data)
         de_string(data)
     if not skip:
@@ -732,6 +753,13 @@ def parse_players(header, num_players, version, save):
     return [p[0] for p in players], mod, players[0][1]
 
 
+def _is_metadata(data, at):
+    if at + METADATA.size > len(data):
+        return False
+    speed, owner_id, num_players, _ = METADATA.unpack_from(data, at)
+    return 0.1 < speed < 100 and 0 < owner_id < num_players <= 9  # with Gaia
+
+
 def parse_metadata(header, save, skip_ai=True):
     """Parse recorded game metadata."""
     ai = unpack('<I', header)
@@ -746,11 +774,17 @@ def parse_metadata(header, save, skip_ai=True):
         ai_end = re.search(
             b'\00' * 4096,
             data)
-        if not ai_end:
+        # aoe2-replays patch: in some campaign missions the first run of zeros isn't
+        # the end. If no metadata follows it, look for the metadata itself.
+        end = ai_end.end() if ai_end else None
+        if end is None or not _is_metadata(data, end):
+            found = (m.start() - 24 for m in METADATA_LOOK.finditer(data, 24))
+            end = next((at for at in found if _is_metadata(data, at)), end)
+        if end is None:
             raise RuntimeError("could not find ai end")
-        header.seek(offset + ai_end.end())
+        header.seek(offset + end)
 
-    game_speed, owner_id, num_players, cheats = unpack('<24xf17xhbxb', header)
+    game_speed, owner_id, num_players, cheats = unpack(METADATA.format, header)
 
     if save < 61.5:
         header.read(60)
@@ -787,8 +821,15 @@ def parse(data):
         metadata, num_players = parse_metadata(header, save)
         map_ = parse_map(header, version, save)
         players, mod, device = parse_players(header, num_players, version, save)
-        scenario = parse_scenario(header, num_players, version, save)
-        lobby = parse_lobby(header, version, save)
+        # aoe2-replays patch: nothing here needs the scenario nor the lobby after it
+        # (see find_reveal_map), and some matches fail there with the rest fine.
+        try:
+            scenario = parse_scenario(header, num_players, version, save)
+            lobby = parse_lobby(header, version, save)
+        except (struct.error, AssertionError, ValueError, IndexError):
+            if version is not Version.DE:
+                raise
+            scenario, lobby = None, {}
         # aoe2-replays patch: in save 68.9 parse_lobby reads too early (all zeros). The
         # lobby sits near the end of the header: find it by its map size and population.
         if version is Version.DE and de:

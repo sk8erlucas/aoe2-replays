@@ -2,6 +2,11 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 21/12/2026 (segunda tanda)
+- **Parser** ([46](./46-devolucion-del-coach.md)): abren las partidas de los saves 67.2 y 68.0 (faltaban todas las de febrero a septiembre de 2026), las de un jugador y las campañas. Probado con 137 grabaciones locales: antes abrían 45.
+- **Visor** ([46](./46-devolucion-del-coach.md)): lo que queda en cada mina al pasar el cursor, ganador de los replays subidos según los abandonos, y menos bajas inventadas cuando no hay peleas. Se probaron y descartaron otras dos mejoras: empeoraban la posición.
+- Dependabot: eslint 10.17.0, fflate 0.8.4 y @types/node 22.20.8.
+
 ## Hecho el 21/12/2026
 - **Cuerpos y escombros en el medidor** ([45](./45-cuerpos-en-el-medidor.md)): `tools/measure/objects.mjs` cuenta lo que dejan los muertos, como el juego. Gran parte del error que mostraba al final de las partidas era de la medición. Se probó conservar a los aldeanos descartados por dudosos y no se incorporó: empeoraba la posición.
 
