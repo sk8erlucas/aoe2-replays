@@ -144,6 +144,13 @@ function renderTooltip(state) {
     els.tooltip.hidden = true;
     return;
   }
+  if (hit.kind === 'mine') {
+    els.tooltip.textContent = `${replay.objectName(hit.mine.type_id)} · quedan ~${Math.round(replay.resourceLeftAt(hit.mine, state.t))}`;
+    els.tooltip.style.left = `${pointer.x + 14}px`;
+    els.tooltip.style.top = `${pointer.y + 14}px`;
+    els.tooltip.hidden = false;
+    return;
+  }
   const obj = hit.kind === 'unit' ? hit.unit : hit.building;
   const name = obj.typeId != null ? replay.objectName(obj.typeId) : 'Unidad';
   const parts = [name, playerLabel(obj.player)];
