@@ -6,9 +6,10 @@ import { basename } from 'node:path';
 import { exactBirths } from '../../packages/viewer/src/births.js';
 import { Replay } from '../../packages/viewer/src/index.js';
 
-const LAST_MS = 25 * 60_000; // later, bodies and projectiles of the fights fill the count
+const LAST_MS = 25 * 60_000; // later, the projectiles of the fights fill the count
 const BIN_MS = 5 * 60_000;
 const TC_PARTS = 4; // a town center is 5 objects for the game, 1 for the engine
+const BODY_MS = 300_000; // what the dead leave behind is counted this long (the game's data; ships leave nothing)
 const HERD_REACH = 9; // a herdable this close to a player's building counts as theirs (estimated)
 const HERDABLE = /Sheep|Goat|Cow|Pig|Turkey|Goose|Llama|Buffalo|Alpaca|Capybara/i;
 
@@ -123,6 +124,19 @@ for (const file of process.argv.slice(2)) {
       const at = u.positionAt(t);
       add(u.player, at.x, at.y, 1);
     }
+    // Bodies and rubble are objects of their player too, until they are gone.
+    const remains = new Map(); // player -> how many
+    const leave = (player, x, y) => {
+      add(player, x, y, 1);
+      remains.set(player, (remains.get(player) ?? 0) + 1);
+    };
+    for (const b of r.buildings) if (b.player > 0 && b.removedAt <= t && t < b.ruinUntil) leave(b.player, b.x, b.y);
+    for (const u of r.units) {
+      if (u.player <= 0 || !(u.fell || u.deleted) || u.dropped || u.removedAt <= u.spawnT) continue;
+      if (u.removedAt > t || t >= u.removedAt + BODY_MS || r.isShip(u.typeId)) continue;
+      const at = u.positionAt(u.removedAt);
+      leave(u.player, at.x, at.y);
+    }
     for (const [key, real] of Object.entries(players)) {
       const player = Number(key);
       if ((r.resignedAt.get(player) ?? Infinity) <= t) continue;
@@ -147,7 +161,7 @@ for (const file of process.argv.slice(2)) {
         });
         const bin = Math.floor(t / BIN_MS);
         if (!bins.has(bin)) bins.set(bin, []);
-        bins.get(bin).push(units.length + buildings.length + TC_PARTS * centers.length + herded.length - real.count);
+        bins.get(bin).push(units.length + buildings.length + TC_PARTS * centers.length + herded.length + (remains.get(player) ?? 0) - real.count);
       }
 
       // Walls: intervals where all that appeared is wall pieces (the type sum says so).

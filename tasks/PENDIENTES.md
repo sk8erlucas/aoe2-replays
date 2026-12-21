@@ -1,6 +1,6 @@
 # Pendientes
 
-Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md).
+Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) y [45](./done/45-cuerpos-en-el-medidor.md).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -14,6 +14,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 | Replays de prueba | El del reporte de "aldeanos a oro" ([15](./done/15-orientacion-chat-y-herramientas.md#aldeanos-a-oro)) | Reproducir ese reporte; 66.3 y 66.6 ya se probaron ([44](./done/44-aperturas-y-visor.md)) |
 | Comparar con el juego | Un video corto del juego reproduciendo una partida de `fixtures/` (o capturas con el minuto a la vista) y la lista de detalles que se ven distintos | Ajustar lo que los números no muestran: recorridos, peleas, animaciones |
 | Docker local | Las tres imágenes se construyeron en el sandbox con Buildx ([43](./done/43-revision-de-pendientes.md)). En la máquina original quedan los certificados SSL del antivirus o proxy; Postgres local sí funciona | Probar las imágenes antes del deploy |
+| Issue [#81](https://github.com/sk8erlucas/aoe2-replays/issues/81) | Responder (en inglés): quien lo abrió usa el parser para un entrenador de AoE2, ofrece una demo y pide un contacto | |
 | Legal | Leer reglas de contenido de fans de Microsoft ([LEGAL](../docs/LEGAL.md)) | Lanzamiento |
 | Dominio propio | Opcional: hoy la web está en aoe2replays.sitemaster.com.ar (`SITE_URL`) | SEO |
 | Buscadores y medición | Alta en Google Search Console y Bing Webmaster Tools (por DNS) ([10](./done/10-seo-y-redes.md)). Las visitas ya se cuentan en `/stats`: después del deploy, confirmar que aparecen países ([DEPLOY](../docs/DEPLOY.md), "País de las visitas") ([41](./done/41-estadisticas-y-rendimiento.md)) | Saber qué trae visitas |
@@ -27,7 +28,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 
 ### Motor del visor (estimaciones)
 - [ ] **`object_totals`, lo que falta** ([32](./done/32-datos-sin-leer.md)): los nacimientos de a uno ya fechan los IDs. Queda usar los intervalos con dos o más, vincular edificios por su ID exacto y el oficio de los aldeanos (`type_sum`).
-- [ ] **Posiciones**: `tools/measure` ya las compara con `position_sum`. Lo peor es pasado el minuto 40 (4,9 casillas típicas), donde además el motor tiene entre 11 y 31 objetos menos que el juego, sin explicación todavía. El medidor ya separa los proyectiles que dibuja el visor; sigue sin saberse cuántos contó el juego ([28](./done/28-datos-exactos-del-juego.md), [32](./done/32-datos-sin-leer.md), [42](./done/42-economia-y-peleas.md)).
+- [ ] **Posiciones y cantidad**: `tools/measure` ya cuenta los cuerpos y escombros que el juego suma, y pasado el minuto 40 el faltante bajó de entre 39 y 113 objetos a entre 3 y 28 ([45](./done/45-cuerpos-en-el-medidor.md)). Lo que queda: los aldeanos que el motor descarta y sí existieron (conservarlos mejoró la cantidad y empeoró la posición: hay que saber dónde estaban, con el oficio de `type_sum`) y objetos sin identificar, además de los proyectiles ([28](./done/28-datos-exactos-del-juego.md), [32](./done/32-datos-sin-leer.md), [42](./done/42-economia-y-peleas.md)).
 - [ ] **Peleas, lo que falta** ([42](./done/42-economia-y-peleas.md)): Balística (la primera versión medía peor), bonus de altura de algunas civilizaciones y unidades convertidas que el dueño nuevo nunca usa.
 - [ ] **Onagros, lo que falta** ([40](./done/40-onagros-y-caminos-en-el-bosque.md)): reconocer a los que solo hacen clic en árboles (parecen aldeanos) y usar "atacar el suelo" para preferir asedio al vincular IDs. Las dos heurísticas probadas en [43](./done/43-revision-de-pendientes.md) empeoraron distintas métricas y no se incorporaron.
 - [ ] **Caza, lo que falta** ([39](./done/39-onagros-caza-y-granjas.md), [42](./done/42-economia-y-peleas.md)): el daño que el jabalí le hace al aldeano que lo atrae.
