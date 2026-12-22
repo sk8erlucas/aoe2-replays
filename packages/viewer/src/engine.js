@@ -419,6 +419,7 @@ export class Unit {
     this.attackQueue = undefined;
     this.shiftQueue = undefined;
     this.hp = undefined;
+    this.spared = -Infinity; // last time a blow left it standing because it can't fall yet (#hit)
     this.damage = undefined;
     this.hitBy = undefined;
     this.killed = undefined;
@@ -695,6 +696,12 @@ const GROUND_FIRE_MARGIN = 0.5;
 const HEIGHT_EDGE = 0.25;
 // How long a soldier keeps after someone out of sight who hit it. Estimated.
 const STRUCK_MS = 10_000;
+// One that can't fall yet (seen in a later order, or its player had no more losses
+// by then) keeps this share of its hit points, and for this long others leave it
+// for someone else: before, it stood with an empty bar, still being hit, for a
+// minute on average (tasks/done/47-visor-movil-y-sobrevivientes.md). Estimated.
+const SPARED_SHARE = 0.2;
+const SPARED_MS = 8000;
 const MONK_RANGE = 9; // tiles (the game's)
 // From the order to a conversion, about as long as it takes in the game.
 const CONVERT_MS = 8000;
@@ -3910,6 +3917,7 @@ export class Replay {
             if (side === own) continue;
             for (const o of g.cells[side * n * n + cell]) {
               if (o.ship !== ship && !far) continue;
+              if (o.u.spared > now - SPARED_MS) continue; // it gets away (#hit)
               const d = Math.hypot(o.at.x - at.x, o.at.y - at.y);
               if (d <= bestD) {
                 best = o;
@@ -4210,7 +4218,11 @@ export class Replay {
     // So does one more than its player lost by then, as the game counted them.
     const ledger = building ? null : this.#ledgerOf(target);
     const ship = !building && this.#combatType(target.typeId).ship;
-    if (target.hp <= 0 && (this.#seenAt(target) >= now || (ledger && !ledger.open) || (ship && !this.#canSink(target.player, now)))) target.hp = Math.min(1, before);
+    const floor = t.hp * SPARED_SHARE;
+    if (target.hp < floor && (this.#seenAt(target) >= now || (ledger && !ledger.open) || (ship && !this.#canSink(target.player, now)))) {
+      target.hp = Math.min(before, floor);
+      if (!building) target.spared = now;
+    }
     // Others may still be hitting it in the step it falls: nothing more to lose.
     Replay.#logDamage(target, now, Math.max(0, before) - Math.max(0, target.hp));
     if (target.damage) this.wounded.add(target);
@@ -4599,7 +4611,7 @@ export class Replay {
     let target = null;
     const fight = u.fight;
     const on = fight?.target;
-    if (on && on.removedAt > now && !(on.hidden.length && on.hiddenAt(now))) {
+    if (on && on.removedAt > now && on.spared <= now - SPARED_MS && !(on.hidden.length && on.hiddenAt(now))) {
       const to = on.positionAt(now);
       const far = Math.hypot(to.x - at.x, to.y - at.y);
       const fromHome = Math.hypot(to.x - fight.home.x, to.y - fight.home.y);
@@ -4610,7 +4622,7 @@ export class Replay {
     if (!target) target = nearest(entry, stance === 'stand' ? reach + 0.5 : sight);
     // Nobody in sight, but someone is hitting it from farther away: after them.
     const by = !target && stance !== 'stand' && u.struck?.t >= now - COMBAT_STEP_MS ? u.struck.by : null;
-    if (by && by.removedAt > now && !by.hiddenAt(now) && (this.isShip(by.typeId) === entry.ship || entry.far)) target = { u: by, at: by.positionAt(now) };
+    if (by && by.removedAt > now && by.spared <= now - SPARED_MS && !by.hiddenAt(now) && (this.isShip(by.typeId) === entry.ship || entry.far)) target = { u: by, at: by.positionAt(now) };
 
     if (!target) {
       if (fight) {

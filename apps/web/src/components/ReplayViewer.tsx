@@ -130,6 +130,34 @@ function readChatOverlay(): boolean {
   }
 }
 
+const SIDEBAR_KEY = "viewer-sidebar";
+const CONTROLS_KEY = "viewer-controls";
+
+/** A choice kept between visits ("on"/"off"), else the default. */
+function readSwitch(key: string, fallback: boolean): boolean {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const v = localStorage.getItem(key);
+    if (v) return v === "on";
+  } catch {
+    // storage blocked: the default
+  }
+  return fallback;
+}
+
+function saveSwitch(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? "on" : "off");
+  } catch {
+    // storage blocked: lasts this visit
+  }
+}
+
+/** Every control in view on wide screens; on phones, the timeline only until asked for more. */
+function readControlsOpen(): boolean {
+  return readSwitch(CONTROLS_KEY, typeof window === "undefined" || (window.matchMedia?.("(min-width: 761px)").matches ?? true));
+}
+
 /** Score over the map: on unless turned off before, as in the game. */
 function readScoreOverlay(): boolean {
   if (typeof window === "undefined") return true;
@@ -239,6 +267,8 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
   const [chatOverlay, setChatOverlay] = useState(readChatOverlay);
   const [scoreOverlay, setScoreOverlay] = useState(readScoreOverlay);
   const [healthBars, setHealthBarsState] = useState(readHealthBars);
+  const [sidebar, setSidebar] = useState(() => readSwitch(SIDEBAR_KEY, true));
+  const [controlsOpen, setControlsOpen] = useState(readControlsOpen);
   const healthBarsRef = useRef(healthBars);
 
   function setHealthBars(mode: HealthBarMode) {
@@ -279,7 +309,17 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       // storage blocked: lasts this visit
     }
   }
+  function toggleSidebar() {
+    setSidebar(!sidebar);
+    saveSwitch(SIDEBAR_KEY, !sidebar);
+  }
+
+  function toggleControls() {
+    setControlsOpen(!controlsOpen);
+    saveSwitch(CONTROLS_KEY, !controlsOpen);
+  }
   const { open: helpOpen, setOpen: setHelpOpen, box: helpBox } = usePopup();
+  const { open: settingsOpen, setOpen: setSettingsOpen, box: settingsBox } = usePopup();
 
   function showNotice(text: string) {
     setNotice(text);
@@ -519,6 +559,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       else if (e.code === "KeyV") togglePanels();
       else if (e.code === "KeyC") toggleChatOverlay();
       else if (e.code === "KeyP") toggleScoreOverlay();
+      else if (e.code === "KeyB" && embedPath == null) toggleSidebar();
       else if (e.code === "KeyH") {
         const i = HEALTH_BAR_MODES.indexOf(healthBarsRef.current);
         setHealthBars(HEALTH_BAR_MODES[(i + 1) % HEALTH_BAR_MODES.length]);
@@ -581,7 +622,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       dirty.current = true;
     });
     return () => cancelAnimationFrame(id);
-  }, [full]);
+  }, [full, sidebar, controlsOpen]);
 
   function togglePlay() {
     if (!playing && time.current >= replay.duration) time.current = 0;
@@ -666,7 +707,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
   const teams = new Set(g.players.map((p) => p.team_id)).size;
 
   return (
-    <div className={`viewer${full ? " full" : ""}${embedPath != null ? " embedded" : ""}`} role="main" ref={root}>
+    <div className={`viewer${full ? " full" : ""}${embedPath != null ? " embedded" : ""}${sidebar ? "" : " no-sidebar"}`} role="main" ref={root}>
       {embedPath == null && <div className="viewer-info">
         <p className="muted">
           {tr.viewer.summary(data.map.name ?? tr.common.mapNumber(data.map.id), g.players.length, teams)} ·{" "}
@@ -760,7 +801,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
           )}
         </section>
 
-        {embedPath == null && <aside className="sidebar">
+        {embedPath == null && <aside className="sidebar" hidden={!sidebar}>
           <h2>{tr.viewer.players}</h2>
           <ul className="players">
             {players.map((p) => {
@@ -845,151 +886,46 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
         </aside>}
       </div>
 
-      <footer className="controls">
-        <button type="button" className="play" onClick={togglePlay} aria-label={playing ? tr.viewer.pause : tr.viewer.play}>
-          {playing ? "❚❚" : "▶"}
-        </button>
-        {embedPath == null && <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>
-          {tr.viewer.shareMoment}
-        </button>}
-        {moment && <SaveMoment {...moment} now={() => time.current} onNotice={showNotice} />}
-        {notice && (
-          <span className="share-notice" role="status">
-            {notice}
+      <footer className={`controls${controlsOpen ? "" : " compact"}`}>
+        <div className="controls-main">
+          <button type="button" className="play" onClick={togglePlay} aria-label={playing ? tr.viewer.pause : tr.viewer.play}>
+            {playing ? "❚❚" : "▶"}
+          </button>
+          <span className="clock">
+            {formatTime(t)} / {formatTime(replay.duration)}
           </span>
-        )}
-        <span className="clock">
-          {formatTime(t)} / {formatTime(replay.duration)}
-        </span>
-        <div className="seek-track" ref={seekTrack} style={{ "--rows": ageFlags.rows } as React.CSSProperties}>
-          {ageFlags.flags.map((m) => {
-            const age = tr.analysis.ages[AGE_KEYS[m.age] ?? "feudal"];
-            const label = tr.viewer.ageFlag(playerName(m.player), age, formatTime(m.t));
-            return (
-              <button
-                key={`${m.player}-${m.age}`}
-                type="button"
-                className="age-flag"
-                style={{ "--at": m.at, "--row": m.row } as React.CSSProperties}
-                title={label}
-                aria-label={label}
-                onClick={() => seek(m.t)}
-              >
-                <span className="swatch" style={{ background: playerColor(m.player) ?? "#fff" }} />
-              </button>
-            );
-          })}
-          <input
-            className="seek"
-            type="range"
-            min={0}
-            max={replay.duration}
-            step={100}
-            value={t}
-            aria-label={tr.viewer.time}
-            onChange={(e) => seek(Number(e.target.value))}
-          />
-        </div>
-        <label>
-          {tr.viewer.speed}{" "}
-          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
-            {SPEEDS.map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {tr.viewer.camera}{" "}
-          <select
-            value={follow === null ? "free" : String(follow)}
-            onChange={(e) => {
-              const v = e.target.value;
-              setFollow(v === "free" ? null : v === "auto" || v === "recorder" ? v : Number(v));
-            }}
-          >
-            <option value="auto">{tr.viewer.cameraAuto}</option>
-            <option value="free">{tr.viewer.cameraFree}</option>
-            {recorder && <option value="recorder">{tr.viewer.cameraRecorder(recorder.name)}</option>}
-            {players.map((p) => (
-              <option key={p.number} value={p.number}>
-                {tr.viewer.follow(p.name)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {embedPath == null && <>
-        {data.game.reveal_map !== "all_visible" && <label title={tr.viewer.fogHint}>
-          {tr.viewer.fog}{" "}
-          <select value={fog === null ? "none" : String(fog)} onChange={(e) => setFog(e.target.value === "none" ? null : Number(e.target.value))}>
-            <option value="none">{tr.viewer.fogNone}</option>
-            {players.map((p) => (
-              <option key={p.number} value={p.number}>
-                {tr.viewer.fogOf(p.name)}
-              </option>
-            ))}
-          </select>
-        </label>}
-        <label title={tr.viewer.healthBarsHint}>
-          {tr.viewer.healthBars}{" "}
-          <select value={healthBars} onChange={(e) => setHealthBars(e.target.value as HealthBarMode)}>
-            {HEALTH_BAR_MODES.map((m) => (
-              <option key={m} value={m}>
-                {tr.viewer.healthBarModes[m]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label title={tr.viewer.qualityHint}>
-          {tr.viewer.quality}{" "}
-          <select value={qualityPref} onChange={(e) => chooseQuality(e.target.value as QualityPref)}>
-            <option value="auto">{tr.viewer.qualityAuto(tr.viewer.qualities[autoQuality])}</option>
-            {QUALITIES.map((q) => (
-              <option key={q} value={q}>
-                {tr.viewer.qualities[q]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" aria-pressed={panels} onClick={togglePanels} title={tr.viewer.panels.buttonTitle}>
-          {tr.viewer.panels.button}
-        </button>
-        <button type="button" aria-pressed={chatOverlay} onClick={toggleChatOverlay} title={tr.chat.overlay.buttonTitle}>
-          {tr.chat.overlay.button}
-        </button>
-        <button type="button" aria-pressed={scoreOverlay} onClick={toggleScoreOverlay} title={tr.viewer.score.buttonTitle}>
-          {tr.viewer.score.button}
-        </button>
-        <MusicControl playing={playing} />
-        <VideoExport
-          replay={replay}
-          renderer={renderer}
-          now={() => time.current}
-          pause={() => setPlaying(false)}
-          players={players}
-          color={playerColor}
-          panels={panels}
-          score={scoreOverlay}
-          panelTab={panelTab}
-          feed={chatOverlay ? feed : null}
-          quality={quality}
-          mapName={data.map.name ?? null}
-          loadGraphics={() => Promise.all([loadSprites(), loadTerrain()])}
-        />
-        </>}
-        <div className="zoom-buttons">
-          <button type="button" onClick={() => zoom(1.25)} aria-label={tr.viewer.zoomIn} title={`${tr.viewer.zoomIn} (+)`}>
-            +
-          </button>
-          <button type="button" onClick={() => zoom(0.8)} aria-label={tr.viewer.zoomOut} title={`${tr.viewer.zoomOut} (−)`}>
-            −
-          </button>
-          <button type="button" onClick={showFullMap} title={`${tr.viewer.fullMapTitle} (M)`}>
-            {tr.viewer.fullMap}
-          </button>
+          <div className="seek-track" ref={seekTrack} style={{ "--rows": ageFlags.rows } as React.CSSProperties}>
+            {ageFlags.flags.map((m) => {
+              const age = tr.analysis.ages[AGE_KEYS[m.age] ?? "feudal"];
+              const label = tr.viewer.ageFlag(playerName(m.player), age, formatTime(m.t));
+              return (
+                <button
+                  key={`${m.player}-${m.age}`}
+                  type="button"
+                  className="age-flag"
+                  style={{ "--at": m.at, "--row": m.row } as React.CSSProperties}
+                  title={label}
+                  aria-label={label}
+                  onClick={() => seek(m.t)}
+                >
+                  <span className="swatch" style={{ background: playerColor(m.player) ?? "#fff" }} />
+                </button>
+              );
+            })}
+            <input
+              className="seek"
+              type="range"
+              min={0}
+              max={replay.duration}
+              step={100}
+              value={t}
+              aria-label={tr.viewer.time}
+              onChange={(e) => seek(Number(e.target.value))}
+            />
+          </div>
           <button
             type="button"
+            className="icon-button"
             onClick={toggleFullscreen}
             aria-pressed={full}
             aria-label={full ? tr.viewer.fullscreenExit : tr.viewer.fullscreen}
@@ -997,39 +933,191 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
           >
             <span aria-hidden="true">{full ? "⤡" : "⤢"}</span>
           </button>
-        </div>
-        {embedPath != null && (
-          <a className="embed-link" href={`${embedPath}?t=${Math.floor(t / 1000)}`} target="_blank" rel="noopener" onClick={() => setPlaying(false)}>
-            {tr.embed.open}
-          </a>
-        )}
-        {embedPath == null && <div className="topbar-popup keys-help" ref={helpBox}>
           <button
             type="button"
-            aria-expanded={helpOpen}
-            aria-haspopup="dialog"
-            onClick={() => setHelpOpen(!helpOpen)}
-            aria-label={tr.viewer.keys.title}
-            title={`${tr.viewer.keys.title} (?)`}
+            className="icon-button controls-toggle"
+            onClick={toggleControls}
+            aria-expanded={controlsOpen}
+            aria-label={controlsOpen ? tr.viewer.lessControls : tr.viewer.moreControls}
+            title={controlsOpen ? tr.viewer.lessControls : tr.viewer.moreControls}
           >
-            ?
+            <span aria-hidden="true">{controlsOpen ? "▾" : "▴"}</span>
           </button>
-          {helpOpen && (
-            <div className="topbar-panel keys-panel" role="dialog" aria-label={tr.viewer.keys.title}>
-              <h2>{tr.viewer.keys.title}</h2>
-              <dl>
-                {tr.viewer.keys.list.map(([keys, what]) => (
-                  <div key={keys}>
-                    <dt>
-                      <kbd>{keys}</kbd>
-                    </dt>
-                    <dd>{what}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+          {embedPath != null && (
+            <a className="embed-link" href={`${embedPath}?t=${Math.floor(t / 1000)}`} target="_blank" rel="noopener" onClick={() => setPlaying(false)}>
+              {tr.embed.open}
+            </a>
           )}
-        </div>}
+        </div>
+        {notice && (
+          <span className="share-notice" role="status">
+            {notice}
+          </span>
+        )}
+        <div className="controls-rest" hidden={!controlsOpen}>
+          <div className="control-group">
+            <label>
+              {tr.viewer.speed}{" "}
+              <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+                {SPEEDS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}×
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {tr.viewer.camera}{" "}
+              <select
+                value={follow === null ? "free" : String(follow)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setFollow(v === "free" ? null : v === "auto" || v === "recorder" ? v : Number(v));
+                }}
+              >
+                <option value="auto">{tr.viewer.cameraAuto}</option>
+                <option value="free">{tr.viewer.cameraFree}</option>
+                {recorder && <option value="recorder">{tr.viewer.cameraRecorder(recorder.name)}</option>}
+                {players.map((p) => (
+                  <option key={p.number} value={p.number}>
+                    {tr.viewer.follow(p.name)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {embedPath == null && <div className="control-group toggles" role="group" aria-label={tr.viewer.onMap}>
+            <button type="button" className="toggle" aria-pressed={panels} onClick={togglePanels} title={tr.viewer.panels.buttonTitle}>
+              {tr.viewer.panels.button}
+            </button>
+            <button type="button" className="toggle" aria-pressed={chatOverlay} onClick={toggleChatOverlay} title={tr.chat.overlay.buttonTitle}>
+              {tr.chat.overlay.button}
+            </button>
+            <button type="button" className="toggle" aria-pressed={scoreOverlay} onClick={toggleScoreOverlay} title={tr.viewer.score.buttonTitle}>
+              {tr.viewer.score.button}
+            </button>
+          </div>}
+          {embedPath == null && <div className="control-group">
+            <div className="topbar-popup viewer-settings" ref={settingsBox}>
+              <button
+                type="button"
+                aria-expanded={settingsOpen}
+                aria-haspopup="dialog"
+                onClick={() => setSettingsOpen(!settingsOpen)}
+                title={tr.viewer.settingsTitle}
+              >
+                <span aria-hidden="true">⚙</span> {tr.viewer.settings}
+              </button>
+              {/* Always mounted: closing it must not stop the music. */}
+              <div className="topbar-panel settings-panel" role="dialog" aria-label={tr.viewer.settings} hidden={!settingsOpen}>
+                {data.game.reveal_map !== "all_visible" && <label title={tr.viewer.fogHint}>
+                  {tr.viewer.fog}{" "}
+                  <select value={fog === null ? "none" : String(fog)} onChange={(e) => setFog(e.target.value === "none" ? null : Number(e.target.value))}>
+                    <option value="none">{tr.viewer.fogNone}</option>
+                    {players.map((p) => (
+                      <option key={p.number} value={p.number}>
+                        {tr.viewer.fogOf(p.name)}
+                      </option>
+                    ))}
+                  </select>
+                </label>}
+                <label title={tr.viewer.healthBarsHint}>
+                  {tr.viewer.healthBars}{" "}
+                  <select value={healthBars} onChange={(e) => setHealthBars(e.target.value as HealthBarMode)}>
+                    {HEALTH_BAR_MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {tr.viewer.healthBarModes[m]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label title={tr.viewer.qualityHint}>
+                  {tr.viewer.quality}{" "}
+                  <select value={qualityPref} onChange={(e) => chooseQuality(e.target.value as QualityPref)}>
+                    <option value="auto">{tr.viewer.qualityAuto(tr.viewer.qualities[autoQuality])}</option>
+                    {QUALITIES.map((q) => (
+                      <option key={q} value={q}>
+                        {tr.viewer.qualities[q]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <MusicControl playing={playing} />
+              </div>
+            </div>
+            <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>
+              {tr.viewer.shareMoment}
+            </button>
+            {moment && <SaveMoment {...moment} now={() => time.current} onNotice={showNotice} />}
+            <VideoExport
+              replay={replay}
+              renderer={renderer}
+              now={() => time.current}
+              pause={() => setPlaying(false)}
+              players={players}
+              color={playerColor}
+              panels={panels}
+              score={scoreOverlay}
+              panelTab={panelTab}
+              feed={chatOverlay ? feed : null}
+              quality={quality}
+              mapName={data.map.name ?? null}
+              loadGraphics={() => Promise.all([loadSprites(), loadTerrain()])}
+            />
+          </div>}
+          <div className="control-group view-group">
+            <div className="zoom-buttons">
+              <button type="button" onClick={() => zoom(1.25)} aria-label={tr.viewer.zoomIn} title={`${tr.viewer.zoomIn} (+)`}>
+                +
+              </button>
+              <button type="button" onClick={() => zoom(0.8)} aria-label={tr.viewer.zoomOut} title={`${tr.viewer.zoomOut} (−)`}>
+                −
+              </button>
+              <button type="button" onClick={showFullMap} title={`${tr.viewer.fullMapTitle} (M)`}>
+                {tr.viewer.fullMap}
+              </button>
+            </div>
+            {embedPath == null && (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={toggleSidebar}
+                aria-pressed={sidebar}
+                aria-label={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
+                title={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
+              >
+                <span aria-hidden="true">◨</span>
+              </button>
+            )}
+            {embedPath == null && <div className="topbar-popup keys-help" ref={helpBox}>
+              <button
+                type="button"
+                aria-expanded={helpOpen}
+                aria-haspopup="dialog"
+                onClick={() => setHelpOpen(!helpOpen)}
+                aria-label={tr.viewer.keys.title}
+                title={`${tr.viewer.keys.title} (?)`}
+              >
+                ?
+              </button>
+              {helpOpen && (
+                <div className="topbar-panel keys-panel" role="dialog" aria-label={tr.viewer.keys.title}>
+                  <h2>{tr.viewer.keys.title}</h2>
+                  <dl>
+                    {tr.viewer.keys.list.map(([keys, what]) => (
+                      <div key={keys}>
+                        <dt>
+                          <kbd>{keys}</kbd>
+                        </dt>
+                        <dd>{what}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+            </div>}
+          </div>
+        </div>
       </footer>
       {/* Inside the element that goes full screen, so it stays visible there. */}
       {embedPath != null && <EmbedLegal />}

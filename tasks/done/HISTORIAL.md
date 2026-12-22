@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 22/12/2026
+- **Unidades que no caen** ([47](./47-visor-movil-y-sobrevivientes.md)): las que el motor no puede dejar caer todavía quedaban con 1 punto de vida y recibiendo golpes, a veces por minutos. Ahora quedan con un 20 % y los enemigos van por otro. Tiempo con la barra vacía en pie: 11 387 → 181 minutos-unidad en 8 partidas.
+- **Barra del visor** ([47](./47-visor-movil-y-sobrevivientes.md)): dos filas, plegable (en celular arranca plegada), ajustes en un panel, panel lateral que se oculta (`B`) y botones de encendido y apagado que se ven distintos cuando están prendidos.
+
 ## Hecho el 21/12/2026 (segunda tanda)
 - **Parser** ([46](./46-devolucion-del-coach.md)): abren las partidas de los saves 67.2 y 68.0 (faltaban todas las de febrero a septiembre de 2026), las de un jugador y las campañas. Probado con 137 grabaciones locales: antes abrían 45.
 - **Visor** ([46](./46-devolucion-del-coach.md)): lo que queda en cada mina al pasar el cursor, ganador de los replays subidos según los abandonos, y menos bajas inventadas cuando no hay peleas. Se probaron y descartaron otras dos mejoras: empeoraban la posición.
