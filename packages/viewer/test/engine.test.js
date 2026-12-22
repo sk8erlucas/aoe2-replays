@@ -1955,7 +1955,18 @@ test('a unit an order names later is still alive then, whatever the fight says',
   assert.ok(r.unitById.get(201).removedAt > 300_000);
 });
 
-test('health bars: what a fight takes, down to the last hit point while an order names it later', () => {
+test('one that can\'t fall yet is left for another enemy near', () => {
+  const r = battle([
+    { t: 1000, type: 'MOVE', player: 2, object_ids: [201], x: 52, y: 50 },
+    { t: 300_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
+    { t: 800_000, type: 'MOVE', player: 1, object_ids: [101], x: 15, y: 10 },
+    { t: 800_000, type: 'MOVE', player: 2, object_ids: [200], x: 90, y: 90 },
+  ], { objects: [{ id: 150, player: 1, type_id: 74, x: 50, y: 50 }, { id: 203, player: 2, type_id: 83, x: 54, y: 52 }], combat: COMBAT });
+  assert.ok(r.unitById.get(201).removedAt > 300_000);
+  assert.ok(r.unitById.get(203).removedAt < 300_000, 'the soldier went on to the other villager');
+});
+
+test('health bars: what a fight takes, down to a fifth while an order names it later (not an empty bar)', () => {
   const r = battle([
     { t: 1000, type: 'MOVE', player: 2, object_ids: [201], x: 52, y: 50 },
     { t: 300_000, type: 'MOVE', player: 2, object_ids: [201], x: 88, y: 90 },
@@ -1965,7 +1976,8 @@ test('health bars: what a fight takes, down to the last hit point while an order
   const villager = r.unitById.get(201);
   assert.equal(r.healthAt(villager, 0), 1);
   const health = r.stateAt(250_000).units.find((u) => u.unit === villager).health;
-  assert.ok(health > 0 && health <= 1 / 25 + 1e-9, String(health)); // held at 1 of 25
+  assert.ok(Math.abs(health - 0.2) < 1e-9, String(health)); // held at a fifth: it gets away
+  assert.ok(villager.spared > 0 && villager.spared <= 300_000);
   // The damage only grows: earlier on it had more.
   const times = villager.damage.filter((_, i) => i % 2 === 0);
   assert.ok(times.length > 1 && r.healthAt(villager, times[0]) > health);

@@ -562,7 +562,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
   grid-template-rows: minmax(0, 1fr) auto;
 }
 .viewer.full .viewer-info, .viewer.full .sidebar { display: none; }
-.viewer.full .viewer-body { grid-template-columns: minmax(0, 1fr); }
+.viewer.full .viewer-body, .viewer.no-sidebar .viewer-body { grid-template-columns: minmax(0, 1fr); }
 .viewer.full .stage { border-width: 0; }
 
 .replay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -935,13 +935,12 @@ button.link:hover { color: var(--bronze); }
   resize: vertical;
 }
 
-/* Playback bar: charcoal with a torn top edge, like the page footer. */
+/* Playback bar: charcoal with a torn top edge, like the page footer. Two rows:
+   the timeline, always; under it the rest in groups, which can be folded away. */
 .controls {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+  display: grid;
+  gap: 8px;
   padding: 10px 16px;
   background: var(--charcoal);
   color: var(--charcoal-ink);
@@ -964,6 +963,35 @@ button.link:hover { color: var(--bronze); }
   border-color: #5a524a;
 }
 .controls button:hover, .controls select:hover { border-color: var(--bronze-light); }
+.controls-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.controls-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.control-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.control-group + .control-group { padding-left: 14px; border-left: 1px solid #5a524a; }
+.controls .view-group { margin-left: auto; }
+.controls .icon-button { min-width: 32px; padding-left: 6px; padding-right: 6px; }
+/* On/off buttons: lit in bronze with a check while on, dim while off. */
+.controls button[aria-pressed="false"] { color: rgba(239, 226, 200, 0.72); }
+.controls button[aria-pressed="true"] {
+  background: linear-gradient(180deg, var(--bronze), var(--bronze-dark));
+  border-color: var(--bronze-light);
+  color: var(--paper);
+  box-shadow: inset 0 1px 0 rgba(211, 154, 95, 0.6);
+}
+.controls .toggle[aria-pressed="true"]::before { content: "✓"; margin-right: 5px; font-weight: 700; }
+.controls .toggle[aria-pressed="false"]::before { content: "○"; margin-right: 5px; opacity: 0.6; }
+/* Settings that change little: in a panel that opens upwards. */
+.viewer-settings .settings-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: auto;
+  display: grid;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+}
+.settings-panel label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .controls .play {
   width: 40px;
   height: 40px;
@@ -972,7 +1000,7 @@ button.link:hover { color: var(--bronze); }
   background: linear-gradient(180deg, var(--bronze), var(--bronze-dark));
   color: var(--paper);
 }
-.controls .seek-track { position: relative; flex: 1 1 180px; min-width: 0; padding-top: calc(var(--rows, 1) * 6px + 2px); }
+.controls .seek-track { position: relative; flex: 1 1 auto; min-width: 0; padding-top: calc(var(--rows, 1) * 6px + 2px); }
 .controls .seek { width: 100%; margin: 0; accent-color: var(--bronze-light); }
 /* Age flags over the timeline, in rows where they would overlap; offset by
    half the 16px thumb so they line up with it. */
@@ -1011,7 +1039,7 @@ button.link:hover { color: var(--bronze); }
 .controls .age-flag:hover::after, .controls .age-flag:focus-visible::after { border-left-color: var(--bronze-light); }
 .controls .age-flag:focus-visible { outline: 1px solid var(--bronze-light); }
 .controls .clock { font-variant-numeric: tabular-nums; min-width: 96px; }
-.controls .share-notice { color: var(--ink-faint); font-size: 12px; white-space: nowrap; }
+.controls .share-notice { color: rgba(239, 226, 200, 0.75); font-size: 12px; }
 .zoom-buttons { display: flex; gap: 4px; }
 .zoom-buttons button { min-width: 32px; }
 .keys-help > button { min-width: 32px; }
@@ -1223,10 +1251,20 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .viewer-body { display: contents; }
   .viewer-info { order: 0; }
   .stage { order: 1; flex: none; height: 60svh; }
-  .controls { order: 2; }
+  .controls { order: 2; padding: 8px 10px; gap: 6px; }
   .sidebar { order: 3; flex: none; height: 70svh; border-left: 0; border-top: 1px solid var(--rule); }
-  .controls { flex-wrap: wrap; }
-  .controls .seek-track { order: 10; flex-basis: 100%; }
+  .controls-main { gap: 8px; }
+  .controls .play { width: 36px; height: 36px; flex: none; }
+  .controls .clock { min-width: 0; font-size: 12px; white-space: nowrap; }
+  .controls-rest { gap: 8px; }
+  .control-group + .control-group { padding-left: 0; border-left: 0; }
+  .controls .view-group { margin-left: 0; }
+  .controls button, .controls select { min-height: 34px; }
+  /* From the whole bar, the width of the screen. */
+  .viewer-settings .settings-panel { left: 10px; right: 10px; width: auto; }
+  .settings-panel select { max-width: 60%; }
+  /* Folded controls: the map takes the room they left. */
+  .viewer:has(.controls.compact) .stage { height: 68svh; }
   .viewer.full { overflow: hidden; }
   .viewer.full .stage { flex: 1 1 auto; height: auto; min-height: 0; }
 }

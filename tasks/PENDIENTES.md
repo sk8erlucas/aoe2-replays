@@ -1,6 +1,6 @@
 # Pendientes
 
-Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md) y [46](./done/46-devolucion-del-coach.md).
+Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md) y [47](./done/47-visor-movil-y-sobrevivientes.md).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -44,6 +44,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 
 ### Visores y análisis
 - [ ] **Puntajes**: compararlos con los del juego en una partida real y ajustar (reliquias, exploración y lo que el juego suma aparte), y compararlos con el promedio del equipo que muestra el juego (el visor ya promedia y redondea, cubierto por tests) ([18](./done/18-visores-de-partida.md), [35](./done/35-proyectiles-y-puntaje.md)).
+- [ ] Barra del visor nueva ([47](./done/47-visor-movil-y-sobrevivientes.md)): probarla en un celular real (táctil, Safari).
 - [ ] Build order: abrir la estrategia directo en la app de escritorio (`ageoverlay://`; necesita que el overlay guarde estrategias locales) ([27](./done/27-build-order-y-overlay.md)).
 
 ### Gráficos y sonido
