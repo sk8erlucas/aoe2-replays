@@ -3476,3 +3476,18 @@ test('between blows a unit waits for its reload, looking at its target', () => {
   assert.equal(blows, 3, 'one every 6 s');
   assert.equal(launches, 3);
 });
+
+test('a gate opens for its side only, and not when locked', () => {
+  const r = caravan([]);
+  const gate = { player: 1, x: 40, y: 40, size: 4, locks: null };
+  const at = (player, x, more = {}) => ({ t: 1000, units: [{ unit: { player }, x, y: 40, ...more }] });
+  const ally = !r.players.some((p) => p.number === 2 && p.team_id !== r.players[0].team_id);
+  assert.equal(r.gateOpen(gate, at(1, 42.5)), true);
+  assert.equal(r.gateOpen(gate, at(2, 42.5)), ally);
+  assert.equal(r.gateOpen(gate, at(1, 50)), false, 'far away');
+  assert.equal(r.gateOpen(gate, at(0, 40)), false, 'a sheep of nobody');
+  assert.equal(r.gateOpen(gate, at(1, 40, { fading: 0.5 })), false, 'a body');
+  assert.equal(r.gateOpen({ ...gate, locks: [500] }, at(1, 40)), false);
+  r.playerByNumber.get(2).team_id = 3;
+  assert.equal(r.gateOpen(gate, at(2, 42.5)), false, 'an enemy');
+});

@@ -33,3 +33,21 @@ test('a manifest without a generation takes its civilization files as before', a
   assert.deepEqual(asked, ['/sprites/civs/1.json']);
   assert.ok(s.civs[1]);
 });
+
+test('an open gate and the works are of the civilization drawn', () => {
+  const s = new SpriteSet({
+    tilePx: 64, frames: [], pages: [],
+    civs: {
+      1: { buildings: { 487: {} }, sites: { 109: [1, 2, 3] }, open: { 487: 10 } },
+      2: { buildings: { 487: {} }, sites: {}, open: { 487: 20 } },
+      3: { buildings: {} }, // an extraction from before they were there
+    },
+  }, '/sprites');
+  assert.equal(s.openGate(2, 487), 20);
+  assert.deepEqual(s.site(1, 621), [1, 2, 3], 'a built town center is the starting one');
+  assert.equal(s.site(3, 12), null);
+  assert.equal(s.openGate(3, 487), null);
+  assert.equal(s.bird(96), null);
+  s.sharedCiv = 1;
+  assert.equal(s.openGate(2, 487), 10, 'one architecture for all');
+});

@@ -49,12 +49,9 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 
 ### Gráficos y sonido
 - [ ] Partir las páginas `b-*-other` del atlas (muros, puertas y edificios únicos juntos, ~23 MB decodificadas en Alta) por tipo de edificio. Necesita otra corrida del extractor (~1,5 h) ([14](./done/14-calidad-grafica.md)).
-- [ ] Animaciones que faltan en los atlas, con otra corrida del extractor: muerte y cuerpo de las unidades, etapas de construcción y aleteo de los pájaros. Hoy las reemplaza un dibujo propio ([48](./done/48-fidelidad-visual.md)).
-- [ ] Monje con reliquia: hoy se dibuja la reliquia sobre el monje; el juego tiene un gráfico propio, otra corrida del extractor ([49](./done/49-reliquias-comercio-y-minimapa.md)).
 - [ ] Unidades separadas al dibujar ([50](./done/50-unidades-separadas.md)): ver con un video del juego cuánto se separa un grupo quieto, y si conviene pasarlo al motor.
-- [ ] Comparar con el juego los números estimados del [48](./done/48-fidelidad-visual.md): cuánto tarda en caer un árbol (5 s) y cuánto queda un cuerpo (9 s).
+- [ ] Comparar con el juego los números estimados: cuánto tarda en caer un árbol (5 s, [48](./done/48-fidelidad-visual.md)) y a qué distancia se abre una puerta (1 casilla, [51](./done/51-graficos-del-juego.md)).
 - [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
-- [ ] Puertas abiertas y cerradas según las unidades que pasan: faltan los gráficos de las puertas abiertas, otra corrida del extractor ([08](./done/08-experiencia-de-juego.md), [38](./done/38-formaciones-colas-y-reliquias.md)).
 
 ### Web e infraestructura
 - [ ] Con la clave de Resend: recuperar la contraseña (enlace de un solo uso, misma respuesta exista o no el email), verificar el email al registrarse y actualizar `/privacy`, LEGAL, DEPLOY y las variables ([13](./done/13-cuentas.md)).

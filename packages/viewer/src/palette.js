@@ -240,8 +240,8 @@ export const ENEMY_BUILDING_REACH = 6;
 export const ENEMY_BASE_RADIUS = 18;
 // How long a fallen unit takes to fade out.
 export const FADE_MS = 2_000;
-// It falls, lies there and then fades: this long in all.
-export const FALLEN_MS = 9_000;
+// It falls and its body sinks into the ground: this long in all (the game's: 30 frames of a second).
+export const FALLEN_MS = 30_000;
 // A blow or shot starts this long before it lands or leaves (drawing the bow, raising the sword).
 export const SWING_LEAD_MS = 350;
 // How long the dust of a stone that landed hangs, game time. Estimated.

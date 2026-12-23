@@ -47,11 +47,14 @@ const STUMP = { tree: 415, bamboo: 737, baobab: 1634, lush: 1985 }; // what a fe
 const FELLED = { tree: 1539, bamboo: 1540, baobab: 1541, lush: 1542 }; // a tree lying down, while its wood is taken
 const treeKind = (name) => (/Lush Bamboo/.test(name) ? 'lush' : /Bamboo/.test(name) ? 'bamboo' : /Baobab/.test(name) ? 'baobab' : 'tree');
 const SWING_FRAME_MS = 140; // attack animations, per frame
-const DROP_MS = 550; // game time a fallen unit takes to hit the ground
+const DROP_MS = 550; // game time a fallen unit takes to hit the ground, without the game's graphics
+const PLAIN_FALLEN_MS = 9000; // ...and until it is gone
+const DOT_FALLEN_MS = 1500; // from afar
+const BODY_STEPS = [0.35, 0.6]; // share of a body's time at which it has sunk one step more
+const RELIC_MONK = 286;
 const DUST_MS = 1600; // game time the dust of a razed building hangs
 const CART_EMPTY = 128; // trade carts: another type while they bring goods home
 const CART_FULL = 204;
-const RELIC_TYPE = 285;
 const AMONG_TREES = 4; // neighbours with trees, of 8, that make a tile part of the forest
 // Resources the game marks on its minimap.
 const MINIMAP_RESOURCES = { gold: '#ffc700', stone: '#a8a8a8', berries: '#a5d64c', relic: '#ffffff' };
@@ -861,7 +864,7 @@ export class Renderer {
       if (!inView(u.x, u.y) || !this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
       if (u.flying) {
         // Over everything; from afar they would only be noise.
-        if (detail) items.push({ depth: Infinity, draw: () => this.#drawBird(u) });
+        if (detail) items.push({ depth: Infinity, draw: () => this.#drawBird(u, state.t) });
         continue;
       }
       items.push({
@@ -956,16 +959,6 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(0,0,0,0.5)';
     ctx.lineWidth = 1;
     ctx.stroke();
-  }
-
-  // A monk with a relic: the relic goes with it, held in front (its own graphic isn't extracted).
-  #drawCarriedRelic(u) {
-    const f = this.sprites?.frame(this.sprites.gaia(RELIC_TYPE)?.[0]);
-    if (!f) return;
-    const [x, y] = this.toScreen(u.x, u.y);
-    const k = ((2 * this.cam.scale) / this.sprites.tilePx) * 0.5;
-    const { ctx } = this;
-    ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, x - (f.w * k) / 2, y - this.cam.scale * 0.42 - (f.h * k) / 2, f.w * k, f.h * k);
   }
 
   // The state with its units apart from each other (spread.js), once per state.
@@ -1645,14 +1638,20 @@ export class Renderer {
   // A fallen unit drops to one side and stays there; machines and ships sink into the ground
   // or the water. The death animations are not in our sprites.
   #drawUnit(u, state, detail) {
-    if (u.fading == null || !detail) {
+    if (u.fading == null) {
       this.#drawStanding(u, state, detail);
-      if (u.relic && detail) this.#drawCarriedRelic(u);
       return;
     }
+    const lying = (1 - u.fading) * FALLEN_MS;
+    if (!detail) {
+      if (lying < DOT_FALLEN_MS) this.#drawStanding(u, state, detail);
+      return;
+    }
+    if (this.#spriteFallen(u, state, lying) || lying >= PLAIN_FALLEN_MS) return;
+    u = { ...u, fading: 1 - lying / PLAIN_FALLEN_MS };
     const { ctx } = this;
     const [x, y] = this.toScreen(u.x, u.y);
-    const p = Math.min(1, ((1 - u.fading) * FALLEN_MS) / DROP_MS);
+    const p = Math.min(1, lying / DROP_MS);
     const typeId = u.typeId ?? u.unit.typeId;
     ctx.save();
     if (this.replay.isShip(typeId) || MACHINES.has(this.replay.game?.units?.[typeId]?.class)) {
@@ -1672,8 +1671,32 @@ export class Renderer {
     ctx.restore();
   }
 
-  #drawBird(u) {
-    const keys = this.sprites?.gaia(u.typeId);
+  // The game's own fall, then the body sinking into the ground. False without those graphics.
+  #spriteFallen(u, state, lying) {
+    const set = u.unit.player > 0 && this.sprites?.unit(this.#civ(u.unit.player), u.typeId ?? 83);
+    if (!set?.fall) return false;
+    const [x, y] = this.toScreen(u.x, u.y);
+    const color = this.playerColor(u.unit.player);
+    const angleOf = (list) => list[this.#angleIndex(u.unit, { t: u.unit.removedAt, dir: u.dir }, list.length)];
+    const moving = this.q.jobs || !set.body; // low quality: straight to the body, one page less
+    let keys = null;
+    if (moving && lying < set.fallMs) {
+      const frames = angleOf(set.fall);
+      keys = frames[Math.min(frames.length - 1, Math.floor((lying / set.fallMs) * frames.length))];
+    } else if (set.body) {
+      const p = lying / FALLEN_MS;
+      keys = angleOf(set.body)[BODY_STEPS.filter((step) => p >= step).length];
+    } else if (!this.replay.isShip(u.typeId)) keys = angleOf(set.fall).at(-1);
+    if (keys == null) return true; // a ship that went down
+    this.ctx.globalAlpha = this.#alpha(u.unit.player, state, Math.min(1, u.fading * 4));
+    this.#blit(keys, x, y, color);
+    this.ctx.globalAlpha = 1;
+    return true;
+  }
+
+  #drawBird(u, t) {
+    const flapping = this.sprites?.bird(u.typeId);
+    const keys = flapping?.frames ?? this.sprites?.gaia(u.typeId);
     if (!keys?.length) return;
     const { ctx } = this;
     const s = this.cam.scale;
@@ -1682,7 +1705,8 @@ export class Renderer {
     ctx.beginPath();
     ctx.ellipse(gx - s * 0.6, gy + s * 0.2, s * 0.22, s * 0.08, 0, 0, Math.PI * 2);
     ctx.fill();
-    this.#blit(keys[this.#angleIndex(u.unit, u, keys.length)], gx, gy - BIRD_HEIGHT * s, null);
+    const at = keys[this.#angleIndex(u.unit, u, keys.length)];
+    this.#blit(flapping ? this.#cycle(at, t, flapping.ms / at.length, u.unit.id) : at, gx, gy - BIRD_HEIGHT * s, null);
   }
 
   #drawStanding(u, state, detail) {
@@ -1821,8 +1845,19 @@ export class Renderer {
     const several = parts.some(([key]) => Array.isArray(key));
     const shape = !several ? 0 : b.typeId === HOUSE ? b.variant ?? Math.floor(hash(b.x * 1000 + b.y) * 3) : this.#wallShape(b, state);
     const keyOf = (key) => (Array.isArray(key) ? key[shape] ?? key[0] : key);
-    if (parts.some(([key]) => !this.sprites.frame(keyOf(key)))) return true;
     const color = this.playerColor(b.player);
+    const stages = !planned && progress < 1 && this.sprites.site(civ, b.drawAs ?? b.typeId);
+    if (stages) {
+      // The game shows its stages of the works until the building is done.
+      const [x, y] = this.toScreen(b.x, b.y);
+      this.ctx.globalAlpha = this.#alpha(b.player, state);
+      this.#blit(keyOf(stages[Math.min(stages.length - 1, Math.floor(progress * stages.length))]), x, y, color);
+      this.ctx.globalAlpha = 1;
+      return true;
+    }
+    if (parts.some(([key]) => !this.sprites.frame(keyOf(key)))) return true;
+    const door = !planned && /Gate/.test(this.replay.objectName(b.typeId)) && this.sprites.openGate(civ, b.drawAs ?? b.typeId);
+    const open = door && this.sprites.frame(door) && this.replay.gateOpen(b, state);
     // Planned, a ghost of the finished building; going up, it rises from the ground.
     const rising = !planned && progress < 1;
     if (rising) this.#buildingSite(b, parts.map(([key, dx, dy, ox = 0, oy = 0]) => [keyOf(key), dx, dy, ox, oy]), progress, state);
@@ -1831,7 +1866,7 @@ export class Renderer {
       // Annex offsets (town center parts) are in game tiles; the engine's map is
       // turned (see orientation.js), so game (dx, dy) is (dy, -dx) here.
       const [sx, sy] = this.toScreen(b.x + dy, b.y - dx);
-      this.#blit(keyOf(key), sx, sy, color, ox, oy);
+      this.#blit(open && !ox && !oy ? door : keyOf(key), sx, sy, color, ox, oy);
     }
     if (rising) {
       this.ctx.restore();
@@ -1843,7 +1878,7 @@ export class Renderer {
   }
 
   // Bare earth under a building going up; then clips to the part of it built so far
-  // (until ctx.restore()). The game's own stages of construction are not in our sprites.
+  // (until ctx.restore()). For what has no stages of its own in the sprites.
   #buildingSite(b, parts, progress, state) {
     const { ctx } = this;
     const k = (2 * this.cam.scale) / this.sprites.tilePx;
@@ -1928,6 +1963,8 @@ export class Renderer {
     const unit = u.unit;
     let typeId = u.typeId ?? unit.typeId; // upgrades (Knight -> Cavalier) change it over time
     if (typeId === CART_EMPTY && u.loaded) typeId = CART_FULL;
+    const withRelic = u.relic && this.sprites.unit(this.#civ(unit.player), RELIC_MONK);
+    if (withRelic) typeId = RELIC_MONK;
     const color = unit.player > 0 ? this.playerColor(unit.player) : null;
     const [sx, sy] = this.toScreen(u.x, u.y);
     this.ctx.globalAlpha = this.#unitAlpha(u, state);
@@ -2095,7 +2132,7 @@ export class Renderer {
     let best = null;
     const fog = this.fog ? this.#fogFor(state.t) : null;
     for (const u of state.units) {
-      if (!this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
+      if (u.fading != null || !this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
       const [x, y] = this.toScreen(u.x, u.y);
       const d = Math.hypot(x - sx, y - s * (u.flying ? BIRD_HEIGHT : 0.45) - sy);
       if (d < reach && (!best || d < best.d)) best = { d, u };

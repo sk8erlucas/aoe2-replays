@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pickle
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +49,17 @@ WALK_FRAMES = 6  # frames kept per direction of a walk cycle
 ANGLES_KEPT = 16
 TASK_FRAMES = 5  # frames kept per direction of a work animation
 ATTACK_FRAMES = 5  # frames kept per direction of an attack animation
+# What a unit does when it falls, and its body: half of the directions are enough.
+FALL_ANGLES = 8
+FALL_FRAMES = 5
+FALL_FRAMES_EXTRA = 3
+SINK_FRAMES = 10  # a ship going down: one graphic for all, every frame of it
+BODY_AT = (0, 0.5, 0.72)  # moments kept of a body sinking into the ground (share of its cycle)
+RELIC_MONK = 286  # a monk carrying a relic is another unit in the data
+BIRD_CLASS_PREFIX = 'a_bird_'
+BIRD_FRAMES = 10
+SITE_STAGES = 3
+WORKERS = max(1, min(3, (os.cpu_count() or 2) // 2))  # few: each holds a group's frames, and 8 GB must do
 # Every other trainable unit (unique units, elephants, ships...) gets a lighter
 # set: 8 directions, short walk and attack cycles. Hero/campaign units are left out.
 EXTRA_ANGLE_STEP = 2
@@ -105,14 +117,13 @@ def age_upgrades(dat):
 
 
 class Collector:
-    """Collects frame requests, then decodes each file once and keeps only small trimmed images."""
+    """Collects frame requests, then decodes each file once and packs it with its group."""
 
     def __init__(self, graphics_dir: Path, scale: float):
         self.dir = graphics_dir
         self.scale = scale
         self.requests: dict[str, set[int]] = {}
         self.counts: dict[str, int] = {}
-        self.frames = {}  # key -> (base RGBA image, mask image or None, anchor x, anchor y)
 
     def count(self, stem):
         """Frames in a file; 0 if it does not exist."""
@@ -128,17 +139,26 @@ class Collector:
         self.requests.setdefault(stem, set()).add(index)
         return f'{stem}#{index}'
 
-    def materialize(self):
-        for n, (stem, wanted) in enumerate(sorted(self.requests.items())):
-            frames = sld.parse((self.dir / f'{stem}.sld').read_bytes(), wanted)
-            for index, f in frames.items():
-                entry = self._trim(f)
-                if entry:
-                    self.frames[f'{stem}#{index}'] = entry
-            if n % 100 == 0:
-                print(f'  {n}/{len(self.requests)} files', flush=True)
+    def pack(self, out_dir: Path):
+        """Decodes everything asked for into the atlas pages of its group; returns
+        {key: entry} for the frames that decoded. One group at a time per process,
+        and only the entries come back: all the frames at once don't fit in memory."""
+        groups = {}
+        for stem, wanted in sorted(self.requests.items()):
+            groups.setdefault(group_of(stem), []).append((self.dir / f'{stem}.sld', stem, wanted, self.scale))
+        print(f'{len(self.requests)} files in {len(groups)} groups', flush=True)
+        entries = {}
+        with ProcessPoolExecutor(WORKERS) as pool:
+            jobs = [(files, out_dir, group) for group, files in sorted(groups.items())]
+            for n, (group, packed, pages, low) in enumerate(pool.map(pack_group, jobs), 1):
+                entries.update(packed)
+                PAGE_FILES.update(pages)
+                LOW_FILES.update(low)
+                print(f'{n}/{len(jobs)} {group}: {len(packed)} frames', flush=True)
+        return entries
 
-    def _trim(self, f):
+    @staticmethod
+    def trim(f, scale):
         if f.main is None:
             return None
         base = np.zeros((f.height, f.width, 4), dtype=np.uint8)
@@ -157,11 +177,22 @@ class Collector:
         if len(xs) == 0:
             return None
         x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
-        w = max(1, round((x1 - x0) * self.scale))
-        h = max(1, round((y1 - y0) * self.scale))
+        w = max(1, round((x1 - x0) * scale))
+        h = max(1, round((y1 - y0) * scale))
         img = Image.fromarray(base[y0:y1, x0:x1]).resize((w, h), Image.LANCZOS)
         mimg = Image.fromarray(mask[y0:y1, x0:x1]).resize((w, h), Image.LANCZOS) if mask is not None else None
-        return img, mimg, (f.hotspot_x - x0) * self.scale, (f.hotspot_y - y0) * self.scale
+        return img, mimg, (f.hotspot_x - x0) * scale, (f.hotspot_y - y0) * scale
+
+
+def decode_file(job):
+    """{key: trimmed frame} of a file (path, stem, wanted frames, scale)."""
+    path, stem, wanted, scale = job
+    out = {}
+    for index, f in sld.parse(path.read_bytes(), wanted).items():
+        entry = Collector.trim(f, scale)
+        if entry:
+            out[f'{stem}#{index}'] = entry
+    return out
 
 
 def save_hashed(img, out_dir: Path, name: str, quality: int) -> str:
@@ -226,6 +257,19 @@ def pack(frames, keys, out_dir: Path, group: str):
     return entries
 
 
+def pack_group(job):
+    """A group's files decoded and packed, in a process of Collector.pack:
+    (group, entries, its PAGE_FILES, its LOW_FILES)."""
+    PAGE_FILES.clear()
+    LOW_FILES.clear()
+    files, out_dir, group = job
+    frames = {}
+    for file in files:
+        frames.update(decode_file(file))
+    entries = pack(frames, list(frames), out_dir, group)
+    return group, entries, dict(PAGE_FILES), dict(LOW_FILES)
+
+
 def group_of(stem):
     """Atlas page group: per architecture and age for buildings, one per
     unit/animal/tree graphic.
@@ -234,7 +278,14 @@ def group_of(stem):
     player's buildings all show the same age, so one age page is enough at a time
     (a whole architecture in one page was ~50 MB once decoded)."""
     parts = stem.split('_')
+    for end in ('_deathA', '_decayA', '_death', '_decay'):
+        if stem.removesuffix('_x1').endswith(end) and parts[0] == 'u':
+            return stem.removesuffix('_x1').removesuffix(end) + '_fall'  # drawn one after the other
     if parts[0] == 'b':
+        if 'gate' in parts and 'open' in parts:
+            return f'b-{parts[1]}-open'
+        if 'constr' in parts or stem.startswith('b_misc_foundation'):
+            return f'b-{parts[1]}-site'
         if 'house' in parts and 'rubble' not in parts:
             return f'b-{parts[1]}-house'  # three looks per age: a small page of their own
         if 'rubble' in parts:
@@ -350,6 +401,127 @@ def fish_ok(fish, ok):
     for entry in fish.values():
         entry['frames'] = [k if k in ok else None for k in entry['frames']]
     return {uid: entry for uid, entry in fish.items() if any(entry['frames'])}
+
+
+def spread_frames(count, kept):
+    """`kept` frames of `count`, evenly, the first and the last included."""
+    if count <= kept:
+        return list(range(count))
+    return [round(i * (count - 1) / (kept - 1)) for i in range(kept)]
+
+
+def by_angle(col, g, frames, angles=FALL_ANGLES):
+    """[[key per frame] per direction], or None if anything is missing."""
+    if not g or not g.file_name:
+        return None
+    fc, ac = max(1, g.frame_count), max(1, g.angle_count)
+    keys = [[col.add(g.file_name, a * fc + f) for f in frames] for a in range(0, ac, max(1, ac // angles))]
+    return keys if all(all(k) for k in keys) else None
+
+
+def fall_entry(dat, col, civ, unit):
+    """How a unit falls and the body it leaves: {fall: [[key per frame] per angle],
+    fallMs, body: the same, sinking into the ground}. Ships only go down."""
+    g = graphic(dat, unit.dying_graphic)
+    if not g or not g.file_name:
+        return {}
+    fc = max(1, g.frame_count)
+    ship = unit.class_ in SHIP_CLASSES
+    frames = SINK_FRAMES if ship else FALL_FRAMES if unit.id in UNITS else FALL_FRAMES_EXTRA
+    fall = by_angle(col, g, spread_frames(fc, frames))
+    if not fall:
+        return {}
+    entry = {'fall': fall, 'fallMs': round(fc * g.frame_duration * 1000)}
+    dead = civ.units[unit.dead_unit_id] if 0 <= unit.dead_unit_id < len(civ.units) else None
+    corpse = graphic(dat, dead.standing_graphic[0]) if dead else None
+    if corpse and '_decay' in (corpse.file_name or ''):
+        body = by_angle(col, corpse, [int(corpse.frame_count * k) for k in BODY_AT])
+        if body:
+            entry['body'] = body
+    return entry
+
+
+def site_stages(dat, col, unit):
+    """The game's stages of a building going up: [key per stage], for walls [[key per shape] per stage]."""
+    g = graphic(dat, unit.building.construction_graphic_id) if unit.building else None
+    if not g or not g.file_name:
+        return None
+    fc, ac = max(1, g.frame_count), max(1, g.angle_count)
+    if ac == WALL_SHAPES:
+        stages = [[col.add(g.file_name, a * fc + f) for a in range(ac)] for f in spread_frames(fc, SITE_STAGES)]
+        return stages if all(all(s) for s in stages) else None
+    stages = [col.add(g.file_name, i) for i in range(min(SITE_STAGES, fc * ac))]
+    return stages if stages and all(stages) else None
+
+
+def motions(dat, col, civs):
+    """What moves besides walking and working, for the units and buildings `civs`
+    ({civ id: {units, buildings}}) already has: (per civilization {units: {id: fall_entry},
+    sites: {id: site_stages}, open: {gate id: the open door}}, birds {id: flapping})."""
+    out = {}
+    for cid, data in civs.items():
+        civ = dat.civs[int(cid)]
+        mine = out[cid] = {'units': {}, 'sites': {}, 'open': {}}
+        for uid in data['units']:
+            unit = civ.units[int(uid)]
+            entry = fall_entry(dat, col, civ, unit) if unit else {}
+            if entry:
+                mine['units'][str(uid)] = entry
+        monk = civ.units[RELIC_MONK]
+        if monk:
+            idle = by_angle(col, graphic(dat, monk.standing_graphic[0]), [0])
+            g = graphic(dat, monk.dead_fish.walking_graphic) if monk.dead_fish else None
+            step = max(1, (g.frame_count if g else 1) // WALK_FRAMES)
+            walking = by_angle(col, g, [i * step for i in range(WALK_FRAMES)])
+            if idle and walking:
+                entry = {'idle': [k[0] for k in idle], 'walk': walking, **fall_entry(dat, col, civ, monk)}
+                mine['units'][str(RELIC_MONK)] = entry
+        for bid in data['buildings']:
+            unit = civ.units[int(bid)]
+            if unit is None:
+                continue
+            stages = site_stages(dat, col, unit)
+            if stages:
+                mine['sites'][str(bid)] = stages
+            g = graphic(dat, unit.standing_graphic[0])
+            names = [g.file_name] if g else []
+            names += [d.file_name for d in (graphic(dat, x.graphic_id) for x in (g.deltas if g else [])) if d]
+            closed = next((n for n in names if n and '_closed_' in n), None)
+            door = col.add(closed.replace('_closed_', '_open_'), 0) if closed else None
+            if door:
+                mine['open'][str(bid)] = door
+    birds = {}
+    for uid, unit in enumerate(dat.civs[0].units):
+        g = graphic(dat, unit.standing_graphic[0]) if unit else None
+        if g and (g.file_name or '').startswith(BIRD_CLASS_PREFIX):
+            step = max(1, g.frame_count // BIRD_FRAMES)
+            keys = by_angle(col, g, list(range(0, g.frame_count, step))[:BIRD_FRAMES], g.angle_count)
+            if keys:
+                birds[str(uid)] = {'frames': keys, 'ms': round(g.frame_count * g.frame_duration * 1000)}
+    return out, birds
+
+
+def all_in(value, ok):
+    """Whether every frame in nested lists decoded."""
+    return all(all_in(v, ok) for v in value) if isinstance(value, list) else value in ok
+
+
+def attach_motions(civs, found, ok, ref):
+    """Puts what motions() found into the civilizations' data; `ref` turns the keys
+    that decoded (`ok`) into what the data holds."""
+    for cid, mine in found.items():
+        civ = civs[cid]
+        for uid, entry in mine['units'].items():
+            kept = {k: v if k == 'fallMs' else ref(v) for k, v in entry.items() if k == 'fallMs' or all_in(v, ok)}
+            if 'fall' not in kept:
+                kept.pop('fallMs', None)
+                kept.pop('body', None)
+            if not kept:
+                continue
+            key = uid if uid in civ['units'] else int(uid) if int(uid) in civ['units'] else uid
+            civ['units'][key] = {**civ['units'].get(key, {}), **kept}
+        for kind in ('sites', 'open'):
+            civ[kind] = {bid: ref(v) for bid, v in mine[kind].items() if all_in(v, ok)}
 
 
 def write_manifest(out: Path, manifest: dict):
@@ -571,9 +743,10 @@ def main():
     gaia = gaia_keys(dat, col)
     fish = fish_frames(dat, col)
 
-    print(f'decoding {len(col.requests)} files', flush=True)
-    col.materialize()
-    ok = col.frames.keys()
+    moving, birds = motions(dat, col, civs)
+
+    entries = col.pack(args.out)
+    ok = entries.keys()
     for civ in civs.values():
         for bid, ages in list(civ['buildings'].items()):
             for age, parts in list(ages.items()):
@@ -605,13 +778,8 @@ def main():
 
     fish = fish_ok(fish, ok)
 
-    groups = {}
-    for key in col.frames:
-        groups.setdefault(group_of(key.split('#')[0]), []).append(key)
-    entries = {}
-    for group, keys in sorted(groups.items()):
-        entries.update(pack(col.frames, keys, args.out, group))
-        print(f'{group}: {len(keys)} frames')
+    attach_motions(civs, moving, ok, lambda keys: keys)
+    birds = {uid: b for uid, b in birds.items() if all_in(b['frames'], ok)}
 
     gamedata.write(dat, args.game, args.out)
 
@@ -643,11 +811,12 @@ def main():
         # [page, x, y, w, h, anchor x, anchor y, has player mask]
         'frames': frames,
         'civs': {cid: {'name': c['name'], 'buildings': ref(c['buildings']), 'units': ref(c['units']),
-                       'rubble': ref(c['rubble'])}
+                       'rubble': ref(c['rubble']), 'sites': ref(c['sites']), 'open': ref(c['open'])}
                  for cid, c in civs.items()},
         'gaia': ref(gaia),
         'fish': ref(fish),
         'villagers': ref(villagers),
+        'birds': ref(birds),
     }
     write_manifest(args.out, manifest)
     total = sum(f.stat().st_size for f in args.out.rglob('*') if f.is_file())

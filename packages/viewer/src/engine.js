@@ -98,6 +98,7 @@ const KEEPS_WORKING = new Set([
   // carry (they go back to work by themselves).
   'SPECIAL', 'TOWN_BELL', 'BACK_TO_WORK',
 ]);
+const GATE_REACH = 1; // tiles past its edge at which a gate opens for its side. Estimated.
 // Units that fit in the buildings most used to garrison.
 const GARRISON_MAX = [[/^Town Center/, 15], [/^Castle/, 20], [/Tower|^Keep/, 5]];
 // SPECIAL with this order_id and an own building as target: garrison in it.
@@ -965,6 +966,14 @@ export class Replay {
       locked = !locked;
     }
     return locked;
+  }
+
+  /** Whether a gate is open in this state (stateAt): someone of its side is at it, and it isn't locked. */
+  gateOpen(b, state) {
+    if (this.gateLocked(b, state.t)) return false;
+    const near = b.size / 2 + GATE_REACH;
+    return state.units.some((s) => s.unit.player > 0 && s.fading == null && Math.abs(s.x - b.x) <= near && Math.abs(s.y - b.y) <= near
+      && Math.hypot(s.x - b.x, s.y - b.y) <= near && !this.#enemies(b.player, s.unit.player));
   }
 
   // The tiles a building keeps others out of at `now`, or null. Foundations don't
