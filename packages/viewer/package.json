@@ -17,7 +17,7 @@
     }
   },
   "dependencies": {
-    "mediabunny": "1.66.7"
+    "mediabunny": "1.66.8"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.js\""
