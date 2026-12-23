@@ -9,9 +9,12 @@
 
 import { ANIMAL_COLOR, FALLEN_MS, PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS, TREE_FALL_MS } from './palette.js';
 import { BIRD_HEIGHT } from './birds.js';
-import { drawDust, drawFlames, drawSmoke, fireLevel } from './effects.js';
+import { drawDust, drawFlames, drawImpact, drawSmoke, fireLevel } from './effects.js';
 import { QUALITY_SETTINGS } from './quality.js';
+import { DEFAULT_ROOM } from './crowd.js';
 import { Fog, SEEN } from './fog.js';
+import { tileSides } from './pathing.js';
+import { Spread } from './spread.js';
 import { ELEVATION_UNITS, ragged, Relief } from './relief.js';
 import { CAMERA_JUMP, relicAt } from './engine.js';
 
@@ -167,6 +170,8 @@ export class Renderer {
     this.pending = false; // chunks still to render: ask for another frame
     this.groundPatterns = new Map(); // terrain id -> pattern (#groundFill)
     this.healthBars = 'damaged';
+    this.spread = new Spread({ roomOf: (type) => replay.game?.units?.[type]?.r ?? DEFAULT_ROOM, blocked: this.#blocker() });
+    this.settled = null; // see #apart
   }
 
   /**
@@ -784,6 +789,7 @@ export class Renderer {
 
   /** Draws the frame; `pointer` (CSS px) shows the rally flag of the building under it. */
   draw(state, { pointer = null } = {}) {
+    state = this.#apart(state);
     const { ctx } = this;
     const s = this.cam.scale;
     const { w, h } = this.view;
@@ -962,6 +968,37 @@ export class Renderer {
     ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, x - (f.w * k) / 2, y - this.cam.scale * 0.42 - (f.h * k) / 2, f.w * k, f.h * k);
   }
 
+  // The state with its units apart from each other (spread.js), once per state.
+  #apart(state) {
+    if (this.settled?.of !== state && this.settled?.state !== state) this.settled = { of: state, state: this.spread.apply(state) };
+    return this.settled.state;
+  }
+
+  // Tiles nobody is pushed into: water (land, for ships), trees still up and buildings.
+  #blocker() {
+    const { size, replay } = this;
+    const sides = tileSides(replay.data.map, replay.legend.terrain);
+    const until = new Float64Array(size * size); // when the last tree or building on it goes
+    const from = new Float64Array(size * size).fill(Infinity);
+    const put = (i, t0, t1) => {
+      from[i] = Math.min(from[i], t0);
+      until[i] = Math.max(until[i], t1);
+    };
+    for (const r of replay.resources) if (r.category === 'tree') put(Math.floor(r.y) * size + Math.floor(r.x), 0, r.depletedAt);
+    for (const b of replay.buildings) {
+      if (/Farm|Fish Trap|Gate|Town Center|Pasture/.test(replay.objectName(b.typeId))) continue; // walked over or under
+      const h = b.size / 2;
+      for (let y = Math.max(0, Math.floor(b.y - h)); y < Math.min(size, b.y + h); y++) {
+        for (let x = Math.max(0, Math.floor(b.x - h)); x < Math.min(size, b.x + h); x++) put(y * size + x, b.startT, b.removedAt);
+      }
+    }
+    return (x, y, unit, t) => {
+      if (x < 0 || y < 0 || x >= size || y >= size) return true;
+      const i = Math.floor(y) * size + Math.floor(x);
+      return sides[i] === (replay.isShip(unit.typeId) ? -1 : 1) || (from[i] <= t && t < until[i]);
+    };
+  }
+
   // A health bar over what was just drawn (its sprite's top, from #blit, or the
   // drawn shape's height), to draw after everything so nothing covers it.
   // `minor` (walls, farms): only when hit, also in 'all'.
@@ -993,10 +1030,17 @@ export class Renderer {
 
   // Arrows, stones, bolts and cannonballs in the air, on top of everything: they fly high.
   #drawShots(state, inView, fog) {
-    const shots = this.replay.shotsAt?.(state);
-    if (!shots?.length) return;
+    const { shots, impacts } = this.replay.volleysAt(state);
     const { ctx } = this;
     const s = this.cam.scale;
+    if (this.q.effects) {
+      for (const i of impacts) {
+        if (!inView(i.x, i.y) || !this.#fogShows(fog, i.player, i.x, i.y)) continue;
+        drawImpact(ctx, ...this.toScreen(i.x, i.y), s * (i.big ? 1.1 : 0.7), i.p, i.seed);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (!shots.length) return;
     const point = (a, p) => {
       const x = a.x0 + (a.x1 - a.x0) * p;
       const y = a.y0 + (a.y1 - a.y0) * p;
@@ -2045,6 +2089,7 @@ export class Renderer {
 
   /** What is under the cursor: a unit first, then a building, then a gold or stone mine. */
   pick(state, sx, sy) {
+    state = this.#apart(state);
     const s = this.cam.scale;
     const reach = Math.max(8, s * 0.5);
     let best = null;

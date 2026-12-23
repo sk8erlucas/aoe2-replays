@@ -1943,6 +1943,14 @@ test('a trebuchet boulder flies all the way, and packing stops the shots', () =>
   const flying = shots(r, 120_000, 130_000);
   assert.ok(flying.length > 0 && flying.every((s) => s.kind === 'boulder'));
   assert.ok(flying.some((s) => s.p > 0.9), 'lands before it vanishes');
+  const impacts = [];
+  for (let t = 120_000; t < 130_000; t += 100) impacts.push(...r.volleysAt(r.stateAt(t)).impacts);
+  assert.ok(impacts.length > 0 && impacts.every((i) => i.big && i.p < 1), 'dust where it lands');
+  // Shot from where the renderer shows it, not from where the engine has it.
+  const at = Array.from({ length: 100 }, (_, i) => r.stateAt(120_000 + i * 100)).find((s) => r.shotsAt(s).length);
+  const [plain] = r.shotsAt(at);
+  const [moved] = r.shotsAt({ ...at, apart: new Map([[r.unitById.get(150), { x: 1, y: 0 }]]) });
+  assert.equal(moved.x0, plain.x0 + 1);
   const packed = shoot([{ t: 140_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 }]);
   assert.equal(shots(packed, 150_000, 160_000).length, 0, 'packed: no more shots');
   assert.equal(packed.stateAt(150_000).units.find((s) => s.unit.id === 150)?.typeId, 331);

@@ -79,3 +79,22 @@ export function drawDust(ctx, x, y, size, p, seed) {
     blob(ctx, '150,136,116', x + Math.cos(a) * far, y + Math.sin(a) * far * 0.5 - p * size * 0.35, r, r * 0.8, 0.5 * (1 - p));
   }
 }
+
+/** A stone hitting the ground at (x, y), p 0..1 of the way through: a burst of dust and chips thrown up. */
+export function drawImpact(ctx, x, y, size, p, seed) {
+  for (let i = 0; i < 9; i++) {
+    const a = noise(seed, i) * Math.PI * 2;
+    const far = size * 0.7 * Math.sqrt(p) * (0.3 + noise(seed, i + 30) * 0.7);
+    const r = size * (0.3 + p * 0.3);
+    blob(ctx, '172,152,122', x + Math.cos(a) * far, y + Math.sin(a) * far * 0.5 - p * size * 0.4, r, r * 0.75, 0.75 * (1 - p));
+  }
+  ctx.fillStyle = '#4a3d2e';
+  ctx.globalAlpha = Math.min(1, 2 * (1 - p));
+  const chip = Math.max(1.5, size * 0.07);
+  for (let i = 0; i < 8; i++) {
+    const a = noise(seed, i + 60) * Math.PI * 2;
+    const far = size * p * (0.6 + noise(seed, i + 90) * 0.7);
+    const up = size * (0.8 + noise(seed, i + 120) * 1.2) * 4 * p * (1 - p) * 0.6;
+    ctx.fillRect(x + Math.cos(a) * far, y + Math.sin(a) * far * 0.5 - up, chip, chip);
+  }
+}

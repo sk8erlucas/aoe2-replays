@@ -244,6 +244,8 @@ export const FADE_MS = 2_000;
 export const FALLEN_MS = 9_000;
 // A blow or shot starts this long before it lands or leaves (drawing the bow, raising the sword).
 export const SWING_LEAD_MS = 350;
+// How long the dust of a stone that landed hangs, game time. Estimated.
+export const IMPACT_MS = 700;
 // A tree falls after this much chopping; from then on its wood is taken from the
 // ground, as in the game. Estimated.
 export const TREE_FALL_MS = 5_000;

@@ -110,6 +110,8 @@ export interface State {
   /** Buildings gone a short while ago (about a minute, or until built over): drawn as rubble. */
   ruins: Building[];
   resigned: Set<number>;
+  /** Set by the renderer: how far it draws each unit from where the engine has it (spread.js). */
+  apart?: Map<Unit, { x: number; y: number }>;
 }
 
 export type Hit =
@@ -319,6 +321,11 @@ export class Replay {
    * the same look on every frame.
    */
   shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; kind: ShotKind; seed: number }>;
+  /** shotsAt, and the stones that landed a moment ago (`p`: 0..1 of IMPACT_MS). */
+  volleysAt(state: State): {
+    shots: ReturnType<Replay["shotsAt"]>;
+    impacts: Array<{ player: number; x: number; y: number; p: number; big: boolean; seed: number }>;
+  };
   logUntil(t: number): LogEntry[];
   /** Where the recorder's camera was at t (exact), or null if the replay lacks it. */
   cameraAt(t: number): { x: number; y: number } | null;

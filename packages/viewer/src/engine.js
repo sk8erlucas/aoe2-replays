@@ -65,7 +65,7 @@
 import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
-  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, SWING_LEAD_MS,
+  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, IMPACT_MS, SWING_LEAD_MS,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
@@ -5558,8 +5558,17 @@ export class Replay {
    * Only how it looks: the hit points they take are worked out in #autoFight.
    */
   shotsAt(state) {
+    return this.volleysAt(state).shots;
+  }
+
+  /**
+   * shotsAt, and where stones landed a moment ago: impacts, each { player, x, y, p
+   * (0..1 of IMPACT_MS), big, seed }.
+   */
+  volleysAt(state) {
     const t = state.t;
     const shots = [];
+    const impacts = [];
     const cell = 4;
     const grid = new Map();
     for (const s of state.units) {
@@ -5574,6 +5583,15 @@ export class Replay {
       const flight = (Math.hypot(x1 - x0, y1 - y0) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
       const p = (t - at) / Math.max(150, flight);
       if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, kind, seed: at % 997 });
+      const landed = t - at - Math.max(150, flight);
+      if ((kind === 'stone' || kind === 'boulder') && landed >= 0 && landed < IMPACT_MS) {
+        impacts.push({ player: from, x: x1, y: y1, p: landed / IMPACT_MS, big: kind === 'boulder', seed: at % 997 });
+      }
+    };
+    // Where the renderer shows a unit, if it moved it from its place (spread.js).
+    const seen = (u, at) => {
+      const off = state.apart?.get(u);
+      return off ? { x: at.x + off.x, y: at.y + off.y } : at;
     };
     const ordered = new Map(); // building -> its last order
     for (const o of this.buildingShots) {
@@ -5596,7 +5614,8 @@ export class Replay {
         if (Math.hypot(at.x - b.x, at.y - b.y) <= reach + (o.target.size ?? 0) / 2) {
           const arrows = this.#arrows(b, fire, shotT);
           const gap = Math.min(150, FIRE_PERIOD_MS / 2 / arrows);
-          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.shot);
+          const to = seen(o.target, at);
+          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, to.x, to.y, 0.4, shotT + i * gap, fire.shot);
           continue;
         }
       }
@@ -5612,7 +5631,7 @@ export class Replay {
             if (u.hidden.length && u.hiddenAt(shotT)) continue;
             const at = u.positionAt(shotT);
             const d = Math.hypot(at.x - b.x, at.y - b.y);
-            if (d <= reach) near.push({ at, d });
+            if (d <= reach) near.push({ at: seen(u, at), d });
           }
         }
       }
@@ -5638,17 +5657,19 @@ export class Replay {
       // What left keeps flying whatever happens next: a slow shot from far (a trebuchet's
       // boulder) can still be in the air when the next one leaves or its target is gone.
       const flight = ((reach + MAX_HALF_SIZE) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
-      for (let shotT = last - Math.floor(flight / period) * period; shotT <= last; shotT += period) {
-        if (t - shotT >= flight || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;
+      for (let shotT = last - Math.floor((flight + IMPACT_MS) / period) * period; shotT <= last; shotT += period) {
+        if (t - shotT >= flight + IMPACT_MS || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;
         const o = this.#aimOf(u, shotT);
         if (!o || o.target.removedAt <= shotT) continue;
         const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
         const from = u.positionAt(shotT);
         if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > reach + (o.target.size ?? 0) / 2) continue;
-        fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, kind);
+        const out = seen(u, from);
+        const to = seen(o.target, at);
+        fly(u.player, out.x, out.y, 0.5, to.x, to.y, o.target.size ? 0.6 : 0.4, shotT, kind);
       }
     }
-    return shots;
+    return { shots, impacts };
   }
 
   // What it is attacking at t: { t, target }, the last it was sent to (or went
