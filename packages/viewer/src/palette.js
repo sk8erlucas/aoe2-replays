@@ -228,6 +228,13 @@ export const ENEMY_BUILDING_REACH = 6;
 export const ENEMY_BASE_RADIUS = 18;
 // How long a fallen unit takes to fade out.
 export const FADE_MS = 2_000;
+// It falls, lies there and then fades: this long in all.
+export const FALLEN_MS = 9_000;
+// A blow or shot starts this long before it lands or leaves (drawing the bow, raising the sword).
+export const SWING_LEAD_MS = 350;
+// A tree falls after this much chopping; from then on its wood is taken from the
+// ground, as in the game. Estimated.
+export const TREE_FALL_MS = 5_000;
 
 // Animals a villager herds (shepherd) rather than hunts.
 export const HERDABLE = /^(Sheep|Goose|Turkey|Llama|Cow|Pig|Water Buffalo|Goat|Chicken|Capybara)\b/;

@@ -1,6 +1,6 @@
 # Pendientes
 
-Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md) y [47](./done/47-visor-movil-y-sobrevivientes.md).
+Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md), [47](./done/47-visor-movil-y-sobrevivientes.md) y [48](./done/48-fidelidad-visual.md).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -49,6 +49,8 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 
 ### Gráficos y sonido
 - [ ] Partir las páginas `b-*-other` del atlas (muros, puertas y edificios únicos juntos, ~23 MB decodificadas en Alta) por tipo de edificio. Necesita otra corrida del extractor (~1,5 h) ([14](./done/14-calidad-grafica.md)).
+- [ ] Animaciones que faltan en los atlas, con otra corrida del extractor: muerte y cuerpo de las unidades, etapas de construcción y aleteo de los pájaros. Hoy las reemplaza un dibujo propio ([48](./done/48-fidelidad-visual.md)).
+- [ ] Comparar con el juego los números estimados del [48](./done/48-fidelidad-visual.md): cuánto tarda en caer un árbol (5 s) y cuánto queda un cuerpo (9 s). Probar el agua y los mapas grandes con las partidas de `fixtures/README.md`.
 - [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
 - [ ] Puertas abiertas y cerradas según las unidades que pasan: faltan los gráficos de las puertas abiertas, otra corrida del extractor ([08](./done/08-experiencia-de-juego.md), [38](./done/38-formaciones-colas-y-reliquias.md)).
 

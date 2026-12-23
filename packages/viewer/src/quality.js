@@ -23,6 +23,7 @@ export const QUALITY_SETTINGS = {
     sharedCiv: null, // one architecture for all players
     rubble: true,
     jobs: true, // work and attack animations
+    effects: true, // fire, smoke and dust
     frameStep: 1, // 2 = every other frame of an animation
     atlasMB: 640, // decoded atlas pages kept before releasing unused ones
   },
@@ -39,6 +40,7 @@ export const QUALITY_SETTINGS = {
     sharedCiv: SHARED_CIV,
     rubble: false,
     jobs: true,
+    effects: true,
     frameStep: 2,
     atlasMB: 160,
   },
@@ -55,6 +57,7 @@ export const QUALITY_SETTINGS = {
     sharedCiv: SHARED_CIV,
     rubble: false,
     jobs: false,
+    effects: false,
     frameStep: 2,
     atlasMB: 64,
   },

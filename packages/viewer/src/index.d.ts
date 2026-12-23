@@ -91,8 +91,11 @@ export interface State {
     /** A gatherer walking a load to its drop site and back (estimated); `loaded` on the way there. */
     trip?: boolean;
     loaded?: boolean;
-    /** 1 → 0 while a fallen unit fades out. */
+    /** 1 → 0 from when a unit falls until its body is gone (FALLEN_MS). */
     fading?: number;
+    /** A bird, up in the air (birds.js); `dir` is where it heads. */
+    flying?: boolean;
+    dir?: { dx: number; dy: number };
     /** Share of its hit points left, 0..1 (estimated, see Replay.healthAt); null for Gaia or without data. */
     health: number | null;
   }>;
@@ -206,6 +209,11 @@ export interface Cancelled {
 
 export class Replay {
   /** The busiest place (most positioned orders, recent ones weigh more) in the last seconds of game time. */
+  /**
+   * For a unit standing and attacking: how long ago it began its blow (ms) and which way
+   * its target is, or null. Its reload time is the game's; when each blow falls, ours.
+   */
+  swingAt(unit: Unit, t: number): { ms: number; dir: { dx: number; dy: number } | null };
   /** A building's gather point at time t (exact), or null. */
   rallyAt(building: Building, t: number): { x: number; y: number } | null;
   hotspot(t: number, options?: { windowMs?: number; radius?: number }): { x: number; y: number; score: number } | null;
