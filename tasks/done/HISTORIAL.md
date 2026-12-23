@@ -2,6 +2,14 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 23/12/2026
+- **El visor, más parecido al juego** ([48](./48-fidelidad-visual.md)): lomas con pendiente, bordes de terreno irregulares, árboles que caen al talarlos, edificios que arden y que se levantan desde el suelo, granjas por etapa, unidades que caen, pájaros en vuelo y golpes al ritmo de recarga del juego.
+- **Mapa de lejos** ([48](./48-fidelidad-visual.md)): en mapas de selva todo el suelo se pintaba como bosque; ahora solo donde hay árboles.
+- **Reliquias, comercio, tropas adentro y minimapa** ([49](./49-reliquias-comercio-y-minimapa.md)): el monje lleva la reliquia a la vista, las carretas vuelven cargadas, los edificios con tropas adentro muestran una bandera, el minimapa marca minas, arbustos y reliquias, y lo que está bajo el cursor se marca en el suelo.
+- **Recursos iniciales** ([49](./49-reliquias-comercio-y-minimapa.md)): en Nomad y parecidos cada jugador arranca con el costo de un centro urbano de más, y los persas con 100 más; antes ese resto se repartía mal.
+- **Unidades separadas** ([50](./50-unidades-separadas.md)): entre el 18 y el 41 % de las tropas se dibujaba encima de otra. Ahora cada una ocupa su lugar, como en el juego. Las piedras levantan polvo donde caen.
+- **CI**: `mysql2` (llega con Prisma) actualizado por una vulnerabilidad que cortaba el CI, también en `main`.
+
 ## Hecho el 22/12/2026
 - **Unidades que no caen** ([47](./47-visor-movil-y-sobrevivientes.md)): las que el motor no puede dejar caer todavía quedaban con 1 punto de vida y recibiendo golpes, a veces por minutos. Ahora quedan con un 20 % y los enemigos van por otro. Tiempo con la barra vacía en pie: 11 387 → 181 minutos-unidad en 8 partidas.
 - **Barra del visor** ([47](./47-visor-movil-y-sobrevivientes.md)): dos filas, plegable (en celular arranca plegada), ajustes en un panel, panel lateral que se oculta (`B`) y botones de encendido y apagado que se ven distintos cuando están prendidos.

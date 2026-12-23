@@ -416,6 +416,13 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     if (hit.health != null && hit.health < 1 && !(hit.kind === "building" && hit.progress < 1)) {
       parts.push(tr.viewer.health(Math.max(1, Math.round(hit.health * 100))));
     }
+    // With the fog on, only what that player could know.
+    if (r.fogPlayer == null || r.fogPlayer === obj.player) {
+      const inside = replay.insideOf(obj, state.t);
+      if (inside) parts.push(tr.viewer.inside(inside));
+      const relics = hit.kind === "building" ? replay.relicsIn(hit.building, state.t) : 0;
+      if (relics) parts.push(tr.viewer.relics(relics));
+    }
     if (hit.kind === "unit" && hit.unit.approx) parts.push(tr.viewer.approx);
     return { x: at.x, y: at.y, text: parts.join(" · ") };
   }

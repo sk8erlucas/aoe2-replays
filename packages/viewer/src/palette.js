@@ -129,12 +129,24 @@ export const RUIN_MS = 60_000;
 // Farmers, per game second, walks included. Estimated like the rest.
 export const FARM_RATE = 0.31;
 // Gold a relic in a monastery gives its player, per game second (the game's).
-// Civilization bonuses (Aztecs more gold, Burgundians food too) are left to the
-// reconciliation with the replay's totals.
 export const RELIC_GOLD = 0.5;
+// Aztec relics give a third more. (Burgundian ones food too, left to the
+// reconciliation with the replay's totals: how much is not in the game's data.)
+export const RELIC_BONUS = { Aztecs: 4 / 3 };
 // What each player starts with in a standard game: food, wood, gold, stone.
-// Civilization bonuses are left to the reconciliation with the replay's totals.
 export const STARTING_STOCK = [200, 200, 100, 200];
+// Added when nobody starts with a town center (Nomad and the like): what one costs.
+// Two matches of eight players: every first total is 1075, against 700 elsewhere.
+export const NOMAD_STOCK = [0, 275, 0, 100];
+// What some civilizations start with on top. These change between versions of the
+// game, so each is only believed if the replay's first exact total agrees (startingStock).
+export const STARTING_BONUS = {
+  Persians: [50, 50, 0, 0],
+  Lithuanians: [100, 0, 0, 0],
+  Chinese: [-200, -50, 0, 0],
+  Mayans: [-50, 0, 0, 0],
+  Huns: [0, -100, 0, 0],
+};
 // The market (prices shared by everyone): each 100 bought costs price * 1.3 in
 // gold and raises the price by 3; each 100 sold gives price * 0.7 and lowers it by 3.
 export const MARKET_START_PRICE = 100;
@@ -228,6 +240,15 @@ export const ENEMY_BUILDING_REACH = 6;
 export const ENEMY_BASE_RADIUS = 18;
 // How long a fallen unit takes to fade out.
 export const FADE_MS = 2_000;
+// It falls, lies there and then fades: this long in all.
+export const FALLEN_MS = 9_000;
+// A blow or shot starts this long before it lands or leaves (drawing the bow, raising the sword).
+export const SWING_LEAD_MS = 350;
+// How long the dust of a stone that landed hangs, game time. Estimated.
+export const IMPACT_MS = 700;
+// A tree falls after this much chopping; from then on its wood is taken from the
+// ground, as in the game. Estimated.
+export const TREE_FALL_MS = 5_000;
 
 // Animals a villager herds (shepherd) rather than hunts.
 export const HERDABLE = /^(Sheep|Goose|Turkey|Llama|Cow|Pig|Water Buffalo|Goat|Chicken|Capybara)\b/;

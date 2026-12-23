@@ -200,3 +200,43 @@ test('a relic a monk left in a monastery still counts after the monk is converte
   assert.equal(r.relics[0].player, 1);
   assert.equal(r.relicsAt(1, 200_000), 1);
 });
+
+// Two players, with or without town centers, and their first exact totals.
+function firstStock(totals, { centers = true, civilization = null } = {}) {
+  return new Replay({
+    game: {
+      duration_ms: 60_000,
+      players: Object.keys(totals).map((n) => ({ number: +n, name: `P${n}`, color_id: +n, team_id: +n, civilization, start: { x: 10 * n, y: 10 } })),
+    },
+    map: { size: 50, terrain: [], elevation: [] },
+    initial_objects: Object.keys(totals).flatMap((n) => [
+      { id: 100 + +n, player: +n, type_id: 83, x: 10 * n, y: 20 },
+      ...(centers ? [{ id: 200 + +n, player: +n, type_id: 109, x: 10 * n, y: 10 }] : []),
+    ]),
+    timeline: [],
+    chat: [],
+    resource_totals: [{ t: 5000, players: totals }],
+    legend: { objects: { 109: { name: 'Town Center', category: 'building' }, 83: { name: 'Villager', category: 'unit' } } },
+  }).stockAt(6000);
+}
+
+test('without a starting town center, everyone has what one costs on top', () => {
+  assert.deepEqual(firstStock({ 1: 1075, 2: 1075 }, { centers: false }).get(2), { total: 1075, food: 200, wood: 475, gold: 100, stone: 300 });
+  assert.deepEqual(firstStock({ 1: 700 }).get(1), { total: 700, food: 200, wood: 200, gold: 100, stone: 200 });
+});
+
+test('a civilization starts with its bonus only if the first total agrees', () => {
+  assert.deepEqual(firstStock({ 1: 800 }, { civilization: 'Persians' }).get(1), { total: 800, food: 250, wood: 250, gold: 100, stone: 200 });
+  assert.deepEqual(firstStock({ 1: 700 }, { civilization: 'Persians' }).get(1), { total: 700, food: 200, wood: 200, gold: 100, stone: 200 });
+});
+
+test('a monk shows the relic while it carries it, and the monastery has it after', () => {
+  const r = relicMatch([
+    { t: 1000, type: 'ORDER', player: 1, object_ids: [150], target_id: 300, x: 30, y: 20 },
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 100, x: 10, y: 20 },
+  ]);
+  const carrying = (t) => !!r.stateAt(t).units.find((s) => s.unit.id === 150).relic;
+  const monastery = r.buildings.find((b) => b.id === 100);
+  assert.deepEqual([2000, 25_000, 60_000].map(carrying), [false, true, false]);
+  assert.deepEqual([25_000, 60_000].map((t) => r.relicsIn(monastery, t)), [0, 1]);
+});

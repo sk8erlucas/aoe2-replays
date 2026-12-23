@@ -7,9 +7,15 @@
 // on the engine's map, which is the game's turned so that this shows it as the
 // game does: game (0, 0) at the left corner (see orientation.js).
 
-import { ANIMAL_COLOR, PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS } from './palette.js';
+import { ANIMAL_COLOR, FALLEN_MS, PLAYER_COLORS, RESOURCE_COLORS, TERRAIN_COLORS, TREE_FALL_MS } from './palette.js';
+import { BIRD_HEIGHT } from './birds.js';
+import { drawDust, drawFlames, drawImpact, drawSmoke, fireLevel } from './effects.js';
 import { QUALITY_SETTINGS } from './quality.js';
+import { DEFAULT_ROOM } from './crowd.js';
 import { Fog, SEEN } from './fog.js';
+import { tileSides } from './pathing.js';
+import { Spread } from './spread.js';
+import { ELEVATION_UNITS, ragged, Relief } from './relief.js';
 import { CAMERA_JUMP, relicAt } from './engine.js';
 
 // How dark the fog is: never seen (black, like the game) and seen before.
@@ -18,7 +24,6 @@ const FOG_EXPLORED = 130;
 // The fog is worked out again at most this often (game ms).
 const FOG_STEP_MS = 500;
 
-const ELEVATION_UNITS = 0.25; // height of one elevation level
 // How high each kind of shot arcs, per tile it flies: stones are lobbed, bullets go almost straight.
 const SHOT_ARCS = { arrow: 0.12, stone: 0.3, boulder: 0.4, bolt: 0.08, ball: 0.1, bullet: 0.02, fire: 0.15 };
 // The same for every frame of a shot (a stone keeps its shape), from its seed.
@@ -39,6 +44,19 @@ const VILLAGER_TYPES = new Set([83, 293]);
 const HOUSE = 70;
 const MAP_ANGLES = 16; // directions the map's units face (`variant`)
 const STUMP = { tree: 415, bamboo: 737, baobab: 1634, lush: 1985 }; // what a felled tree leaves (object types)
+const FELLED = { tree: 1539, bamboo: 1540, baobab: 1541, lush: 1542 }; // a tree lying down, while its wood is taken
+const treeKind = (name) => (/Lush Bamboo/.test(name) ? 'lush' : /Bamboo/.test(name) ? 'bamboo' : /Baobab/.test(name) ? 'baobab' : 'tree');
+const SWING_FRAME_MS = 140; // attack animations, per frame
+const DROP_MS = 550; // game time a fallen unit takes to hit the ground
+const DUST_MS = 1600; // game time the dust of a razed building hangs
+const CART_EMPTY = 128; // trade carts: another type while they bring goods home
+const CART_FULL = 204;
+const RELIC_TYPE = 285;
+const AMONG_TREES = 4; // neighbours with trees, of 8, that make a tile part of the forest
+// Resources the game marks on its minimap.
+const MINIMAP_RESOURCES = { gold: '#ffc700', stone: '#a8a8a8', berries: '#a5d64c', relic: '#ffffff' };
+const NO_FIRE = /Wall|Gate|Palisade|Farm|Pasture|Fish Trap/; // buildings that don't burn
+const MACHINES = new Set([2, 13, 20, 21, 22, 35, 51, 53, 54, 55]); // unit classes that break up rather than fall over
 
 const CLASS_STAND_IN = {
   0: 4, // archer
@@ -69,8 +87,15 @@ const CHUNKS_PER_FRAME = 1;
 // Largest canvas area some browsers allow (iOS Safari: 4096 x 4096); bigger ones fail to draw.
 const MAX_CANVAS_AREA = 16_000_000; // render budget, so zooming never stalls a frame
 const FARM_TERRAIN = 7; // the game's farm ground ("Farm1"), drawn under farm buildings
+const DEAD_FARM_TERRAIN = 8;
+const FARM_STAGES = [29, 30, 31]; // the same while it is being built
+const SITE_TERRAIN = 29; // bare earth under a building going up
 const CANOPY_RGB = [38, 66, 30]; // forest seen from afar, where trees are not drawn
-const BLEND_RADIUS = 0.4; // soft edge between terrains, in tile heights
+const GRASS_RGB = hexToRgb(TERRAIN_COLORS.grass);
+const BLEND_RADIUS = 0.22; // soft edge between terrains, in tile heights
+const BLEND_RAGGED = 0.3; // how far that edge strays from the tiles' own, in tiles
+const SLOPE_LIGHT = 1.5; // how much slopes brighten or darken, per unit of height they climb in a tile
+const LEVEL_LIGHT = 0.02; // higher ground is a bit brighter, per level
 // Health bars over units and buildings, like the game's: which ones show them.
 export const HEALTH_BAR_MODES = ['damaged', 'all', 'off'];
 const HEALTH_FULL = '#3dbb3d';
@@ -103,9 +128,28 @@ export class Renderer {
     this.ctx = canvas.getContext('2d');
     this.replay = replay;
     this.mines = replay.mines;
+    this.marked = replay.resources.filter((r) => MINIMAP_RESOURCES[r.category]); // on the minimap
     const { size, elevation } = replay.data.map;
     this.size = size;
-    this.elevation = elevation;
+    this.relief = new Relief(size, elevation);
+    // Tiles with trees: some jungles are "forest" ground all over, clearings too.
+    // A forest also has the odd tile without one: those among trees count.
+    const trees = new Uint8Array(size * size);
+    for (const o of replay.resources) {
+      if (o.category === 'tree') trees[Math.floor(o.y) * size + Math.floor(o.x)] = 1;
+    }
+    this.wooded = trees.map((tree, i) => {
+      if (tree) return 1;
+      const x = i % size;
+      const y = (i - x) / size;
+      let around = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (x + dx >= 0 && x + dx < size) around += trees[(y + dy) * size + x + dx] ?? 0;
+        }
+      }
+      return around >= AMONG_TREES ? 1 : 0;
+    });
     this.maxElevation = elevation.reduce((m, e) => Math.max(m, e), 0);
     this.elevPad = this.maxElevation * ELEVATION_UNITS;
     this.quality = QUALITY_SETTINGS[quality] ? quality : 'high';
@@ -124,7 +168,10 @@ export class Renderer {
     this.scaledTextures = new Map(); // `${name}:${texels per tile}` -> canvas
     this.chunks = new Map(); // `${k}:${cu}:${cv}` -> canvas, oldest first
     this.pending = false; // chunks still to render: ask for another frame
+    this.groundPatterns = new Map(); // terrain id -> pattern (#groundFill)
     this.healthBars = 'damaged';
+    this.spread = new Spread({ roomOf: (type) => replay.game?.units?.[type]?.r ?? DEFAULT_ROOM, blocked: this.#blocker() });
+    this.settled = null; // see #apart
   }
 
   /**
@@ -134,14 +181,14 @@ export class Renderer {
   async setTerrain(terrainSet) {
     this.terrainSet = terrainSet ?? null;
     if (!terrainSet || !this.q.terrain) return;
-    const textures = await terrainSet.prepare(new Set([...this.replay.data.map.terrain, FARM_TERRAIN]));
+    const textures = await terrainSet.prepare(new Set([...this.replay.data.map.terrain, FARM_TERRAIN, DEAD_FARM_TERRAIN, ...FARM_STAGES]));
     if (!textures.size || !this.q.terrain || this.terrainSet !== terrainSet) return;
     this.#setTextures(textures);
   }
 
   #setTextures(textures) {
     this.textures = textures;
-    this.farmPattern = null;
+    this.groundPatterns = new Map();
     this.water = null;
     this.scaledTextures.clear();
     this.chunks.clear();
@@ -188,10 +235,7 @@ export class Renderer {
   // ---------- geometry ----------
 
   heightAt(x, y) {
-    const n = this.size;
-    const xi = Math.min(n - 1, Math.max(0, Math.floor(x)));
-    const yi = Math.min(n - 1, Math.max(0, Math.floor(y)));
-    return (this.elevation[yi * n + xi] ?? 0) * ELEVATION_UNITS;
+    return this.relief.at(x, y);
   }
 
   /**
@@ -282,6 +326,16 @@ export class Renderer {
     return [v + u / 2, v - u / 2];
   }
 
+  /** Screen point to the ground tile coordinates seen there, hills included. */
+  toGround(sx, sy) {
+    const { w, h } = this.view;
+    const u = (sx - w / 2) / this.cam.scale + this.cam.u;
+    const v = (sy - h / 2) / this.cam.scale + this.cam.v;
+    let z = 0;
+    for (let i = 0; i < 4; i++) z = this.heightAt(v + z + u / 2, v + z - u / 2);
+    return [v + z + u / 2, v + z - u / 2];
+  }
+
   // ---------- base layer ----------
 
   #buildBaseLayer() {
@@ -323,19 +377,18 @@ export class Renderer {
    * `canopy`: zoomed-out look (forests coloured, no soft edges between terrains).
    */
   #paintTerrain(ctx, k, u0, v0, uw, vh, canopy = false) {
-    const { size: n, elevation: elev } = this;
-    const { terrain } = this.replay.data.map;
+    const { size: n, relief } = this;
+    const { terrain, elevation } = this.replay.data.map;
     const legend = this.replay.legend.terrain ?? {};
-    const e = (x, y) => elev[Math.min(n - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))] ?? 0;
     // Texels per tile side close to the screen's, at most the texture's own.
     const texels = Math.min(32, 2 ** Math.max(1, Math.ceil(Math.log2(k * 1.12))));
-    const fills = new Map(); // terrain id -> { pattern, unit, z } or { color }
+    const fills = new Map(); // terrain id -> { pattern, unit, placed } or { color }
     const fillFor = (id) => {
       let f = fills.get(id);
       if (f === undefined) {
         const tex = this.textures?.get(id);
         if (tex) {
-          f = { pattern: ctx.createPattern(this.#scaledTexture(tex, texels), 'repeat'), unit: 1 / texels, z: null };
+          f = { pattern: ctx.createPattern(this.#scaledTexture(tex, texels), 'repeat'), unit: 1 / texels, placed: false };
         } else {
           f = { color: hexToRgb(TERRAIN_COLORS[legend[id]?.category] ?? TERRAIN_COLORS.grass) };
         }
@@ -345,68 +398,78 @@ export class Renderer {
     };
     const px = (u) => (u - u0) * k;
     const py = (v) => (v - v0) * k;
-    const diamond = (path, x, y, z) => {
-      path.moveTo(px(x - y), py((x + y) / 2 - z)); // top
-      path.lineTo(px(x + 1 - y), py((x + 1 + y) / 2 - z)); // right
-      path.lineTo(px(x - y), py((x + y + 2) / 2 - z)); // bottom
-      path.lineTo(px(x - y - 1), py((x + y + 1) / 2 - z)); // left
+    // The four corners at their own height: hills are slopes, as in the game, not steps.
+    const diamond = (path, x, y) => {
+      path.moveTo(px(x - y), py((x + y) / 2 - relief.corner(x, y))); // top
+      path.lineTo(px(x + 1 - y), py((x + 1 + y) / 2 - relief.corner(x + 1, y))); // right
+      path.lineTo(px(x - y), py((x + y + 2) / 2 - relief.corner(x + 1, y + 1))); // bottom
+      path.lineTo(px(x - y - 1), py((x + y + 1) / 2 - relief.corner(x, y + 1))); // left
+      path.closePath();
+    };
+    const raggedTile = (path, x, y) => {
+      [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]].forEach(([i, j], at) => {
+        const [wx, wy] = ragged(2 * x + i, 2 * y + j, BLEND_RAGGED);
+        const sx = px(wx - wy);
+        const sy = py((wx + wy) / 2 - relief.at(wx, wy));
+        if (at) path.lineTo(sx, sy);
+        else path.moveTo(sx, sy);
+      });
       path.closePath();
     };
     ctx.lineWidth = 1;
+    const soft = !canopy && this.q.blend;
     const areas = new Map(); // textured terrain id -> Path2D of its tiles, for blending
     const overlay = new Map(); // light and canopy, painted over the ground at the end
-    const add = (layer, key, init, x, y, z) => {
+    const add = (layer, key, init, x, y, shape = diamond) => {
       let g = layer.get(key);
       if (!g) layer.set(key, (g = { path: new Path2D(), ...init() }));
-      diamond(g.path, x, y, z);
+      shape(g.path, x, y);
     };
 
     // Tiles whose diamond can reach the rectangle (raised tiles reach higher),
     // one diagonal row at a time, back to front, so nearer tiles cover the ones
     // behind them. Within a row, tiles that look the same go in one path: a few
     // fills per row instead of one per tile.
-    const dMin = Math.max(0, Math.floor(2 * v0) - 2);
-    const dMax = Math.min(2 * n - 2, Math.ceil(2 * (v0 + vh + this.elevPad)) + 2);
+    const dMin = Math.max(0, Math.floor(2 * v0) - 3);
+    const dMax = Math.min(2 * n - 2, Math.ceil(2 * (v0 + vh + this.elevPad)) + 3);
     for (let d = dMin; d <= dMax; d++) {
-      const ground = new Map(); // look -> { path, style | f + z }
-      const xMin = Math.max(0, d - n + 1, Math.ceil((d + u0 - 1) / 2));
-      const xMax = Math.min(d, n - 1, Math.floor((d + u0 + uw + 1) / 2));
+      const ground = new Map(); // look -> { path, style | f }
+      const xMin = Math.max(0, d - n + 1, Math.ceil((d + u0 - 2) / 2));
+      const xMax = Math.min(d, n - 1, Math.floor((d + u0 + uw + 2) / 2));
       for (let x = xMin; x <= xMax; x++) {
         const y = d - x;
         const i = y * n + x;
         const id = terrain[i];
-        const ez = e(x, y);
-        const z = ez * ELEVATION_UNITS;
-        // Light comes from the top of the screen: slopes facing it are brighter.
-        const slope = (e(x - 1, y) + e(x, y - 1) - e(x + 1, y) - e(x, y + 1)) / 2;
+        const light = relief.light(x, y) * SLOPE_LIGHT + (elevation[i] ?? 0) * LEVEL_LIGHT;
         const f = fillFor(id);
         if (!f.pattern) {
-          const q = Math.round((1 + ez * 0.03 + slope * 0.09 + (hash(i) - 0.5) * 0.07) * 50) / 50;
-          add(ground, `${id}|${q}`, () => ({ style: shade(f.color, q) }), x, y, z);
+          const q = Math.round((1 + light + (hash(i) - 0.5) * 0.07) * 50) / 50;
+          const bare = legend[id]?.category === 'forest' && !this.wooded[i]; // a jungle's grass
+          add(ground, `${bare ? 'g' : id}|${q}`, () => ({ style: shade(bare ? GRASS_RGB : f.color, q) }), x, y);
           continue;
         }
-        add(ground, id, () => ({ f, z: 0 }), x, y, z);
-        if (!canopy && this.q.blend) add(areas, id, () => ({}), x, y, z);
-        if (canopy && legend[id]?.category === 'forest') {
-          const q = Math.round((0.85 + hash(i) * 0.4 + slope * 0.09) * 20) / 20;
-          add(overlay, `c${q}`, () => ({ style: shade(CANOPY_RGB, q), stroke: true }), x, y, z);
+        add(ground, id, () => ({ f }), x, y);
+        if (soft) add(areas, id, () => ({}), x, y, raggedTile);
+        if (canopy && this.wooded[i]) {
+          const q = Math.round((0.85 + hash(i) * 0.4 + light) * 20) / 20;
+          add(overlay, `c${q}`, () => ({ style: shade(CANOPY_RGB, q), stroke: true }), x, y);
           continue;
         }
-        const light = Math.round((ez * 0.03 + slope * 0.09) * 100) / 100;
-        if (light !== 0) {
-          add(overlay, `l${light}`, () => ({
-            style: light > 0 ? `rgba(255,255,255,${light})` : `rgba(0,0,0,${-light})`,
-          }), x, y, z);
+        const step = Math.round(light * 25) / 25; // few levels: each is one more blurred fill
+        if (step !== 0) {
+          add(overlay, `l${step}`, () => ({
+            style: step > 0 ? `rgba(255,240,160,${step * 0.7})` : `rgba(16,24,34,${-step * 0.8})`, light: true,
+          }), x, y);
         }
       }
       for (const g of ground.values()) {
         let style = g.style;
         if (g.f) {
-          if (g.f.z !== g.z) {
+          if (!g.f.placed) {
             // Texture space (texels) -> world tiles -> this canvas.
             const a = k * g.f.unit;
             g.f.pattern.setTransform(new DOMMatrix([a, a / 2, -a, a / 2, -u0 * k, -v0 * k]));
-            g.f.z = g.z;
+            g.f.placed = true;
           }
           style = g.f.pattern;
         }
@@ -417,9 +480,13 @@ export class Renderer {
       }
     }
     if (areas.size > 1) this.#blendTerrains(ctx, k, u0, v0, areas, texels);
+    // Slopes shade into each other instead of tile by tile (hard edges without canvas filters).
+    const blurred = soft && 'filter' in ctx;
     for (const g of overlay.values()) {
       ctx.fillStyle = g.style;
+      if (g.light && blurred) ctx.filter = `blur(${Math.max(1, k * 0.3)}px)`;
       ctx.fill(g.path);
+      if (blurred) ctx.filter = 'none';
       if (g.stroke) {
         ctx.strokeStyle = g.style;
         ctx.stroke(g.path);
@@ -429,7 +496,8 @@ export class Renderer {
 
   // Soft edges between terrains: each terrain is painted again through a blurred
   // mask of its tiles, so it fades into its neighbours instead of a tile zigzag.
-  // The game uses blend masks per neighbour layout; this is a cheaper look-alike.
+  // The game uses blend masks per neighbour layout; this is a cheaper look-alike,
+  // with borders that stray from the tiles' (see ragged in relief.js).
   // Without canvas filters (older Safari) the edges simply stay hard.
   #blendTerrains(ctx, k, u0, v0, areas, texels) {
     const { width: w, height: h } = ctx.canvas;
@@ -721,6 +789,7 @@ export class Renderer {
 
   /** Draws the frame; `pointer` (CSS px) shows the rally flag of the building under it. */
   draw(state, { pointer = null } = {}) {
+    state = this.#apart(state);
     const { ctx } = this;
     const s = this.cam.scale;
     const { w, h } = this.view;
@@ -752,7 +821,7 @@ export class Renderer {
       if (r.category === 'tree' && !detail) continue; // forest terrain already reads as forest
       if (gone && state.t >= r.stumpUntil) continue;
       if (r.category === 'fish' && !detail) continue;
-      items.push({ depth: r.x + r.y, draw: () => (gone ? this.#drawStump(r) : r.category === 'fish' ? this.#drawFish(r, state.t) : this.#drawResource(r, detail)) });
+      items.push({ depth: r.x + r.y, draw: () => (gone ? this.#drawStump(r) : r.cutAt + TREE_FALL_MS <= state.t && this.#drawFelled(r) ? null : r.category === 'fish' ? this.#drawFish(r, state.t) : this.#drawResource(r, detail)) });
     }
     if (detail) {
       for (const d of this.replay.decorations) {
@@ -769,7 +838,9 @@ export class Renderer {
         draw: () => {
           this.top = Infinity;
           this.#drawBuilding(bd, it.progress, state, it.planned);
+          if (detail && !it.planned && it.health != null) this.#drawFire(bd, it.health / Math.max(0.05, it.progress), state.t);
           if (bd.locks && this.replay.gateLocked(bd, state.t)) this.#drawLock(bd);
+          if (detail && bd.inside && this.replay.insideOf(bd, state.t)) this.#drawGarrisonFlag(bd, state.t);
           this.#queueBar(it.health, bd.x, bd.y, bd.size, flat || bd.size <= 1);
         },
       });
@@ -777,26 +848,42 @@ export class Renderer {
     for (const bd of state.ruins ?? []) {
       if (!inView(bd.x, bd.y)) continue;
       items.push({ depth: -Infinity, draw: () => this.#drawRuin(bd, state) });
+      const since = (state.t - bd.removedAt) / DUST_MS;
+      if (detail && this.q.effects && since >= 0 && since < 1 && !/Farm/.test(this.replay.objectName(bd.typeId))) {
+        items.push({ depth: bd.x + bd.y + bd.size, draw: () => {
+          const [x, y] = this.toScreen(bd.x, bd.y);
+          drawDust(ctx, x, y - s * 0.3, s * Math.max(1, bd.size * 0.8), since, bd.x + bd.y);
+          ctx.globalAlpha = 1;
+        } });
+      }
     }
     for (const u of state.units) {
       if (!inView(u.x, u.y) || !this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
+      if (u.flying) {
+        // Over everything; from afar they would only be noise.
+        if (detail) items.push({ depth: Infinity, draw: () => this.#drawBird(u) });
+        continue;
+      }
       items.push({
-        depth: u.x + u.y,
+        // Whoever lies on the ground goes under those still standing there.
+        depth: u.x + u.y - (u.fading == null ? 0 : 0.6),
         draw: () => {
           this.top = Infinity;
           this.#drawUnit(u, state, detail);
-          if (!u.fading) this.#queueBar(u.health, u.x, u.y, 0, false);
+          if (u.fading == null) this.#queueBar(u.health, u.x, u.y, 0, false);
         },
       });
     }
     this.walls = null; // wall shapes depend on this frame's neighbours
     this.bars = detail && this.healthBars !== 'off' ? [] : null;
-    items.sort((a, z) => a.depth - z.depth);
+    items.sort((a, z) => (a.depth === z.depth ? 0 : a.depth - z.depth));
 
     // Orders on the ground, under everything else.
     for (const u of state.units) {
       if (u.moving && !u.trip && u.unit.player > 0 && inView(u.x, u.y)) this.#drawPath(u, state);
     }
+    const hit = pointer && this.pick(state, pointer.x, pointer.y);
+    if (hit && detail) this.#drawOutline(hit);
     for (const it of items) it.draw();
     if (detail) this.#drawHidden(state, inView);
     if (detail) this.#drawShots(state, inView, fog);
@@ -807,10 +894,109 @@ export class Renderer {
     for (const f of this.replay.flaresAt(state.t, this.fogPlayer)) {
       if (inView(f.x, f.y)) this.#drawFlare(ctx, ...this.toScreen(f.x, f.y), Math.max(14, s * 1.6), f);
     }
-    if (pointer) {
-      const hit = this.pick(state, pointer.x, pointer.y);
-      if (hit?.kind === 'building') this.#drawRally(hit.building, state);
+    if (hit?.kind === 'building') this.#drawRally(hit.building, state);
+  }
+
+  // What is under the pointer, marked on the ground like a selection in the game:
+  // a ring around a unit's feet, the footprint of a building.
+  #drawOutline(hit) {
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const trace = () => {
+      ctx.beginPath();
+      if (hit.kind === 'unit') {
+        const [x, y] = this.toScreen(hit.x, hit.y);
+        // Tiles are twice as wide as they are tall on screen.
+        const r = Math.max(0.3, (this.replay.game?.units?.[hit.typeId]?.r ?? 0.2) * 1.5) * s * Math.SQRT2;
+        ctx.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2);
+        return;
+      }
+      const o = hit.building ?? hit.mine;
+      const half = (o.size ?? 1) / 2;
+      const corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
+      corners.forEach(([i, j], n) => ctx[n ? 'lineTo' : 'moveTo'](...this.toScreen(o.x + i, o.y + j)));
+      ctx.closePath();
+    };
+    if (hit.kind === 'unit' && (hit.flying || hit.fading != null)) return;
+    ctx.globalAlpha = 1;
+    for (const [color, width] of [['rgba(0,0,0,0.5)', 3], ['#fff', 1.25]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      trace();
+      ctx.stroke();
     }
+  }
+
+  // Someone is garrisoned inside: a small flag of its player waves over it, as in the game.
+  #drawGarrisonFlag(b, t) {
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const [cx, cy] = this.toScreen(b.x, b.y);
+    const x = cx + s * 0.18 * b.size;
+    const top = Number.isFinite(this.top) ? this.top : cy - s * (0.5 + b.size * 0.6);
+    const h = s * 0.75;
+    const y = top + h * 0.6; // its foot on the roof
+    const w = s * 0.55;
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#3b2a1a';
+    ctx.lineWidth = Math.max(1, s / 24);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - h);
+    ctx.stroke();
+    const wave = (i) => Math.sin(t / 220 + (b.id ?? b.x) - i * 1.6) * s * 0.05 * i;
+    const cloth = h * 0.45;
+    ctx.beginPath();
+    ctx.moveTo(x, y - h);
+    for (let i = 1; i <= 4; i++) ctx.lineTo(x + (w * i) / 4, y - h + wave(i / 2));
+    for (let i = 4; i >= 0; i--) ctx.lineTo(x + (w * i) / 4, y - h + cloth + wave(i / 2));
+    ctx.closePath();
+    ctx.fillStyle = this.playerColor(b.player);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // A monk with a relic: the relic goes with it, held in front (its own graphic isn't extracted).
+  #drawCarriedRelic(u) {
+    const f = this.sprites?.frame(this.sprites.gaia(RELIC_TYPE)?.[0]);
+    if (!f) return;
+    const [x, y] = this.toScreen(u.x, u.y);
+    const k = ((2 * this.cam.scale) / this.sprites.tilePx) * 0.5;
+    const { ctx } = this;
+    ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, x - (f.w * k) / 2, y - this.cam.scale * 0.42 - (f.h * k) / 2, f.w * k, f.h * k);
+  }
+
+  // The state with its units apart from each other (spread.js), once per state.
+  #apart(state) {
+    if (this.settled?.of !== state && this.settled?.state !== state) this.settled = { of: state, state: this.spread.apply(state) };
+    return this.settled.state;
+  }
+
+  // Tiles nobody is pushed into: water (land, for ships), trees still up and buildings.
+  #blocker() {
+    const { size, replay } = this;
+    const sides = tileSides(replay.data.map, replay.legend.terrain);
+    const until = new Float64Array(size * size); // when the last tree or building on it goes
+    const from = new Float64Array(size * size).fill(Infinity);
+    const put = (i, t0, t1) => {
+      from[i] = Math.min(from[i], t0);
+      until[i] = Math.max(until[i], t1);
+    };
+    for (const r of replay.resources) if (r.category === 'tree') put(Math.floor(r.y) * size + Math.floor(r.x), 0, r.depletedAt);
+    for (const b of replay.buildings) {
+      if (/Farm|Fish Trap|Gate|Town Center|Pasture/.test(replay.objectName(b.typeId))) continue; // walked over or under
+      const h = b.size / 2;
+      for (let y = Math.max(0, Math.floor(b.y - h)); y < Math.min(size, b.y + h); y++) {
+        for (let x = Math.max(0, Math.floor(b.x - h)); x < Math.min(size, b.x + h); x++) put(y * size + x, b.startT, b.removedAt);
+      }
+    }
+    return (x, y, unit, t) => {
+      if (x < 0 || y < 0 || x >= size || y >= size) return true;
+      const i = Math.floor(y) * size + Math.floor(x);
+      return sides[i] === (replay.isShip(unit.typeId) ? -1 : 1) || (from[i] <= t && t < until[i]);
+    };
   }
 
   // A health bar over what was just drawn (its sprite's top, from #blit, or the
@@ -844,10 +1030,17 @@ export class Renderer {
 
   // Arrows, stones, bolts and cannonballs in the air, on top of everything: they fly high.
   #drawShots(state, inView, fog) {
-    const shots = this.replay.shotsAt?.(state);
-    if (!shots?.length) return;
+    const { shots, impacts } = this.replay.volleysAt(state);
     const { ctx } = this;
     const s = this.cam.scale;
+    if (this.q.effects) {
+      for (const i of impacts) {
+        if (!inView(i.x, i.y) || !this.#fogShows(fog, i.player, i.x, i.y)) continue;
+        drawImpact(ctx, ...this.toScreen(i.x, i.y), s * (i.big ? 1.1 : 0.7), i.p, i.seed);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (!shots.length) return;
     const point = (a, p) => {
       const x = a.x0 + (a.x1 - a.x0) * p;
       const y = a.y0 + (a.y1 - a.y0) * p;
@@ -991,12 +1184,12 @@ export class Renderer {
     if (!boxes.length) return;
     const fog = this.fog ? this.fogGrid : null;
     for (const u of state.units) {
-      if (!inView(u.x, u.y) || !this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
+      if (u.flying || u.fading != null || !inView(u.x, u.y) || !this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
       const [x, y] = this.toScreen(u.x, u.y);
       const mid = y - s * 0.4;
       const depth = u.x + u.y;
       if (boxes.some((bx) => depth < bx.depth && x > bx.x0 && x < bx.x1 && mid > bx.y0 && mid < bx.y1)) {
-        this.#drawUnit({ ...u, fading: (u.fading ?? 1) * 0.45 }, state, true);
+        this.#drawUnit({ ...u, ghost: 0.45 }, state, true);
       }
     }
   }
@@ -1101,8 +1294,13 @@ export class Renderer {
     return /^Cliff/.test(this.replay.objectName(o.type_id));
   }
 
-  #alpha(player, state, fading = 1) {
-    return (state.resigned.has(player) ? 0.4 : 1) * fading;
+  #alpha(player, state, k = 1) {
+    return (state.resigned.has(player) ? 0.4 : 1) * k;
+  }
+
+  // Fallen units lie there a while before they fade; those behind a building show faintly.
+  #unitAlpha(u, state) {
+    return this.#alpha(u.unit.player, state, u.fading != null ? Math.min(1, u.fading * 2.5) : u.ghost ?? 1);
   }
 
   #drawResource(r, detail) {
@@ -1183,14 +1381,18 @@ export class Renderer {
     this.ctx.fill();
   }
 
+  // A tree already chopped down, lying there until its wood runs out. False without its sprite.
+  #drawFelled(r) {
+    const keys = this.sprites?.gaia(FELLED[treeKind(this.replay.objectName(r.type_id))]);
+    return !!keys?.length && this.#blit(keys[Math.floor(hash(r.id) * keys.length)], ...this.toScreen(r.x, r.y), null);
+  }
+
   // A felled tree leaves a stump.
   #drawStump(r) {
     const { ctx } = this;
     const s = this.cam.scale;
     const [x, y] = this.toScreen(r.x, r.y);
-    const name = this.replay.objectName(r.type_id);
-    const kind = /Lush Bamboo/.test(name) ? 'lush' : /Bamboo/.test(name) ? 'bamboo' : /Baobab/.test(name) ? 'baobab' : 'tree';
-    const keys = this.sprites?.gaia(STUMP[kind]);
+    const keys = this.sprites?.gaia(STUMP[treeKind(this.replay.objectName(r.type_id))]);
     if (keys?.length && this.#blit(keys[Math.floor(hash(r.id) * keys.length)], x, y, null)) return;
     ctx.fillStyle = '#4a321c';
     ctx.beginPath();
@@ -1223,8 +1425,9 @@ export class Renderer {
     const bottom = P(b.x + half, b.y + half);
     const left = P(b.x - half, b.y + half);
     const lift = body * s;
-    const poly = (pts, fill) => {
+    const poly = (pts, fill, stroke = ctx.strokeStyle) => {
       ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
@@ -1239,25 +1442,25 @@ export class Renderer {
     ctx.lineWidth = Math.max(1, s / 24);
 
     if (this.replay.objectName(b.typeId) === 'Farm') {
-      // Farms are flat plots: tilled soil with a player-colored border.
-      const soil = this.#farmFill(z);
-      if (soil && progress < 1) ctx.globalAlpha *= 0.4 + progress * 0.6;
-      poly([top, right, bottom, left], soil ?? (progress < 1 ? '#8a6a3c' : '#9c7a3c'));
-      ctx.globalAlpha = this.#alpha(b.player, state);
-      ctx.strokeStyle = this.playerColor(b.player);
-      ctx.lineWidth = Math.max(1, s / 16);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(60,40,20,0.35)';
-      ctx.lineWidth = 1;
-      for (let i = 1; i < (soil ? 0 : 4); i++) {
-        const k = i / 4;
-        const a1 = [top[0] + (left[0] - top[0]) * k, top[1] + (left[1] - top[1]) * k];
-        const a2 = [right[0] + (bottom[0] - right[0]) * k, right[1] + (bottom[1] - right[1]) * k];
+      // Farms are flat plots over the ground's slopes: tilled soil with a thin player-colored
+      // border (ours: in the game only selecting them tells whose they are).
+      const soil = this.#groundFill(progress < 1 ? FARM_STAGES[Math.min(2, Math.floor(progress * 3))] : FARM_TERRAIN);
+      const edge = this.#plot(b);
+      ctx.strokeStyle = 'rgba(60,40,20,0.5)';
+      poly(edge, soil ?? (progress < 1 ? '#8a6a3c' : '#9c7a3c'));
+      if (!soil) {
+        // Furrows, without the game's texture.
+        ctx.strokeStyle = 'rgba(60,40,20,0.35)';
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(a1[0], a1[1]);
-        ctx.lineTo(a2[0], a2[1]);
+        for (let i = 1; i < 4; i++) {
+          ctx.moveTo(top[0] + ((left[0] - top[0]) * i) / 4, top[1] + ((left[1] - top[1]) * i) / 4);
+          ctx.lineTo(right[0] + ((bottom[0] - right[0]) * i) / 4, right[1] + ((bottom[1] - right[1]) * i) / 4);
+        }
         ctx.stroke();
       }
+      ctx.globalAlpha *= 0.55;
+      poly(edge, 'transparent', this.playerColor(b.player));
       ctx.globalAlpha = 1;
       return;
     }
@@ -1286,20 +1489,63 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  // The game's farm texture, laid on the ground in screen space (null if not loaded).
-  #farmFill(z) {
-    const tex = this.textures?.get(FARM_TERRAIN);
+  // A ground texture of the game, laid on the ground in screen space (null if not loaded).
+  #groundFill(terrainId) {
+    const tex = this.textures?.get(terrainId);
     if (!tex) return null;
-    this.farmPattern ??= this.ctx.createPattern(this.#scaledTexture(tex, 32), 'repeat');
+    let pattern = this.groundPatterns.get(terrainId);
+    if (!pattern) {
+      pattern = this.ctx.createPattern(this.#scaledTexture(tex, 32), 'repeat');
+      this.groundPatterns.set(terrainId, pattern);
+    }
     const s = this.cam.scale;
     const { w, h } = this.view;
     const a = s / 32;
-    this.farmPattern.setTransform(new DOMMatrix([a, a / 2, -a, a / 2, w / 2 - this.cam.u * s, h / 2 - (z + this.cam.v) * s]));
-    return this.farmPattern;
+    pattern.setTransform(new DOMMatrix([a, a / 2, -a, a / 2, w / 2 - this.cam.u * s, h / 2 - this.cam.v * s]));
+    return pattern;
+  }
+
+  // Screen points around a building's footprint, tile by tile so it follows the slopes.
+  #plot(b) {
+    const h = b.size / 2;
+    const n = Math.max(1, Math.round(b.size));
+    const points = [];
+    for (const [x, y, dx, dy] of [[-h, -h, 1, 0], [h, -h, 0, 1], [h, h, -1, 0], [-h, h, 0, -1]]) {
+      for (let i = 0; i < n; i++) points.push(this.toScreen(b.x + x + (dx * i * b.size) / n, b.y + y + (dy * i * b.size) / n));
+    }
+    return points;
+  }
+
+  // A damaged building burns, more the fewer hit points it has left.
+  #drawFire(b, health, t) {
+    const level = this.q.effects ? fireLevel(health) : 0;
+    if (!level || NO_FIRE.test(this.replay.objectName(b.typeId))) return;
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const [x, y] = this.toScreen(b.x, b.y);
+    const seed = b.id ?? b.x * 131 + b.y;
+    const high = Math.min(Number.isFinite(this.top) ? y - this.top : b.size * s, b.size * s * 1.3);
+    for (let i = 0; i < (b.size > 2 ? level * 2 - 1 : level); i++) {
+      const fx = x + (hash(seed * 7 + i * 31) - 0.5) * b.size * s * 0.9;
+      const fy = y - high * (0.12 + 0.45 * hash(seed * 13 + i * 17));
+      const size = s * (0.45 + level * 0.18) * (b.size > 1 ? 1 : 0.7);
+      drawSmoke(ctx, fx, fy - size * 0.5, size * 0.75, t, seed + i, 0.4 + level * 0.2);
+      drawFlames(ctx, fx, fy, size, t, seed + i);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // What a deleted building leaves: the game's rubble, or a low heap of stones.
   #drawRuin(b, state) {
+    const soil = this.replay.objectName(b.typeId) === 'Farm' && this.#groundFill(DEAD_FARM_TERRAIN);
+    if (soil) {
+      this.ctx.fillStyle = soil;
+      this.ctx.beginPath();
+      this.#plot(b).forEach(([x, y], i) => (i ? this.ctx.lineTo(x, y) : this.ctx.moveTo(x, y)));
+      this.ctx.closePath();
+      this.ctx.fill();
+      return;
+    }
     if (this.sprites && this.q.rubble && this.cam.scale >= DETAIL_SCALE) {
       const civ = this.#civ(b.player);
       const key = civ != null && this.sprites.rubble(civ, b.drawAs ?? b.typeId, this.replay.ageAt(b.player, state.t));
@@ -1396,14 +1642,57 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
+  // A fallen unit drops to one side and stays there; machines and ships sink into the ground
+  // or the water. The death animations are not in our sprites.
   #drawUnit(u, state, detail) {
+    if (u.fading == null || !detail) {
+      this.#drawStanding(u, state, detail);
+      if (u.relic && detail) this.#drawCarriedRelic(u);
+      return;
+    }
+    const { ctx } = this;
+    const [x, y] = this.toScreen(u.x, u.y);
+    const p = Math.min(1, ((1 - u.fading) * FALLEN_MS) / DROP_MS);
+    const typeId = u.typeId ?? u.unit.typeId;
+    ctx.save();
+    if (this.replay.isShip(typeId) || MACHINES.has(this.replay.game?.units?.[typeId]?.class)) {
+      const s = this.cam.scale;
+      ctx.beginPath();
+      ctx.rect(x - s * 4, y - s * 6, s * 8, s * 6.4);
+      ctx.clip();
+      ctx.translate(0, (1 - u.fading) * s * 1.6);
+    } else {
+      const side = hash(u.unit.id ?? u.unit.spawnT) < 0.5 ? -1 : 1;
+      ctx.translate(x, y);
+      ctx.scale(1, 1 - 0.35 * p); // seen from above, a body lying down is flatter
+      ctx.rotate(side * p * p * 1.45);
+      ctx.translate(-x, -y);
+    }
+    this.#drawStanding(u, state, detail);
+    ctx.restore();
+  }
+
+  #drawBird(u) {
+    const keys = this.sprites?.gaia(u.typeId);
+    if (!keys?.length) return;
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const [gx, gy] = this.toScreen(u.x, u.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.beginPath();
+    ctx.ellipse(gx - s * 0.6, gy + s * 0.2, s * 0.22, s * 0.08, 0, 0, Math.PI * 2);
+    ctx.fill();
+    this.#blit(keys[this.#angleIndex(u.unit, u, keys.length)], gx, gy - BIRD_HEIGHT * s, null);
+  }
+
+  #drawStanding(u, state, detail) {
     if (detail && this.sprites && this.#spriteUnit(u, state)) return;
     const { ctx } = this;
     const s = this.cam.scale;
     const [x, y] = this.toScreen(u.x, u.y);
     const gaia = u.unit.player === 0;
     const color = this.playerColor(u.unit.player);
-    ctx.globalAlpha = this.#alpha(u.unit.player, state, u.fading ?? 1);
+    ctx.globalAlpha = this.#unitAlpha(u, state);
     if (!detail) {
       const r = gaia ? 1.5 : 2.5;
       ctx.fillStyle = color;
@@ -1488,7 +1777,9 @@ export class Renderer {
   }
 
   // Animation frame at time t (`period` ms per frame); lower qualities skip frames.
-  #cycle(frames, t, period) {
+  // `seed`: each unit at its own moment of it, or crowds would march and chop in step.
+  #cycle(frames, t, period, seed = 0) {
+    t += (seed % 97) * 53;
     const step = Math.min(this.q.frameStep, frames.length);
     const count = Math.ceil(frames.length / step);
     return frames[(Math.floor(t / (period * step)) % count) * step];
@@ -1532,16 +1823,88 @@ export class Renderer {
     const keyOf = (key) => (Array.isArray(key) ? key[shape] ?? key[0] : key);
     if (parts.some(([key]) => !this.sprites.frame(keyOf(key)))) return true;
     const color = this.playerColor(b.player);
-    // Foundations show the finished building faded until construction ends.
-    this.ctx.globalAlpha = this.#alpha(b.player, state) * (planned ? 0.2 : progress < 1 ? 0.45 + progress * 0.3 : 1);
+    // Planned, a ghost of the finished building; going up, it rises from the ground.
+    const rising = !planned && progress < 1;
+    if (rising) this.#buildingSite(b, parts.map(([key, dx, dy, ox = 0, oy = 0]) => [keyOf(key), dx, dy, ox, oy]), progress, state);
+    this.ctx.globalAlpha = this.#alpha(b.player, state) * (planned ? 0.2 : 1);
     for (const [key, dx, dy, ox = 0, oy = 0] of parts) {
       // Annex offsets (town center parts) are in game tiles; the engine's map is
       // turned (see orientation.js), so game (dx, dy) is (dy, -dx) here.
       const [sx, sy] = this.toScreen(b.x + dy, b.y - dx);
       this.#blit(keyOf(key), sx, sy, color, ox, oy);
     }
+    if (rising) {
+      this.ctx.restore();
+      this.#scaffold(b, progress);
+      this.top = Infinity; // its health bar over the site, not over a roof still to come
+    }
     this.ctx.globalAlpha = 1;
     return true;
+  }
+
+  // Bare earth under a building going up; then clips to the part of it built so far
+  // (until ctx.restore()). The game's own stages of construction are not in our sprites.
+  #buildingSite(b, parts, progress, state) {
+    const { ctx } = this;
+    const k = (2 * this.cam.scale) / this.sprites.tilePx;
+    const plot = this.#plot(b);
+    ctx.save();
+    ctx.globalAlpha = this.#alpha(b.player, state) * 0.85;
+    ctx.fillStyle = this.#groundFill(SITE_TERRAIN) ?? '#8a6a3c';
+    ctx.beginPath();
+    plot.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.fill();
+    let top = Infinity;
+    for (const [key, dx, dy, , oy] of parts) {
+      top = Math.min(top, this.toScreen(b.x + dy, b.y - dx)[1] + (oy - this.sprites.frame(key).ay) * k);
+    }
+    // Cut level with the ground, not across the screen: what is inside a box as high as
+    // the walls are by now, a little wider than the plot for what sticks out of it.
+    const h = (b.size / 2) * 1.12;
+    const corner = (x, y) => this.toScreen(b.x + x, b.y + y);
+    const [west, south, east, north] = [corner(-h, h), corner(h, h), corner(h, -h), corner(-h, -h)];
+    const rise = (north[1] - top + this.cam.scale) * (0.08 + progress * 0.92);
+    ctx.beginPath();
+    ctx.moveTo(west[0], west[1]);
+    ctx.lineTo(south[0], south[1] + this.cam.scale * 0.3);
+    ctx.lineTo(east[0], east[1]);
+    ctx.lineTo(east[0], east[1] - rise);
+    ctx.lineTo(north[0], north[1] - rise);
+    ctx.lineTo(west[0], west[1] - rise);
+    ctx.closePath();
+    ctx.clip();
+  }
+
+  // Poles and planks around what is built so far.
+  #scaffold(b, progress) {
+    if (b.size < 2) return;
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const h = b.size / 2 - 0.1;
+    const corners = [[-h, h], [h, h], [h, -h]].map(([x, y]) => this.toScreen(b.x + x, b.y + y));
+    const rise = Math.min(b.size * 0.75, 0.6 + progress * b.size * 0.75) * s;
+    const line = (x0, y0, x1, y1) => {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    };
+    ctx.lineCap = 'round';
+    for (const [color, width] of [['rgba(40,26,12,0.9)', Math.max(2, s / 12)], ['#9a7442', Math.max(1, s / 22)]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      corners.forEach(([x, y], i) => {
+        line(x, y, x, y - rise);
+        const next = corners[i + 1];
+        if (!next) return;
+        const mx = (x + next[0]) / 2;
+        const my = (y + next[1]) / 2;
+        line(mx, my, mx, my - rise);
+        for (const k of [0.45, 0.85]) line(x, y - rise * k, next[0], next[1] - rise * k);
+      });
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
   }
 
   // Screen direction as one of `count` angles like the game's sprites: 0 = facing right, turning clockwise.
@@ -1563,25 +1926,28 @@ export class Renderer {
 
   #spriteUnit(u, state) {
     const unit = u.unit;
-    const typeId = u.typeId ?? unit.typeId; // upgrades (Knight -> Cavalier) change it over time
+    let typeId = u.typeId ?? unit.typeId; // upgrades (Knight -> Cavalier) change it over time
+    if (typeId === CART_EMPTY && u.loaded) typeId = CART_FULL;
     const color = unit.player > 0 ? this.playerColor(unit.player) : null;
     const [sx, sy] = this.toScreen(u.x, u.y);
-    this.ctx.globalAlpha = this.#alpha(unit.player, state, u.fading ?? 1);
+    this.ctx.globalAlpha = this.#unitAlpha(u, state);
+    const at = u.fading == null ? state.t : unit.removedAt; // the fallen keep facing the same way
+    const seed = unit.id ?? unit.spawnT;
     let ok = false;
     if (unit.player === 0) {
       const keys = this.#animalLook(unit, typeId, state.t);
-      if (keys?.length) ok = this.#blit(keys[this.#angleIndex(unit, { t: state.t, dir: u.dir }, keys.length)], sx, sy, GAIA_TINT);
+      if (keys?.length) ok = this.#blit(keys[this.#angleIndex(unit, { t: at, dir: u.dir }, keys.length)], sx, sy, GAIA_TINT);
     } else {
       const civ = this.#civ(unit.player);
-      const job = this.q.jobs && this.#villagerJob(unit, state.t);
+      const job = this.q.jobs && u.fading == null && this.#villagerJob(unit, state.t);
       if (job) {
         // With a load on the way to the drop site (builders carry nothing); a
         // hunter shoots the animal until it is down, then cuts it up.
         const shooting = !u.moving && job.attack && this.replay.shootsPreyAt?.(unit, state.t);
         const anim = u.loaded && job.carry ? job.carry : u.moving ? job.walk : shooting ? job.attack : job.task;
         if (anim) {
-          const frames = anim[this.#angleIndex(unit, { t: state.t, dir: u.dir }, anim.length)];
-          ok = this.#blit(this.#cycle(frames, state.t, u.moving ? 110 : 160), sx, sy, color);
+          const frames = anim[this.#angleIndex(unit, { t: at, dir: u.dir }, anim.length)];
+          ok = this.#blit(this.#cycle(frames, state.t, u.moving ? 110 : 160, seed), sx, sy, color);
           this.ctx.globalAlpha = 1;
           if (ok) return true;
         }
@@ -1589,7 +1955,7 @@ export class Renderer {
       // Herdables a player took (sheep, turkeys...) keep their animal sprite, in the player's colour.
       const herd = typeId != null && !this.sprites.unit(civ, typeId) && this.#animalLook(unit, typeId, state.t);
       if (herd?.length) {
-        ok = this.#blit(herd[this.#angleIndex(unit, { t: state.t, dir: u.dir }, herd.length)], sx, sy, color);
+        ok = this.#blit(herd[this.#angleIndex(unit, { t: at, dir: u.dir }, herd.length)], sx, sy, color);
         this.ctx.globalAlpha = 1;
         return ok;
       }
@@ -1598,16 +1964,19 @@ export class Renderer {
         ?? this.sprites.unit(civ, CLASS_STAND_IN[unitClass] ?? 74)
         ?? this.sprites.unit(civ, 83);
       if (set) {
+        // Fighting, it faces its enemy, strikes and waits for its next blow.
+        const swing = !u.moving && u.fading == null && unit.activityAt(state.t) === 'attack' ? this.replay.swingAt?.(unit, state.t) : null;
+        const dir = u.dir ?? swing?.dir;
         if (set.sails) {
-          ok = this.#spriteShip(set, this.#angleIndex(unit, { t: state.t, dir: u.dir }, set.idle.length), sx, sy, color);
+          ok = this.#spriteShip(set, this.#angleIndex(unit, { t: at, dir }, set.idle.length), sx, sy, color);
         } else if (u.moving && set.walk) {
-          const frames = set.walk[this.#angleIndex(unit, { t: state.t, dir: u.dir }, set.walk.length)];
-          ok = this.#blit(this.#cycle(frames, state.t, 110), sx, sy, color);
-        } else if (this.q.jobs && set.attack && unit.activityAt(state.t) === 'attack') {
-          const frames = set.attack[this.#angleIndex(unit, { t: state.t, dir: u.dir }, set.attack.length)];
-          ok = this.#blit(this.#cycle(frames, state.t, 140), sx, sy, color);
+          const frames = set.walk[this.#angleIndex(unit, { t: at, dir: u.dir }, set.walk.length)];
+          ok = this.#blit(this.#cycle(frames, state.t, 110, seed), sx, sy, color);
+        } else if (this.q.jobs && set.attack && swing && (!set.idle || swing.ms < set.attack[0].length * SWING_FRAME_MS)) {
+          const frames = set.attack[this.#angleIndex(unit, { t: at, dir }, set.attack.length)];
+          ok = this.#blit(frames[Math.min(frames.length - 1, Math.floor(swing.ms / SWING_FRAME_MS))], sx, sy, color);
         } else if (set.idle) {
-          ok = this.#blit(set.idle[this.#angleIndex(unit, { t: state.t, dir: u.dir }, set.idle.length)], sx, sy, color);
+          ok = this.#blit(set.idle[this.#angleIndex(unit, { t: at, dir }, set.idle.length)], sx, sy, color);
         }
       }
     }
@@ -1668,9 +2037,17 @@ export class Renderer {
       ctx.fillRect(m.ox + (u + this.size) * m.s - r, m.oy + (v + this.elevPad) * m.s - r, r * 2, r * 2);
     };
     const fog = this.#fogFor(state.t);
+    for (const r of this.marked) {
+      const at = r.moves ? relicAt(r, state.t) : r;
+      if (at.hidden || r.depletedAt <= state.t) continue;
+      if (!fog || this.#fogAt(fog, at.x, at.y)) dot(at.x, at.y, MINIMAP_RESOURCES[r.category], r.category === 'relic' ? 1.75 : 1.25);
+    }
+    // Buildings at their size (never smaller than a dot): town centers and castles stand out, walls are lines.
     for (const it of state.buildings) {
       const bd = it.building;
-      if (this.#fogShows(fog, bd.player, bd.x, bd.y, true)) dot(bd.x, bd.y, this.playerColor(bd.player), 2);
+      const small = bd.size <= 1 || /^(Farm|Fish Trap)$/.test(this.replay.objectName(bd.typeId));
+      const r = small ? 1 : Math.max(1.5, bd.size * m.s * 0.6);
+      if (this.#fogShows(fog, bd.player, bd.x, bd.y, true)) dot(bd.x, bd.y, this.playerColor(bd.player), r);
     }
     for (const u of state.units) {
       if (u.unit.player > 0 && this.#fogShows(fog, u.unit.player, u.x, u.y)) dot(u.x, u.y, this.playerColor(u.unit.player), 1);
@@ -1712,6 +2089,7 @@ export class Renderer {
 
   /** What is under the cursor: a unit first, then a building, then a gold or stone mine. */
   pick(state, sx, sy) {
+    state = this.#apart(state);
     const s = this.cam.scale;
     const reach = Math.max(8, s * 0.5);
     let best = null;
@@ -1719,11 +2097,11 @@ export class Renderer {
     for (const u of state.units) {
       if (!this.#fogShows(fog, u.unit.player, u.x, u.y)) continue;
       const [x, y] = this.toScreen(u.x, u.y);
-      const d = Math.hypot(x - sx, y - s * 0.45 - sy);
+      const d = Math.hypot(x - sx, y - s * (u.flying ? BIRD_HEIGHT : 0.45) - sy);
       if (d < reach && (!best || d < best.d)) best = { d, u };
     }
     if (best) return { kind: 'unit', ...best.u };
-    const [wx, wy] = this.toWorld(sx, sy);
+    const [wx, wy] = this.toGround(sx, sy);
     const hit = state.buildings.find(({ building: b }) => this.#fogShows(fog, b.player, b.x, b.y, true)
       && Math.abs(b.x - wx) <= b.size / 2 + 0.5 && Math.abs(b.y - wy) <= b.size / 2 + 0.5);
     if (hit) return { kind: 'building', ...hit };

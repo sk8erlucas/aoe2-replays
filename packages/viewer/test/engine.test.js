@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { Replay, Unit, wallTiles } from '../src/engine.js';
+import { FALLEN_MS, SWING_LEAD_MS } from '../src/palette.js';
 import { formatTime } from '../src/time.js';
 
 function replayData(timeline, extra = {}) {
@@ -151,6 +152,30 @@ test('a mine runs down while it is mined', () => {
   assert.ok(gold.depletedAt < 600_000);
   assert.equal(left(600_000), 0);
   assert.equal(r.resourceLeftAt(stone, 600_000), 350);
+});
+
+test('a tree is cut from the first chop, and gone when its wood is', () => {
+  const r = new Replay({
+    game: { duration_ms: 900_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 1, start: { x: 10, y: 10 } }] },
+    map: { size: 40, terrain: [], elevation: [] },
+    initial_objects: [
+      { id: 101, player: 1, type_id: 83, x: 10, y: 20 },
+      { id: 300, player: 0, type_id: 349, x: 20, y: 20 },
+      { id: 301, player: 0, type_id: 349, x: 38, y: 38 },
+      { id: 302, player: 0, type_id: 1056, x: 30, y: 10 },
+    ],
+    timeline: [{ t: 1000, type: 'ORDER', player: 1, object_ids: [101], target_id: 300, x: 20, y: 20 }],
+    chat: [],
+    legend: { objects: {
+      83: { name: 'Villager', category: 'unit' }, 349: { name: 'Tree', category: 'tree' }, 1056: { name: 'Falcon', category: 'animal' },
+    } },
+  });
+  const [cut, other] = r.resources;
+  assert.ok(cut.cutAt > 5_000 && cut.cutAt < 30_000, `once it got there: ${cut.cutAt}`);
+  assert.ok(cut.depletedAt > cut.cutAt + 60_000);
+  assert.equal(other.cutAt, Infinity);
+  const falcon = (t) => r.stateAt(t).units.find((u) => u.unit.id === 302);
+  assert.ok(falcon(5_000).flying && falcon(5_000).x !== falcon(9_000).x, 'birds fly by themselves');
 });
 
 const SAMPLE = new URL('../../../fixtures/sample.json', import.meta.url);
@@ -451,7 +476,7 @@ test('deleted units fade out and deleted buildings become ruins', () => {
   const after = r.stateAt(6_000);
   assert.ok(before.units.some((u) => u.unit.id === 301));
   assert.ok(after.units.find((u) => u.unit.id === 301)?.fading < 1);
-  assert.ok(!r.stateAt(8_000).units.some((u) => u.unit.id === 301));
+  assert.ok(!r.stateAt(5_000 + FALLEN_MS).units.some((u) => u.unit.id === 301));
   assert.equal(r.log.find((l) => l.kind === 'delete')?.amount, 2);
   assert.ok(!after.buildings.some((b) => b.building.id === 302));
   assert.deepEqual(after.ruins.map((b) => b.id), [302]);
@@ -545,7 +570,7 @@ test('a unit last sent to attack and never ordered again falls, and fades out', 
   assert.equal(m.removedAt, 25_000);
   const fading = r.stateAt(26_000).units.find((u) => u.unit === m);
   assert.ok(fading && fading.fading > 0 && fading.fading < 1);
-  assert.ok(!r.stateAt(30_000).units.some((u) => u.unit === m));
+  assert.ok(!r.stateAt(25_000 + FALLEN_MS).units.some((u) => u.unit === m));
 });
 
 const DEER = [{ id: 402, player: 0, type_id: 1060, class_id: 58, x: 22, y: 20 }];
@@ -1918,6 +1943,14 @@ test('a trebuchet boulder flies all the way, and packing stops the shots', () =>
   const flying = shots(r, 120_000, 130_000);
   assert.ok(flying.length > 0 && flying.every((s) => s.kind === 'boulder'));
   assert.ok(flying.some((s) => s.p > 0.9), 'lands before it vanishes');
+  const impacts = [];
+  for (let t = 120_000; t < 130_000; t += 100) impacts.push(...r.volleysAt(r.stateAt(t)).impacts);
+  assert.ok(impacts.length > 0 && impacts.every((i) => i.big && i.p < 1), 'dust where it lands');
+  // Shot from where the renderer shows it, not from where the engine has it.
+  const at = Array.from({ length: 100 }, (_, i) => r.stateAt(120_000 + i * 100)).find((s) => r.shotsAt(s).length);
+  const [plain] = r.shotsAt(at);
+  const [moved] = r.shotsAt({ ...at, apart: new Map([[r.unitById.get(150), { x: 1, y: 0 }]]) });
+  assert.equal(moved.x0, plain.x0 + 1);
   const packed = shoot([{ t: 140_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 }]);
   assert.equal(shots(packed, 150_000, 160_000).length, 0, 'packed: no more shots');
   assert.equal(packed.stateAt(150_000).units.find((s) => s.unit.id === 150)?.typeId, 331);
@@ -3256,6 +3289,27 @@ test('a cart sent to another market goes back and forth, and brings gold home ea
   assert.ok(cart.sold.every(({ gold }) => gold > 20 && gold < 60), JSON.stringify(cart.sold));
 });
 
+test('a cart is loaded only on its way home', () => {
+  const r = caravan([{ t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 }]);
+  const loaded = (t) => !!r.stateAt(t).units.find((s) => s.unit.id === 302).loaded;
+  const [first, second] = r.unitById.get(302).sold;
+  assert.equal(loaded(20_000), false, 'on its first way there');
+  assert.equal(loaded(first.t - 5000), true, 'coming back');
+  assert.equal(loaded(first.t + 5000), false, 'sold, on its way there again');
+  assert.equal(loaded(second.t - 5000), true);
+});
+
+test('who is inside a building counts up to what fits, and only while alive', () => {
+  const r = caravan([]);
+  const market = r.buildingById.get(300);
+  const inside = Array.from({ length: 30 }, () => ({ t0: 1000, t1: 5000, unit: { removedAt: 3000 } }));
+  inside[0].unit.removedAt = Infinity;
+  const castle = { typeId: market.typeId, inside };
+  assert.deepEqual([500, 2000, 4000, 6000].map((t) => r.insideOf(castle, t)), [0, 30, 1, 0]);
+  r.legend.objects[84].name = 'Castle';
+  assert.equal(r.insideOf(castle, 2000), 20);
+});
+
 test('a cart whose market falls on its way back is paid only at another one', () => {
   const r = caravan([
     { t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 },
@@ -3391,4 +3445,34 @@ test('a converted unit goes on under its new player, and is no death', () => {
   const at = now.positionAt(200_000);
   assert.ok(Math.hypot(at.x - 70, at.y - 70) < 0.5, `${at.x},${at.y}`);
   assert.ok(!r.stateAt(100_000).units.some((s) => s.unit === was));
+});
+
+test('between blows a unit waits for its reload, looking at its target', () => {
+  const target = { id: 250, player: 2, type_id: 70, x: 55, y: 50 };
+  const r = battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 55, y: 50 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 280, x: 50, y: 50 }, target],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 280: { speed: 0.6, class: 13, los: 2, train: [], hp: 50, atk: [[3, 1]], reload: 6, range: 7 } } },
+  });
+  const unit = r.unitById.get(150);
+  const swing = r.swingAt(unit, 106_000);
+  assert.ok(swing.dir.dx > 0 && Math.abs(swing.dir.dy) < 0.1);
+  let blows = 0;
+  let launches = 0;
+  let flying = false;
+  let last = swing.ms;
+  for (let t = 106_050; t <= 124_000; t += 50) {
+    const { ms } = r.swingAt(unit, t);
+    if (ms < last) blows++;
+    last = ms;
+    const now = r.shotsAt(r.stateAt(t)).length > 0;
+    if (now && !flying) {
+      launches++;
+      assert.ok(ms >= SWING_LEAD_MS && ms < SWING_LEAD_MS + 100, `the stone leaves mid swing: ${ms}`);
+    }
+    flying = now;
+  }
+  assert.equal(blows, 3, 'one every 6 s');
+  assert.equal(launches, 3);
 });

@@ -64,8 +64,8 @@
 
 import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
-  DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
-  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS,
+  DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
+  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, IMPACT_MS, SWING_LEAD_MS,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
@@ -74,6 +74,7 @@ import { stockTimeline } from './economy.js';
 import { NOT_ACTIONS } from './analysis.js';
 import { Crowd, DEFAULT_ROOM } from './crowd.js';
 import { exactBirths } from './births.js';
+import { BIRD_TYPES, birdAt } from './birds.js';
 import { LossLedger, lossIntervals, placeDeaths } from './losses.js';
 
 // How far a villager sent to a taken farm looks for a free one (tiles). Estimated.
@@ -97,6 +98,8 @@ const KEEPS_WORKING = new Set([
   // carry (they go back to work by themselves).
   'SPECIAL', 'TOWN_BELL', 'BACK_TO_WORK',
 ]);
+// Units that fit in the buildings most used to garrison.
+const GARRISON_MAX = [[/^Town Center/, 15], [/^Castle/, 20], [/Tower|^Keep/, 5]];
 // SPECIAL with this order_id and an own building as target: garrison in it.
 const GARRISON_ORDER = 5;
 // SPECIAL with this order_id on a building: take one out of its production
@@ -432,6 +435,8 @@ export class Unit {
     this.garrisoned = undefined;
     this.trade = undefined; // carts and cogs: the route they are on (#trade)
     this.sold = undefined; // carts and cogs: [{ t, gold }] brought home, chronological
+    this.loads = undefined; // carts and cogs: [{ t, full }] goods taken on and sold, chronological
+    this.relicTrips = undefined; // monks: [{ t0, t1 }] while carrying a relic (#carryRelics)
     this.landing = undefined; // a transport told to unload: where, until it gets there
     this.farm = undefined;
     this.placedAt = undefined;
@@ -441,6 +446,7 @@ export class Unit {
     this.unaffordable = undefined;
     this.variant = undefined;
     this.amount = undefined;
+    this.bird = false; // flies on its own (birds.js)
     this.packs = undefined; // trebuchets: [{ t, unpack }] told to pack or unpack, chronological
     this.formations = undefined; // soldiers: [{ t, formation }] picked by its player, chronological
   }
@@ -690,6 +696,7 @@ const BOARDING_SLACK_MS = 20_000;
 const BOARDING_REACH = 6;
 // Ships in a group keep this many times the distance of land units. Estimated.
 const SHIP_SPREAD = 1.6;
+const MAX_HALF_SIZE = 2.5; // tiles: from the centre of the largest building (a wonder) to its side
 const MIN_RELOAD = 0.25; // seconds between hits, at least: a fire ship's
 // Attack ground: it stops this far inside its range of the point (tiles).
 const GROUND_FIRE_MARGIN = 0.5;
@@ -718,6 +725,11 @@ const OPENED_PAIR_REACH = 3;
 // Shorter than this (tiles), a ship and a land unit can't hit each other. Estimated.
 const COAST_REACH = 3;
 const SHIP_NAME = /Ship|Boat|Galley|Galleon|Hulk|Cog|Longboat|Caravel|Dromon|Junk|Canoe|Raft|Carrack|Lou Chuan|Catamaran/;
+
+// How long before t one that shoots every `period` last did, each at its own times.
+function volleyAge(seed, t, period) {
+  return (t + ((seed * 7919) % period)) % period;
+}
 
 export class Replay {
   /**
@@ -1083,6 +1095,7 @@ export class Replay {
         const unit = this.#addUnit(new Unit({ id: o.id, player: o.player, typeId: o.type_id, x: o.x, y: o.y }));
         unit.variant = o.variant; // where it faces, of 16
         unit.amount = o.amount;
+        unit.bird = o.player === 0 && BIRD_TYPES.has(o.type_id);
       } else if (category === 'building') {
         const look = gates.drawAs.get(o);
         const b = this.#addBuilding({ id: o.id, player: o.player, typeId: o.type_id, x: o.x, y: o.y, t: 0, buildTime: 0 });
@@ -1095,7 +1108,7 @@ export class Replay {
         this.decorations.push(o);
       } else {
         const amount = o.amount ?? this.game?.gaia?.[o.type_id] ?? FISH_FOOD[o.type_id] ?? RESOURCE_AMOUNTS[category] ?? Infinity;
-        const r = { ...o, category, remaining: amount, depletedAt: Infinity, stumpUntil: 0 };
+        const r = { ...o, category, remaining: amount, cutAt: Infinity, depletedAt: Infinity, stumpUntil: 0 };
         if (MINES.has(category)) {
           r.amount = amount;
           r.left = []; // [t, amount left, ...] while it is mined (resourceLeftAt)
@@ -2291,6 +2304,8 @@ export class Replay {
       }
       if (trade.back) (unit.sold ??= []).push({ t: now, gold: this.#tradeGold(unit, trade, now) });
       trade.back = !trade.back;
+      // It takes the goods on at the far market and brings them home.
+      (unit.loads ??= []).push({ t: now, full: trade.back });
       if (trade.back && trade.home.removedAt <= now) trade.home = this.#ownNearest(unit, trade.kind, now);
       const to = trade.back ? trade.home : trade.away;
       if (!to || to.removedAt <= now) {
@@ -3626,6 +3641,7 @@ export class Replay {
           own: animal ? undefined : job?.rate, ship: !animal && resource.category === 'fish' && this.isShip(unit.typeId),
         });
         resource.remaining -= rate * (GATHER_STEP_MS / 1000);
+        if (resource.category === 'tree' && resource.cutAt > now) resource.cutAt = now;
         const { left } = resource;
         if (left && (resource.remaining <= 0 || !left.length || now - left[left.length - 2] >= MINE_LOG_MS)) {
           left.push(now, Math.max(0, resource.remaining));
@@ -5131,6 +5147,7 @@ export class Replay {
           move(r, { t: u.removedAt, x: at.x, y: at.y, hidden: false, by: u });
         }
         carrying.set(u, r);
+        (u.relicTrips ??= []).push({ t0: t, t1: u.removedAt });
       } else if (held) {
         const b = this.buildingById.get(e.target_id);
         if (!b || b.player !== u.player || !RELIC_HOLDERS.test(this.objectName(b.typeId))) continue;
@@ -5139,6 +5156,7 @@ export class Replay {
         if (t == null || t >= b.removedAt || t < b.startT + b.buildTime) continue;
         ready.set(u, t);
         held.moves = held.moves.filter((m) => m.by !== u);
+        u.relicTrips.at(-1).t1 = t;
         if (b.removedAt < this.duration) move(held, { t: b.removedAt, x: b.x, y: b.y, hidden: false, in: b });
         const record = { id: held.id, player: u.player, t0: t, t1: b.removedAt };
         this.relics.push(record);
@@ -5175,6 +5193,22 @@ export class Replay {
       if (Math.hypot(at.x - place.x, at.y - place.y) <= reach + RELIC_REACH) return t;
     }
     return null;
+  }
+
+  /** Relics in this monastery at t (estimated). */
+  relicsIn(building, t) {
+    let n = 0;
+    for (const [r, b] of this.relicHolders ?? []) if (b === building && r.t0 <= t && r.t1 > t) n++;
+    return n;
+  }
+
+  /** Units inside a building or a transport at t (estimated, from the garrison orders). */
+  insideOf(place, t) {
+    let n = 0;
+    for (const i of place.inside ?? []) if (i.t0 <= t && t < i.t1 && i.unit.removedAt > t) n++;
+    // Nothing says who didn't fit: never more than the game lets in.
+    const name = n ? this.objectName(place.typeId) : '';
+    return Math.min(n, GARRISON_MAX.find(([type]) => type.test(name))?.[1] ?? Infinity);
   }
 
   /** Relics in a monastery of `player` at t (estimated). */
@@ -5477,16 +5511,25 @@ export class Replay {
       if (u.spawnT > t) continue;
       if (u.removedAt <= t) {
         // Fallen and deleted units fade out instead of vanishing.
-        if ((u.fell || u.deleted) && t < u.removedAt + FADE_MS) {
-          units.push({ unit: u, typeId: u.typeAt(t), ...u.positionAt(t), fading: 1 - (t - u.removedAt) / FADE_MS });
+        if ((u.fell || u.deleted) && t < u.removedAt + FALLEN_MS) {
+          // Where it fell: what was left of its way is not walked.
+          units.push({ unit: u, typeId: u.typeAt(u.removedAt), ...u.positionAt(u.removedAt), moving: false, target: null, fading: 1 - (t - u.removedAt) / FALLEN_MS });
         }
+        continue;
+      }
+      if (u.bird) {
+        const { x0, y0 } = u.path[0];
+        units.push({ unit: u, typeId: u.typeId, ...birdAt({ x: x0, y: y0, id: u.id }, t, this.data.map.size), moving: true, target: null, flying: true, health: null });
         continue;
       }
       if (u.hidden.length && u.hiddenAt(t)) continue; // inside a building
       const at = u.positionAt(t);
       // Back and forth on its route: no line to where it goes.
       if (at.moving && u.sold && u.segmentAt(t).auto) at.trip = true;
-      units.push({ unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) });
+      const state = { unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) };
+      if (u.loads?.findLast((l) => l.t <= t)?.full) state.loaded = true;
+      if (u.relicTrips?.some((r) => r.t0 <= t && t < r.t1)) state.relic = true;
+      units.push(state);
     }
     const buildings = [];
     const ruins = [];
@@ -5515,8 +5558,17 @@ export class Replay {
    * Only how it looks: the hit points they take are worked out in #autoFight.
    */
   shotsAt(state) {
+    return this.volleysAt(state).shots;
+  }
+
+  /**
+   * shotsAt, and where stones landed a moment ago: impacts, each { player, x, y, p
+   * (0..1 of IMPACT_MS), big, seed }.
+   */
+  volleysAt(state) {
     const t = state.t;
     const shots = [];
+    const impacts = [];
     const cell = 4;
     const grid = new Map();
     for (const s of state.units) {
@@ -5526,14 +5578,20 @@ export class Replay {
       grid.get(key).push(s.unit);
     }
     // Shooter-specific volley times, so they don't all fire together.
-    const volley = (seed) => {
-      const phase = (seed * 7919) % FIRE_PERIOD_MS;
-      return t - ((t + phase) % FIRE_PERIOD_MS);
-    };
+    const volley = (seed) => t - volleyAge(seed, t, FIRE_PERIOD_MS);
     const fly = (from, x0, y0, z0, x1, y1, z1, at, kind = 'arrow') => {
       const flight = (Math.hypot(x1 - x0, y1 - y0) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
       const p = (t - at) / Math.max(150, flight);
       if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, kind, seed: at % 997 });
+      const landed = t - at - Math.max(150, flight);
+      if ((kind === 'stone' || kind === 'boulder') && landed >= 0 && landed < IMPACT_MS) {
+        impacts.push({ player: from, x: x1, y: y1, p: landed / IMPACT_MS, big: kind === 'boulder', seed: at % 997 });
+      }
+    };
+    // Where the renderer shows a unit, if it moved it from its place (spread.js).
+    const seen = (u, at) => {
+      const off = state.apart?.get(u);
+      return off ? { x: at.x + off.x, y: at.y + off.y } : at;
     };
     const ordered = new Map(); // building -> its last order
     for (const o of this.buildingShots) {
@@ -5556,7 +5614,8 @@ export class Replay {
         if (Math.hypot(at.x - b.x, at.y - b.y) <= reach + (o.target.size ?? 0) / 2) {
           const arrows = this.#arrows(b, fire, shotT);
           const gap = Math.min(150, FIRE_PERIOD_MS / 2 / arrows);
-          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.shot);
+          const to = seen(o.target, at);
+          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, to.x, to.y, 0.4, shotT + i * gap, fire.shot);
           continue;
         }
       }
@@ -5572,7 +5631,7 @@ export class Replay {
             if (u.hidden.length && u.hiddenAt(shotT)) continue;
             const at = u.positionAt(shotT);
             const d = Math.hypot(at.x - b.x, at.y - b.y);
-            if (d <= reach) near.push({ at, d });
+            if (d <= reach) near.push({ at: seen(u, at), d });
           }
         }
       }
@@ -5586,32 +5645,64 @@ export class Replay {
     }
     for (const s of state.units) {
       const u = s.unit;
-      const ground = this.groundShots.get(u);
-      if (!(u.targets || ground) || s.moving || s.fading != null || u.activityAt(t) !== 'attack') continue;
+      if (!(u.targets || this.groundShots.get(u))) continue;
       const typeId = u.typeAt(t);
       const type = this.game?.units?.[typeId];
       // Rams and monks are of ranged classes but throw nothing.
       if (!RANGED_CLASSES.has(type?.class) || !(type.range > 0)) continue;
-      let o = null;
-      for (const x of u.targets ?? []) if (x.t <= t) o = x;
-      // Its last order may have been to shoot at the ground (#groundFire).
-      for (const g of ground ?? []) if (g.t <= t && (!o || g.t >= o.t)) o = { t: g.t, target: { x: g.x, y: g.y, removedAt: Infinity } };
-      if (!o || o.target.removedAt <= t) continue;
       const kind = this.#shotKind(typeId);
-      const reach = Math.max(RANGED_STOP, this.#reach(u, t)) + (o.target.size ?? 0) / 2 + 1.5;
-      // Slow shots from far (a trebuchet's boulder) are still in the air when the next volley leaves.
-      const last = volley(u.id ?? u.spawnT);
-      const back = Math.ceil(reach / (SHOT_SPEEDS[kind] ?? ARROW_SPEED) * 1000 / FIRE_PERIOD_MS) - 1;
-      for (let k = Math.max(0, back); k >= 0; k--) {
-        const shotT = last - k * FIRE_PERIOD_MS;
-        if (shotT < o.t || u.activityAt(shotT) !== 'attack') continue;
+      const reach = Math.max(RANGED_STOP, this.#reach(u, t)) + 1.5;
+      const period = this.#reloadMs(u, t);
+      const last = t - volleyAge(u.id ?? u.spawnT, t, period);
+      // What left keeps flying whatever happens next: a slow shot from far (a trebuchet's
+      // boulder) can still be in the air when the next one leaves or its target is gone.
+      const flight = ((reach + MAX_HALF_SIZE) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
+      for (let shotT = last - Math.floor((flight + IMPACT_MS) / period) * period; shotT <= last; shotT += period) {
+        if (t - shotT >= flight + IMPACT_MS || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;
+        const o = this.#aimOf(u, shotT);
+        if (!o || o.target.removedAt <= shotT) continue;
         const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
         const from = u.positionAt(shotT);
-        if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > reach) continue;
-        fly(u.player, from.x, from.y, 0.5, at.x, at.y, o.target.size ? 0.6 : 0.4, shotT, kind);
+        if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > reach + (o.target.size ?? 0) / 2) continue;
+        const out = seen(u, from);
+        const to = seen(o.target, at);
+        fly(u.player, out.x, out.y, 0.5, to.x, to.y, o.target.size ? 0.6 : 0.4, shotT, kind);
       }
     }
-    return shots;
+    return { shots, impacts };
+  }
+
+  // What it is attacking at t: { t, target }, the last it was sent to (or went
+  // for on its own), or null. Its last order may be to shoot at the ground (#groundFire).
+  #aimOf(unit, t) {
+    let o = null;
+    for (const x of unit.targets ?? []) if (x.t <= t) o = x;
+    for (const g of this.groundShots.get(unit) ?? []) {
+      if (g.t <= t && (!o || g.t >= o.t)) o = { t: g.t, target: { x: g.x, y: g.y, removedAt: Infinity } };
+    }
+    return o;
+  }
+
+  // Between one blow or shot of a unit and the next, with its player's upgrades.
+  #reloadMs(unit, t) {
+    const type = unit.typeAt(t);
+    const reload = this.#stats(unit.player, type === TREBUCHET_PACKED ? TREBUCHET_UNPACKED : type, t)?.reload;
+    return reload > 0 ? Math.max(MIN_RELOAD, reload) * 1000 : FIRE_PERIOD_MS;
+  }
+
+  /**
+   * A unit standing and attacking at t: how long ago it began its blow (ms; its shot
+   * leaves SWING_LEAD_MS in, see shotsAt) and which way its target is ({ dx, dy }, or
+   * null). Between blows it waits for its reload time, as in the game.
+   */
+  swingAt(unit, t) {
+    const target = this.#aimOf(unit, t)?.target;
+    const at = target && target.removedAt > t ? target.positionAt?.(t) ?? target : null;
+    const from = at && unit.positionAt(t);
+    return {
+      ms: volleyAge(unit.id ?? unit.spawnT, t + SWING_LEAD_MS, this.#reloadMs(unit, t)),
+      dir: at ? { dx: at.x - from.x, dy: at.y - from.y } : null,
+    };
   }
 
   /**

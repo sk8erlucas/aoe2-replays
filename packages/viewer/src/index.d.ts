@@ -90,9 +90,15 @@ export interface State {
     target: { x: number; y: number } | null;
     /** A gatherer walking a load to its drop site and back (estimated); `loaded` on the way there. */
     trip?: boolean;
+    /** Also carts and cogs bringing goods home. */
     loaded?: boolean;
-    /** 1 → 0 while a fallen unit fades out. */
+    /** A monk carrying a relic (estimated). */
+    relic?: boolean;
+    /** 1 → 0 from when a unit falls until its body is gone (FALLEN_MS). */
     fading?: number;
+    /** A bird, up in the air (birds.js); `dir` is where it heads. */
+    flying?: boolean;
+    dir?: { dx: number; dy: number };
     /** Share of its hit points left, 0..1 (estimated, see Replay.healthAt); null for Gaia or without data. */
     health: number | null;
   }>;
@@ -104,6 +110,8 @@ export interface State {
   /** Buildings gone a short while ago (about a minute, or until built over): drawn as rubble. */
   ruins: Building[];
   resigned: Set<number>;
+  /** Set by the renderer: how far it draws each unit from where the engine has it (spread.js). */
+  apart?: Map<Unit, { x: number; y: number }>;
 }
 
 export type Hit =
@@ -206,6 +214,11 @@ export interface Cancelled {
 
 export class Replay {
   /** The busiest place (most positioned orders, recent ones weigh more) in the last seconds of game time. */
+  /**
+   * For a unit standing and attacking: how long ago it began its blow (ms) and which way
+   * its target is, or null. Its reload time is the game's; when each blow falls, ours.
+   */
+  swingAt(unit: Unit, t: number): { ms: number; dir: { dx: number; dy: number } | null };
   /** A building's gather point at time t (exact), or null. */
   rallyAt(building: Building, t: number): { x: number; y: number } | null;
   hotspot(t: number, options?: { windowMs?: number; radius?: number }): { x: number; y: number; score: number } | null;
@@ -289,6 +302,10 @@ export class Replay {
   ageMarks(): Array<{ player: number; age: number; t: number }>;
   latestFocus(t: number): { t: number; player: number; x: number; y: number } | null;
   stateAt(t: number): State;
+  /** Units inside a building or a transport at t (estimated). */
+  insideOf(place: Building | Unit, t: number): number;
+  /** Relics in this monastery at t (estimated). */
+  relicsIn(building: Building, t: number): number;
   /**
    * Share of its hit points (0..1) a player's unit or building has at t, as the
    * engine's estimated fights left it; a building going up counts its `progress`.
@@ -304,6 +321,11 @@ export class Replay {
    * the same look on every frame.
    */
   shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; kind: ShotKind; seed: number }>;
+  /** shotsAt, and the stones that landed a moment ago (`p`: 0..1 of IMPACT_MS). */
+  volleysAt(state: State): {
+    shots: ReturnType<Replay["shotsAt"]>;
+    impacts: Array<{ player: number; x: number; y: number; p: number; big: boolean; seed: number }>;
+  };
   logUntil(t: number): LogEntry[];
   /** Where the recorder's camera was at t (exact), or null if the replay lacks it. */
   cameraAt(t: number): { x: number; y: number } | null;
@@ -345,7 +367,7 @@ export class Renderer {
   pan(dx: number, dy: number): void;
   /** Glide the camera; returns true while it is still moving. */
   update(dtMs: number, t: number): boolean;
-  /** `pointer` (CSS px): the building under it shows its rally flag. */
+  /** `pointer` (CSS px): what is under it is outlined, and a building shows its rally flag. */
   draw(state: State, options?: { pointer?: { x: number; y: number } | null }): void;
   drawMinimap(canvas: HTMLCanvasElement, state: State): void;
   minimapToWorld(canvas: HTMLCanvasElement, mx: number, my: number): [number, number];

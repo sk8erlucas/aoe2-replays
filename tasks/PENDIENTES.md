@@ -1,6 +1,6 @@
 # Pendientes
 
-Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md) y [47](./done/47-visor-movil-y-sobrevivientes.md).
+Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md), [47](./done/47-visor-movil-y-sobrevivientes.md) y [48](./done/48-fidelidad-visual.md).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -39,7 +39,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] Recorridos, lo que falta: minas y arbustos como obstáculos, postes de las puertas en diagonal ([31](./done/31-edificios-y-resultados.md)).
 - [ ] **Mapas de agua, lo que falta** ([34](./done/34-mapas-de-agua.md)): barcos que quedan con la vida casi vacía, posiciones pasado el minuto 40 (empeoraron con las peleas de barcos), velas animadas y aldeanos con caña de pescar. El daño de área al detonar ya se estima ([44](./done/44-aperturas-y-visor.md)).
 - [ ] **Reparto por recurso**: comparado con CaptureAge en 10 momentos, un 30 % del stock estaba en el recurso equivocado (issue #81; el total es exacto). Ajustarlo junto con el punto anterior ([46](./done/46-devolucion-del-coach.md)).
-- [ ] Ingresos que no se modelan: bonus de civilización de las reliquias y de los recursos iniciales ([23](./done/23-recursos-cancelaciones-y-exactitud.md), [42](./done/42-economia-y-peleas.md)).
+- [ ] Ingresos que no se modelan: la comida de las reliquias de los borgoñones ([42](./done/42-economia-y-peleas.md)). Los bonus iniciales de chinos, mayas, hunos y lituanos ya están, pero falta una partida real de cada uno para confirmarlos ([49](./done/49-reliquias-comercio-y-minimapa.md)).
 - [ ] Costo del motor: ya no congela la página y tarda la mitad, pero la partida más pesada (78 minutos, 8 jugadores) sigue llevando unos 12 s. La asociación de IDs ahora necesita menos memoria ([44](./done/44-aperturas-y-visor.md)). Falta probarlo en un celular; lo que más pesa es la búsqueda de caminos ([33](./done/33-motor-rapido-y-ordenes.md)).
 
 ### Visores y análisis
@@ -49,6 +49,10 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 
 ### Gráficos y sonido
 - [ ] Partir las páginas `b-*-other` del atlas (muros, puertas y edificios únicos juntos, ~23 MB decodificadas en Alta) por tipo de edificio. Necesita otra corrida del extractor (~1,5 h) ([14](./done/14-calidad-grafica.md)).
+- [ ] Animaciones que faltan en los atlas, con otra corrida del extractor: muerte y cuerpo de las unidades, etapas de construcción y aleteo de los pájaros. Hoy las reemplaza un dibujo propio ([48](./done/48-fidelidad-visual.md)).
+- [ ] Monje con reliquia: hoy se dibuja la reliquia sobre el monje; el juego tiene un gráfico propio, otra corrida del extractor ([49](./done/49-reliquias-comercio-y-minimapa.md)).
+- [ ] Unidades separadas al dibujar ([50](./done/50-unidades-separadas.md)): ver con un video del juego cuánto se separa un grupo quieto, y si conviene pasarlo al motor.
+- [ ] Comparar con el juego los números estimados del [48](./done/48-fidelidad-visual.md): cuánto tarda en caer un árbol (5 s) y cuánto queda un cuerpo (9 s).
 - [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
 - [ ] Puertas abiertas y cerradas según las unidades que pasan: faltan los gráficos de las puertas abiertas, otra corrida del extractor ([08](./done/08-experiencia-de-juego.md), [38](./done/38-formaciones-colas-y-reliquias.md)).
 
@@ -59,7 +63,9 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
+- [ ] Sacar el `override` de `mysql2` cuando Prisma pida 3.24.7 o más nuevo: la versión que trae tiene una vulnerabilidad alta (GHSA-f763-mv98-7rv9) y cortaba el CI. No usamos MySQL ([49](./done/49-reliquias-comercio-y-minimapa.md)).
 - [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 09/12/2026: Prisma 7.10.1 sigue con `effect` 3.20.0; la 8.0.0-rc.42 ya no lo usa, así que se va con la 8) ([11](./done/11-apertura-publica.md)).
 
 ### Parser
+- [ ] El enlace de 516585531 en `fixtures/README.md` baja la copia grabada por el jugador 2, y dos tests (`test_timeline_and_chat` y `test_recorder_camera_and_ratings`) esperan la del jugador 8: buscar el `profileId` correcto ([48](./done/48-fidelidad-visual.md)).
 - [ ] Probar contra la primera versión nueva del juego con un save mayor a 68.9 (hoy se parsea y se marca `untested_version`).
