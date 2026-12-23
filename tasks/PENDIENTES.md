@@ -50,7 +50,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Gráficos y sonido
 - [ ] Partir las páginas `b-*-other` del atlas (muros, puertas y edificios únicos juntos, ~23 MB decodificadas en Alta) por tipo de edificio. Necesita otra corrida del extractor (~1,5 h) ([14](./done/14-calidad-grafica.md)).
 - [ ] Animaciones que faltan en los atlas, con otra corrida del extractor: muerte y cuerpo de las unidades, etapas de construcción y aleteo de los pájaros. Hoy las reemplaza un dibujo propio ([48](./done/48-fidelidad-visual.md)).
-- [ ] Comparar con el juego los números estimados del [48](./done/48-fidelidad-visual.md): cuánto tarda en caer un árbol (5 s) y cuánto queda un cuerpo (9 s). Probar el agua y los mapas grandes con las partidas de `fixtures/README.md`.
+- [ ] Comparar con el juego los números estimados del [48](./done/48-fidelidad-visual.md): cuánto tarda en caer un árbol (5 s) y cuánto queda un cuerpo (9 s).
 - [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
 - [ ] Puertas abiertas y cerradas según las unidades que pasan: faltan los gráficos de las puertas abiertas, otra corrida del extractor ([08](./done/08-experiencia-de-juego.md), [38](./done/38-formaciones-colas-y-reliquias.md)).
 
@@ -64,4 +64,5 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] Sacar el `override` de `effect` cuando Prisma suba su versión (revisado el 09/12/2026: Prisma 7.10.1 sigue con `effect` 3.20.0; la 8.0.0-rc.42 ya no lo usa, así que se va con la 8) ([11](./done/11-apertura-publica.md)).
 
 ### Parser
+- [ ] El enlace de 516585531 en `fixtures/README.md` baja la copia grabada por el jugador 2, y dos tests (`test_timeline_and_chat` y `test_recorder_camera_and_ratings`) esperan la del jugador 8: buscar el `profileId` correcto ([48](./done/48-fidelidad-visual.md)).
 - [ ] Probar contra la primera versión nueva del juego con un save mayor a 68.9 (hoy se parsea y se marca `untested_version`).

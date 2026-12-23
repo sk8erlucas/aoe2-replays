@@ -25,6 +25,6 @@ Pedido de Lucas del 23/12/2026: que la reproducción sea lo más fiel posible al
 Los 5 s hasta que cae el árbol, los 9 s del caído, el recorrido de los pájaros y en qué instante cae cada golpe. El fuego, el humo, los andamios y la caída son dibujo propio: el extractor no tiene esos gráficos.
 
 ## Mediciones
-`tools/measure/objects.mjs` da lo mismo que antes en las dos partidas (objetos, bajas y posición); solo hay menos proyectiles en el aire. Es un cambio de cómo se ve, no de lo que se simula.
+`tools/measure/objects.mjs` da lo mismo que antes (objetos, bajas y posición) en cuatro partidas: las dos de arriba, Graupel (526507070) y Arena 4v4 (522164674). Solo cambia cuántos proyectiles hay en el aire. También se miraron capturas de Graupel (agua, hielo y barcos), Arena 4v4 y Michi (526764330). Es un cambio de cómo se ve, no de lo que se simula.
 
 Costo en Chromium sin GPU: dibujar un cuadro cuesta lo mismo; armar un bloque de suelo nuevo, entre 15 y 60 % más. Se hace uno por cuadro y queda en memoria. En calidad baja no hay fuego ni humo.

@@ -433,7 +433,7 @@ export class Renderer {
         const step = Math.round(light * 25) / 25; // few levels: each is one more blurred fill
         if (step !== 0) {
           add(overlay, `l${step}`, () => ({
-            style: step > 0 ? `rgba(255,240,160,${step * 0.7})` : `rgba(10,16,24,${-step * 1.3})`, light: true,
+            style: step > 0 ? `rgba(255,240,160,${step * 0.7})` : `rgba(16,24,34,${-step * 0.8})`, light: true,
           }), x, y);
         }
       }
