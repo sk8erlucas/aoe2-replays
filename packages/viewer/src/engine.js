@@ -98,6 +98,8 @@ const KEEPS_WORKING = new Set([
   // carry (they go back to work by themselves).
   'SPECIAL', 'TOWN_BELL', 'BACK_TO_WORK',
 ]);
+// Units that fit in the buildings most used to garrison.
+const GARRISON_MAX = [[/^Town Center/, 15], [/^Castle/, 20], [/Tower|^Keep/, 5]];
 // SPECIAL with this order_id and an own building as target: garrison in it.
 const GARRISON_ORDER = 5;
 // SPECIAL with this order_id on a building: take one out of its production
@@ -433,6 +435,8 @@ export class Unit {
     this.garrisoned = undefined;
     this.trade = undefined; // carts and cogs: the route they are on (#trade)
     this.sold = undefined; // carts and cogs: [{ t, gold }] brought home, chronological
+    this.loads = undefined; // carts and cogs: [{ t, full }] goods taken on and sold, chronological
+    this.relicTrips = undefined; // monks: [{ t0, t1 }] while carrying a relic (#carryRelics)
     this.landing = undefined; // a transport told to unload: where, until it gets there
     this.farm = undefined;
     this.placedAt = undefined;
@@ -2300,6 +2304,8 @@ export class Replay {
       }
       if (trade.back) (unit.sold ??= []).push({ t: now, gold: this.#tradeGold(unit, trade, now) });
       trade.back = !trade.back;
+      // It takes the goods on at the far market and brings them home.
+      (unit.loads ??= []).push({ t: now, full: trade.back });
       if (trade.back && trade.home.removedAt <= now) trade.home = this.#ownNearest(unit, trade.kind, now);
       const to = trade.back ? trade.home : trade.away;
       if (!to || to.removedAt <= now) {
@@ -5141,6 +5147,7 @@ export class Replay {
           move(r, { t: u.removedAt, x: at.x, y: at.y, hidden: false, by: u });
         }
         carrying.set(u, r);
+        (u.relicTrips ??= []).push({ t0: t, t1: u.removedAt });
       } else if (held) {
         const b = this.buildingById.get(e.target_id);
         if (!b || b.player !== u.player || !RELIC_HOLDERS.test(this.objectName(b.typeId))) continue;
@@ -5149,6 +5156,7 @@ export class Replay {
         if (t == null || t >= b.removedAt || t < b.startT + b.buildTime) continue;
         ready.set(u, t);
         held.moves = held.moves.filter((m) => m.by !== u);
+        u.relicTrips.at(-1).t1 = t;
         if (b.removedAt < this.duration) move(held, { t: b.removedAt, x: b.x, y: b.y, hidden: false, in: b });
         const record = { id: held.id, player: u.player, t0: t, t1: b.removedAt };
         this.relics.push(record);
@@ -5185,6 +5193,22 @@ export class Replay {
       if (Math.hypot(at.x - place.x, at.y - place.y) <= reach + RELIC_REACH) return t;
     }
     return null;
+  }
+
+  /** Relics in this monastery at t (estimated). */
+  relicsIn(building, t) {
+    let n = 0;
+    for (const [r, b] of this.relicHolders ?? []) if (b === building && r.t0 <= t && r.t1 > t) n++;
+    return n;
+  }
+
+  /** Units inside a building or a transport at t (estimated, from the garrison orders). */
+  insideOf(place, t) {
+    let n = 0;
+    for (const i of place.inside ?? []) if (i.t0 <= t && t < i.t1 && i.unit.removedAt > t) n++;
+    // Nothing says who didn't fit: never more than the game lets in.
+    const name = n ? this.objectName(place.typeId) : '';
+    return Math.min(n, GARRISON_MAX.find(([type]) => type.test(name))?.[1] ?? Infinity);
   }
 
   /** Relics in a monastery of `player` at t (estimated). */
@@ -5502,7 +5526,10 @@ export class Replay {
       const at = u.positionAt(t);
       // Back and forth on its route: no line to where it goes.
       if (at.moving && u.sold && u.segmentAt(t).auto) at.trip = true;
-      units.push({ unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) });
+      const state = { unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) };
+      if (u.loads?.findLast((l) => l.t <= t)?.full) state.loaded = true;
+      if (u.relicTrips?.some((r) => r.t0 <= t && t < r.t1)) state.relic = true;
+      units.push(state);
     }
     const buildings = [];
     const ruins = [];

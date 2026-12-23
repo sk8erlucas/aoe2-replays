@@ -3281,6 +3281,27 @@ test('a cart sent to another market goes back and forth, and brings gold home ea
   assert.ok(cart.sold.every(({ gold }) => gold > 20 && gold < 60), JSON.stringify(cart.sold));
 });
 
+test('a cart is loaded only on its way home', () => {
+  const r = caravan([{ t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 }]);
+  const loaded = (t) => !!r.stateAt(t).units.find((s) => s.unit.id === 302).loaded;
+  const [first, second] = r.unitById.get(302).sold;
+  assert.equal(loaded(20_000), false, 'on its first way there');
+  assert.equal(loaded(first.t - 5000), true, 'coming back');
+  assert.equal(loaded(first.t + 5000), false, 'sold, on its way there again');
+  assert.equal(loaded(second.t - 5000), true);
+});
+
+test('who is inside a building counts up to what fits, and only while alive', () => {
+  const r = caravan([]);
+  const market = r.buildingById.get(300);
+  const inside = Array.from({ length: 30 }, () => ({ t0: 1000, t1: 5000, unit: { removedAt: 3000 } }));
+  inside[0].unit.removedAt = Infinity;
+  const castle = { typeId: market.typeId, inside };
+  assert.deepEqual([500, 2000, 4000, 6000].map((t) => r.insideOf(castle, t)), [0, 30, 1, 0]);
+  r.legend.objects[84].name = 'Castle';
+  assert.equal(r.insideOf(castle, 2000), 20);
+});
+
 test('a cart whose market falls on its way back is paid only at another one', () => {
   const r = caravan([
     { t: 1000, type: 'ORDER', player: 1, object_ids: [302], target_id: 301, x: 70, y: 50 },

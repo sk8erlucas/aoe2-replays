@@ -46,6 +46,12 @@ const treeKind = (name) => (/Lush Bamboo/.test(name) ? 'lush' : /Bamboo/.test(na
 const SWING_FRAME_MS = 140; // attack animations, per frame
 const DROP_MS = 550; // game time a fallen unit takes to hit the ground
 const DUST_MS = 1600; // game time the dust of a razed building hangs
+const CART_EMPTY = 128; // trade carts: another type while they bring goods home
+const CART_FULL = 204;
+const RELIC_TYPE = 285;
+const AMONG_TREES = 4; // neighbours with trees, of 8, that make a tile part of the forest
+// Resources the game marks on its minimap.
+const MINIMAP_RESOURCES = { gold: '#ffc700', stone: '#a8a8a8', berries: '#a5d64c', relic: '#ffffff' };
 const NO_FIRE = /Wall|Gate|Palisade|Farm|Pasture|Fish Trap/; // buildings that don't burn
 const MACHINES = new Set([2, 13, 20, 21, 22, 35, 51, 53, 54, 55]); // unit classes that break up rather than fall over
 
@@ -119,14 +125,28 @@ export class Renderer {
     this.ctx = canvas.getContext('2d');
     this.replay = replay;
     this.mines = replay.mines;
+    this.marked = replay.resources.filter((r) => MINIMAP_RESOURCES[r.category]); // on the minimap
     const { size, elevation } = replay.data.map;
     this.size = size;
     this.relief = new Relief(size, elevation);
     // Tiles with trees: some jungles are "forest" ground all over, clearings too.
-    this.wooded = new Uint8Array(size * size);
+    // A forest also has the odd tile without one: those among trees count.
+    const trees = new Uint8Array(size * size);
     for (const o of replay.resources) {
-      if (o.category === 'tree') this.wooded[Math.floor(o.y) * size + Math.floor(o.x)] = 1;
+      if (o.category === 'tree') trees[Math.floor(o.y) * size + Math.floor(o.x)] = 1;
     }
+    this.wooded = trees.map((tree, i) => {
+      if (tree) return 1;
+      const x = i % size;
+      const y = (i - x) / size;
+      let around = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (x + dx >= 0 && x + dx < size) around += trees[(y + dy) * size + x + dx] ?? 0;
+        }
+      }
+      return around >= AMONG_TREES ? 1 : 0;
+    });
     this.maxElevation = elevation.reduce((m, e) => Math.max(m, e), 0);
     this.elevPad = this.maxElevation * ELEVATION_UNITS;
     this.quality = QUALITY_SETTINGS[quality] ? quality : 'high';
@@ -814,6 +834,7 @@ export class Renderer {
           this.#drawBuilding(bd, it.progress, state, it.planned);
           if (detail && !it.planned && it.health != null) this.#drawFire(bd, it.health / Math.max(0.05, it.progress), state.t);
           if (bd.locks && this.replay.gateLocked(bd, state.t)) this.#drawLock(bd);
+          if (detail && bd.inside && this.replay.insideOf(bd, state.t)) this.#drawGarrisonFlag(bd, state.t);
           this.#queueBar(it.health, bd.x, bd.y, bd.size, flat || bd.size <= 1);
         },
       });
@@ -855,6 +876,8 @@ export class Renderer {
     for (const u of state.units) {
       if (u.moving && !u.trip && u.unit.player > 0 && inView(u.x, u.y)) this.#drawPath(u, state);
     }
+    const hit = pointer && this.pick(state, pointer.x, pointer.y);
+    if (hit && detail) this.#drawOutline(hit);
     for (const it of items) it.draw();
     if (detail) this.#drawHidden(state, inView);
     if (detail) this.#drawShots(state, inView, fog);
@@ -865,10 +888,78 @@ export class Renderer {
     for (const f of this.replay.flaresAt(state.t, this.fogPlayer)) {
       if (inView(f.x, f.y)) this.#drawFlare(ctx, ...this.toScreen(f.x, f.y), Math.max(14, s * 1.6), f);
     }
-    if (pointer) {
-      const hit = this.pick(state, pointer.x, pointer.y);
-      if (hit?.kind === 'building') this.#drawRally(hit.building, state);
+    if (hit?.kind === 'building') this.#drawRally(hit.building, state);
+  }
+
+  // What is under the pointer, marked on the ground like a selection in the game:
+  // a ring around a unit's feet, the footprint of a building.
+  #drawOutline(hit) {
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const trace = () => {
+      ctx.beginPath();
+      if (hit.kind === 'unit') {
+        const [x, y] = this.toScreen(hit.x, hit.y);
+        // Tiles are twice as wide as they are tall on screen.
+        const r = Math.max(0.3, (this.replay.game?.units?.[hit.typeId]?.r ?? 0.2) * 1.5) * s * Math.SQRT2;
+        ctx.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2);
+        return;
+      }
+      const o = hit.building ?? hit.mine;
+      const half = (o.size ?? 1) / 2;
+      const corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
+      corners.forEach(([i, j], n) => ctx[n ? 'lineTo' : 'moveTo'](...this.toScreen(o.x + i, o.y + j)));
+      ctx.closePath();
+    };
+    if (hit.kind === 'unit' && (hit.flying || hit.fading != null)) return;
+    ctx.globalAlpha = 1;
+    for (const [color, width] of [['rgba(0,0,0,0.5)', 3], ['#fff', 1.25]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      trace();
+      ctx.stroke();
     }
+  }
+
+  // Someone is garrisoned inside: a small flag of its player waves over it, as in the game.
+  #drawGarrisonFlag(b, t) {
+    const { ctx } = this;
+    const s = this.cam.scale;
+    const [cx, cy] = this.toScreen(b.x, b.y);
+    const x = cx + s * 0.18 * b.size;
+    const top = Number.isFinite(this.top) ? this.top : cy - s * (0.5 + b.size * 0.6);
+    const h = s * 0.75;
+    const y = top + h * 0.6; // its foot on the roof
+    const w = s * 0.55;
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#3b2a1a';
+    ctx.lineWidth = Math.max(1, s / 24);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - h);
+    ctx.stroke();
+    const wave = (i) => Math.sin(t / 220 + (b.id ?? b.x) - i * 1.6) * s * 0.05 * i;
+    const cloth = h * 0.45;
+    ctx.beginPath();
+    ctx.moveTo(x, y - h);
+    for (let i = 1; i <= 4; i++) ctx.lineTo(x + (w * i) / 4, y - h + wave(i / 2));
+    for (let i = 4; i >= 0; i--) ctx.lineTo(x + (w * i) / 4, y - h + cloth + wave(i / 2));
+    ctx.closePath();
+    ctx.fillStyle = this.playerColor(b.player);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // A monk with a relic: the relic goes with it, held in front (its own graphic isn't extracted).
+  #drawCarriedRelic(u) {
+    const f = this.sprites?.frame(this.sprites.gaia(RELIC_TYPE)?.[0]);
+    if (!f) return;
+    const [x, y] = this.toScreen(u.x, u.y);
+    const k = ((2 * this.cam.scale) / this.sprites.tilePx) * 0.5;
+    const { ctx } = this;
+    ctx.drawImage(f.image, f.sx, f.sy, f.sw, f.sh, x - (f.w * k) / 2, y - this.cam.scale * 0.42 - (f.h * k) / 2, f.w * k, f.h * k);
   }
 
   // A health bar over what was just drawn (its sprite's top, from #blit, or the
@@ -1512,6 +1603,7 @@ export class Renderer {
   #drawUnit(u, state, detail) {
     if (u.fading == null || !detail) {
       this.#drawStanding(u, state, detail);
+      if (u.relic && detail) this.#drawCarriedRelic(u);
       return;
     }
     const { ctx } = this;
@@ -1790,7 +1882,8 @@ export class Renderer {
 
   #spriteUnit(u, state) {
     const unit = u.unit;
-    const typeId = u.typeId ?? unit.typeId; // upgrades (Knight -> Cavalier) change it over time
+    let typeId = u.typeId ?? unit.typeId; // upgrades (Knight -> Cavalier) change it over time
+    if (typeId === CART_EMPTY && u.loaded) typeId = CART_FULL;
     const color = unit.player > 0 ? this.playerColor(unit.player) : null;
     const [sx, sy] = this.toScreen(u.x, u.y);
     this.ctx.globalAlpha = this.#unitAlpha(u, state);
@@ -1900,9 +1993,17 @@ export class Renderer {
       ctx.fillRect(m.ox + (u + this.size) * m.s - r, m.oy + (v + this.elevPad) * m.s - r, r * 2, r * 2);
     };
     const fog = this.#fogFor(state.t);
+    for (const r of this.marked) {
+      const at = r.moves ? relicAt(r, state.t) : r;
+      if (at.hidden || r.depletedAt <= state.t) continue;
+      if (!fog || this.#fogAt(fog, at.x, at.y)) dot(at.x, at.y, MINIMAP_RESOURCES[r.category], r.category === 'relic' ? 1.75 : 1.25);
+    }
+    // Buildings at their size (never smaller than a dot): town centers and castles stand out, walls are lines.
     for (const it of state.buildings) {
       const bd = it.building;
-      if (this.#fogShows(fog, bd.player, bd.x, bd.y, true)) dot(bd.x, bd.y, this.playerColor(bd.player), 2);
+      const small = bd.size <= 1 || /^(Farm|Fish Trap)$/.test(this.replay.objectName(bd.typeId));
+      const r = small ? 1 : Math.max(1.5, bd.size * m.s * 0.6);
+      if (this.#fogShows(fog, bd.player, bd.x, bd.y, true)) dot(bd.x, bd.y, this.playerColor(bd.player), r);
     }
     for (const u of state.units) {
       if (u.unit.player > 0 && this.#fogShows(fog, u.unit.player, u.x, u.y)) dot(u.x, u.y, this.playerColor(u.unit.player), 1);

@@ -12,11 +12,12 @@
 // far, since it is corrected every sync.
 
 import {
-  MARKET_START_PRICE, MARKET_STEP, RELIC_GOLD, STARTING_STOCK, TRIBUTE_FEE,
+  MARKET_START_PRICE, MARKET_STEP, NOMAD_STOCK, RELIC_BONUS, RELIC_GOLD, STARTING_BONUS, STARTING_STOCK, TRIBUTE_FEE,
 } from './palette.js';
 
 export const RESOURCES = ['food', 'wood', 'gold', 'stone'];
-const STARTING_TOTAL = STARTING_STOCK.reduce((a, b) => a + b, 0);
+const FIRST_TOTAL_MS = 30_000; // a first total later than this says little about the start
+const sumOf = (list) => list.reduce((a, b) => a + b, 0);
 const FOOD = 0;
 const WOOD = 1;
 const GOLD = 2;
@@ -42,6 +43,7 @@ const INCOME = {
 export function stockTimeline(replay) {
   const syncs = replay.data.resource_totals;
   if (!syncs?.length) return null;
+  const civOf = new Map(replay.players.map((p) => [p.number, p.civilization]));
   const players = replay.players.map((p) => p.number);
   const flows = new Map(players.map((n) => [n, []])); // player -> [{ t, delta: [4] }]
   const flow = (player, t, delta, unit = null, income = false) => flows.get(player)?.push({ t, delta, unit, income });
@@ -126,8 +128,9 @@ export function stockTimeline(replay) {
   for (const r of replay.relics ?? []) {
     const list = rates.get(r.player);
     if (!list || r.t1 <= r.t0) continue;
-    list.push({ t: r.t0, r: GOLD, rate: RELIC_GOLD / 1000 });
-    if (Number.isFinite(r.t1)) list.push({ t: r.t1, r: GOLD, rate: -RELIC_GOLD / 1000 });
+    const rate = (RELIC_GOLD * (RELIC_BONUS[civOf.get(r.player)] ?? 1)) / 1000;
+    list.push({ t: r.t0, r: GOLD, rate });
+    if (Number.isFinite(r.t1)) list.push({ t: r.t1, r: GOLD, rate: -rate });
   }
 
   // One sweep through time per player: income accrues, each purchase is
@@ -138,7 +141,8 @@ export function stockTimeline(replay) {
   for (const n of players) {
     const moves = flows.get(n).sort((a, b) => a.t - b.t);
     const changes = rates.get(n).sort((a, b) => a.t - b.t);
-    const stock = [...STARTING_STOCK];
+    const stock = startingStock(replay, n, civOf.get(n), syncs, moves);
+    const startingTotal = sumOf(stock);
     const rate = [0, 0, 0, 0];
     let earned = [0, 0, 0, 0];
     let spent = [0, 0, 0, 0];
@@ -193,7 +197,7 @@ export function stockTimeline(replay) {
       // How far off the estimate was before the correction: how good it is.
       const drift = total - stock.reduce((a, b) => a + b, 0);
       reconcile(stock, total, earned, spent);
-      const gathered = Math.max(0, Math.round(total - STARTING_TOTAL - moved));
+      const gathered = Math.max(0, Math.round(total - startingTotal - moved));
       samples.push({ t: s.t, total, drift, gathered, food: stock[FOOD], wood: stock[WOOD], gold: stock[GOLD], stone: stock[STONE] });
       earned = [0, 0, 0, 0];
       spent = [0, 0, 0, 0];
@@ -201,6 +205,24 @@ export function stockTimeline(replay) {
     out.set(n, samples);
   }
   return { players: out, refused };
+}
+
+// What a player starts with: the standard stock, a town center's cost if nobody has
+// one, and the bonus of its civilization if that is closer to the first total.
+function startingStock(replay, player, civ, syncs, moves) {
+  const stock = [...STARTING_STOCK];
+  const starts = replay.buildings.filter((b) => b.t <= 0 && b.player > 0);
+  const hasCenter = starts.some((b) => /^Town Center/.test(replay.objectName(b.typeId)));
+  // Without any building of theirs on record there is no telling (cut replays, tests).
+  const units = replay.units.some((u) => u.player > 0 && u.spawnT <= 0);
+  if (!hasCenter && units) NOMAD_STOCK.forEach((v, i) => { stock[i] += v; });
+
+  const bonus = STARTING_BONUS[civ];
+  const first = syncs.find((s) => s.players[player] != null);
+  if (!bonus || !first || first.t > FIRST_TOTAL_MS) return stock;
+  const paid = moves.reduce((sum, m) => (m.t <= first.t ? sum + sumOf(m.delta) : sum), 0);
+  const off = (extra) => Math.abs(first.players[player] - (sumOf(stock) + extra + paid));
+  return off(sumOf(bonus)) < off(0) ? stock.map((v, i) => v + bonus[i]) : stock;
 }
 
 // A purchase (only costs) the estimated stock can pay, like the game checks.

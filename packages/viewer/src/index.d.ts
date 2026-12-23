@@ -90,7 +90,10 @@ export interface State {
     target: { x: number; y: number } | null;
     /** A gatherer walking a load to its drop site and back (estimated); `loaded` on the way there. */
     trip?: boolean;
+    /** Also carts and cogs bringing goods home. */
     loaded?: boolean;
+    /** A monk carrying a relic (estimated). */
+    relic?: boolean;
     /** 1 → 0 from when a unit falls until its body is gone (FALLEN_MS). */
     fading?: number;
     /** A bird, up in the air (birds.js); `dir` is where it heads. */
@@ -297,6 +300,10 @@ export class Replay {
   ageMarks(): Array<{ player: number; age: number; t: number }>;
   latestFocus(t: number): { t: number; player: number; x: number; y: number } | null;
   stateAt(t: number): State;
+  /** Units inside a building or a transport at t (estimated). */
+  insideOf(place: Building | Unit, t: number): number;
+  /** Relics in this monastery at t (estimated). */
+  relicsIn(building: Building, t: number): number;
   /**
    * Share of its hit points (0..1) a player's unit or building has at t, as the
    * engine's estimated fights left it; a building going up counts its `progress`.
@@ -353,7 +360,7 @@ export class Renderer {
   pan(dx: number, dy: number): void;
   /** Glide the camera; returns true while it is still moving. */
   update(dtMs: number, t: number): boolean;
-  /** `pointer` (CSS px): the building under it shows its rally flag. */
+  /** `pointer` (CSS px): what is under it is outlined, and a building shows its rally flag. */
   draw(state: State, options?: { pointer?: { x: number; y: number } | null }): void;
   drawMinimap(canvas: HTMLCanvasElement, state: State): void;
   minimapToWorld(canvas: HTMLCanvasElement, mx: number, my: number): [number, number];
