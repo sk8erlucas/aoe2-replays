@@ -228,6 +228,18 @@ export class SpriteSet {
     return null;
   }
 
+  /** The game's stages of this building going up, [frame index per stage] (walls: per shape), or null. */
+  site(civId, typeId) {
+    return this.#civ(civId)?.sites?.[BUILDING_ALIASES[typeId] ?? typeId] ?? null;
+  }
+
+  /** The door of a gate when open: it takes the place of the closed one, the part at (0, 0). */
+  openGate(civId, typeId) {
+    // Of the architecture building() draws.
+    const shared = this.sharedCiv != null ? this.#civ(this.sharedCiv) : null;
+    return (shared?.buildings?.[typeId] ? shared : this.#civ(civId))?.open?.[typeId] ?? null;
+  }
+
   /** Rubble left by a building of a civilization at an age, or null. */
   rubble(civId, typeId, age) {
     const ages = this.#civ(civId)?.rubble?.[BUILDING_ALIASES[typeId] ?? typeId];
@@ -236,7 +248,10 @@ export class SpriteSet {
     return null;
   }
 
-  /** { idle: [key per angle], walk: [[keys per angle]], attack: [[keys per angle]] } */
+  /**
+   * { idle: [key per angle], walk: [[keys per angle]], attack: [[keys per angle]],
+   * fall: [[keys per angle]], over fallMs, body: the same, sinking into the ground }
+   */
   unit(civId, typeId) {
     return this.#civ(civId)?.units?.[typeId] ?? null;
   }
@@ -250,6 +265,11 @@ export class SpriteSet {
   fish(typeId, t, phase) {
     const f = this.m.fish?.[typeId];
     return f && f.frames[Math.floor((t / f.ms + phase) * f.frames.length) % f.frames.length];
+  }
+
+  /** A bird's flapping, [[keys per angle]] over `ms`, or null. */
+  bird(typeId) {
+    return this.m.birds?.[typeId] ?? null;
   }
 
   /** Keys for a gaia object (tree variants, animal angles, a mine). */

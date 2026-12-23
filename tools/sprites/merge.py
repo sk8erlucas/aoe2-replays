@@ -1,4 +1,4 @@
-"""Partial updates of the atlases extract.py made (gaia.py, ships.py): new frames go
+"""Partial updates of the atlases extract.py made (gaia.py, ships.py, villagers.py, motions.py): new frames go
 in, everything else keeps its pages, and the frames and pages nothing refers to any
 more are left out of the manifest, and their files deleted."""
 import json
@@ -10,8 +10,8 @@ import extract
 def walk(value, change):
     """The same nested lists and dicts with every frame reference changed."""
     if isinstance(value, dict):
-        # Sail offsets are pixels and a fish's cycle is a time, not frames.
-        return {k: v if k in ('sailAt', 'ms') else walk(v, change) for k, v in value.items()}
+        # Sail offsets are pixels and the length of a cycle is a time, not frames.
+        return {k: v if k in ('sailAt', 'ms', 'fallMs') else walk(v, change) for k, v in value.items()}
     if isinstance(value, list):
         return [walk(v, change) for v in value]
     return None if value is None else change(value)
@@ -37,15 +37,7 @@ class Merge:
 
     def add_frames(self):
         """Decodes and packs what the collector asked for; new frames go after the old ones."""
-        print(f'decoding {len(self.col.requests)} files', flush=True)
-        self.col.materialize()
-        groups = {}
-        for key in self.col.frames:
-            groups.setdefault(extract.group_of(key.split('#')[0]), []).append(key)
-        entries = {}
-        for group, keys in sorted(groups.items()):
-            entries.update(extract.pack(self.col.frames, keys, self.out, group))
-            print(f'{group}: {len(keys)} frames', flush=True)
+        entries = self.col.pack(self.out)
         page_at = {}
         for key, e in entries.items():
             if e['p'] not in page_at:
@@ -57,9 +49,9 @@ class Merge:
     def write(self):
         manifest, civs, frames, pages = self.manifest, self.civs, self.frames, self.pages
         used = set()
-        walk([manifest['gaia'], manifest['villagers'], manifest.get('fish', {})], used.add)
+        walk([manifest['gaia'], manifest['villagers'], manifest.get('fish', {}), manifest.get('birds', {})], used.add)
         for civ in civs.values():
-            walk([civ['units'], civ['rubble']], used.add)
+            walk([civ['units'], civ['rubble'], civ.get('sites', {}), civ.get('open', {})], used.add)
             for ages in civ['buildings'].values():
                 for parts in ages.values():
                     walk([p[0] for p in parts], used.add)
@@ -73,7 +65,10 @@ class Merge:
         manifest['gaia'] = walk(manifest['gaia'], frame_index.get)
         manifest['villagers'] = walk(manifest['villagers'], frame_index.get)
         manifest['fish'] = walk(manifest.get('fish', {}), frame_index.get)
+        manifest['birds'] = walk(manifest.get('birds', {}), frame_index.get)
         for civ in civs.values():
+            civ['sites'] = walk(civ.get('sites', {}), frame_index.get)
+            civ['open'] = walk(civ.get('open', {}), frame_index.get)
             civ['units'] = walk(civ['units'], frame_index.get)
             civ['rubble'] = walk(civ['rubble'], frame_index.get)
             for ages in civ['buildings'].values():

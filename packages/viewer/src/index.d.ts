@@ -302,6 +302,8 @@ export class Replay {
   ageMarks(): Array<{ player: number; age: number; t: number }>;
   latestFocus(t: number): { t: number; player: number; x: number; y: number } | null;
   stateAt(t: number): State;
+  /** Whether a gate is open: someone of its side is at it and it isn't locked (estimated). */
+  gateOpen(gate: Building, state: State): boolean;
   /** Units inside a building or a transport at t (estimated). */
   insideOf(place: Building | Unit, t: number): number;
   /** Relics in this monastery at t (estimated). */

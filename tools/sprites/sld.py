@@ -180,6 +180,7 @@ def parse(data: bytes, wanted: set[int] | None = None) -> dict[int, Frame]:
             img = _grid_to_image(grid)[: box[3] - box[1], : box[2] - box[0]]
             canvas_shape = (ch, cw) + img.shape[2:]
             canvas = np.zeros(canvas_shape, dtype=np.uint8)
+            img = img[: max(0, ch - box[1]), : max(0, cw - box[0])]  # a few layers stick out of their canvas
             canvas[box[1]:box[1] + img.shape[0], box[0]:box[0] + img.shape[1]] = img
             if layer == LAYER_MAIN:
                 frame.main = canvas

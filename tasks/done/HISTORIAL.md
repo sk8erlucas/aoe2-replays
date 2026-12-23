@@ -8,6 +8,7 @@ Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está e
 - **Reliquias, comercio, tropas adentro y minimapa** ([49](./49-reliquias-comercio-y-minimapa.md)): el monje lleva la reliquia a la vista, las carretas vuelven cargadas, los edificios con tropas adentro muestran una bandera, el minimapa marca minas, arbustos y reliquias, y lo que está bajo el cursor se marca en el suelo.
 - **Recursos iniciales** ([49](./49-reliquias-comercio-y-minimapa.md)): en Nomad y parecidos cada jugador arranca con el costo de un centro urbano de más, y los persas con 100 más; antes ese resto se repartía mal.
 - **Unidades separadas** ([50](./50-unidades-separadas.md)): entre el 18 y el 41 % de las tropas se dibujaba encima de otra. Ahora cada una ocupa su lugar, como en el juego. Las piedras levantan polvo donde caen.
+- **Gráficos del juego para lo que dibujábamos nosotros** ([51](./51-graficos-del-juego.md)): caída y cuerpo de cada unidad, barcos que se hunden, etapas de obra, puertas abiertas, monje con reliquia y aleteo de los pájaros. El extractor usa mucha menos memoria.
 - **CI**: `mysql2` (llega con Prisma) actualizado por una vulnerabilidad que cortaba el CI, también en `main`.
 
 ## Hecho el 22/12/2026

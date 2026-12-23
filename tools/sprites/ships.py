@@ -40,7 +40,9 @@ def main():
     merge.add_frames()
     for (cid, uid), entry in ships.items():
         if extract.ship_ok(entry, merge.at):
-            civs[cid]['units'][uid] = walk(entry, merge.at.get)
+            # How it sinks is motions.py's.
+            kept = {k: v for k, v in civs[cid]['units'].get(uid, {}).items() if k in ('fall', 'fallMs')}
+            civs[cid]['units'][uid] = {**walk(entry, merge.at.get), **kept}
     manifest['fish'] = {str(uid): walk(e, merge.at.get) for uid, e in extract.fish_ok(fish, merge.at).items()}
     merge.write()
 
