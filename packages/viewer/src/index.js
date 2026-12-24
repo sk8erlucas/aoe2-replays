@@ -7,6 +7,7 @@ export { JOBS, buildOrderSteps, stepIndexAt } from './buildOrder.js';
 export { buildAiContext } from './aiContext.js';
 export { feedWindow, isSystemMessage, messageFeed, playerChat, visibleFeed } from './notices.js';
 export { toGameOrientation } from './orientation.js';
+export { UNDER_ATTACK_COOLDOWN_MS, blowsBetween, hears, soundTimeline, soundsAfter } from './sounds.js';
 export { SpriteSet } from './sprites.js';
 export { TerrainSet } from './terrain.js';
 export { FpsWatch, QUALITIES, QUALITY_SETTINGS, lowerQuality, pickQuality } from './quality.js';
