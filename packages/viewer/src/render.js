@@ -54,6 +54,7 @@ const JOB_MS = { tree: 1500, gold: 1500, stone: 1500, berries: 3000, build: 750,
 const VILLAGER_WALK_MS = 876;
 const DROP_MS = 550; // game time a fallen unit takes to hit the ground, without the game's graphics
 const PLAIN_FALLEN_MS = 9000; // ...and until it is gone
+const SETUP_FADE = 0.3; // share of a trebuchet's (un)packing its two looks blend for
 const DOT_FALLEN_MS = 1500; // from afar
 const BODY_STEPS = [0.35, 0.6]; // share of a body's time at which it has sunk one step more
 const RELIC_MONK = 286;
@@ -1867,7 +1868,11 @@ export class Renderer {
   // or the water. The death animations are not in our sprites.
   #drawUnit(u, state, detail) {
     if (u.fading == null) {
-      this.#drawStanding(u, state, detail);
+      // A trebuchet (un)packing: one look turns into the other half way through (the
+      // game's own animation is not in our sprites).
+      const k = u.setup && detail ? Math.min(1, Math.max(0, (u.setup.p - 0.5) / SETUP_FADE + 0.5)) : 1;
+      if (k < 1) this.#drawStanding({ ...u, typeId: u.setup.from, ghost: (u.ghost ?? 1) * Math.min(1, 2 - 2 * k) }, state, detail);
+      if (k > 0) this.#drawStanding(k < 1 ? { ...u, typeId: u.setup.to, ghost: (u.ghost ?? 1) * Math.min(1, 2 * k) } : u, state, detail);
       return;
     }
     const lying = (1 - u.fading) * FALLEN_MS;

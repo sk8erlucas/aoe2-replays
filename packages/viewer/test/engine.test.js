@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { Replay, Unit, wallTiles } from '../src/engine.js';
-import { FALLEN_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS } from '../src/palette.js';
+import { FALLEN_MS, HIT_MS, IMPACT_MS, SETUP_MS, SWING_LEAD_MS } from '../src/palette.js';
 import { formatTime } from '../src/time.js';
 
 function replayData(timeline, extra = {}) {
@@ -1100,7 +1100,7 @@ function battle(timeline, { duration = 900_000, objects = [], combat = null, tot
         35: { name: 'Battering Ram', category: 'unit' }, 125: { name: 'Monk', category: 'unit' },
         72: { name: 'Palisade Wall', category: 'building' },
         5: { name: 'Hand Cannoneer', category: 'unit' }, 21: { name: 'War Galley', category: 'unit' }, 22: { name: 'Fire Ship', category: 'unit' },
-        527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' },
+        527: { name: 'Demolition Ship', category: 'unit' }, 280: { name: 'Mangonel', category: 'unit' }, 279: { name: 'Scorpion', category: 'unit' },
         331: { name: 'Trebuchet (Packed)', category: 'unit' }, 42: { name: 'Trebuchet', category: 'unit' },
       },
     },
@@ -1577,7 +1577,7 @@ test('a trebuchet is unpacked while it attacks and packed to move', () => {
     legend: { objects: { 331: { name: 'Trebuchet', category: 'unit' }, 82: { name: 'Castle', category: 'building' } } },
   }, { gameData: { units: { 331: { speed: 0.8, class: 51, range: 16 } }, buildings: { 82: { size: 4, buildTime: 200 } } } });
   const look = (t) => r.stateAt(t).units.find((u) => u.unit.id === 101).typeId;
-  assert.deepEqual([5000, 12_000, 90_000, 105_000, 200_000].map(look), [331, 331, 42, 331, 331]);
+  assert.deepEqual([5000, 12_000, 90_000, 107_000, 200_000].map(look), [331, 331, 42, 331, 331]);
 });
 
 test('a gatherer walks its loads to the nearest drop site and back', () => {
@@ -1903,8 +1903,8 @@ test('a trebuchet unpacks and packs when told to', () => {
   assert.equal(shown(5_000), 331, 'packed at first');
   assert.equal(shown(20_000), 42, 'unpacked');
   assert.equal(shown(40_000), 331, 'packed again');
-  assert.equal(shown(55_000), 42);
-  assert.equal(shown(65_000), 331, 'walking: packed');
+  assert.equal(shown(57_000), 42);
+  assert.equal(shown(75_000), 331, 'walking: packed');
 });
 
 const TREBUCHETS = {
@@ -2262,7 +2262,7 @@ test('scores: military from what was brought down, technology from researches, e
 });
 
 test('a building told to be attacked falls when its hit points run out, not before an order names it', () => {
-  const objects = [{ id: 150, player: 1, type_id: 35, x: 76, y: 80 }];
+  const objects = [{ id: 150, player: 1, type_id: 35, x: 78.2, y: 80 }];
   const combat = {
     units: { 35: { speed: 0.5, class: 13, train: [], hp: 175, atk: [[4, 2], [11, 125]], reload: 5, range: 0 } },
     buildings: { 70: { size: 2, buildTime: 25, class: 3, hp: 550, arm: [[4, 7], [11, 0]] } },
@@ -2288,7 +2288,7 @@ test('a building told to be attacked falls when its hit points run out, not befo
 
 test('a ram Shift-sent to a second house goes on to it once the first falls', () => {
   const objects = [
-    { id: 150, player: 1, type_id: 35, x: 76, y: 80 },
+    { id: 150, player: 1, type_id: 35, x: 78.2, y: 80 },
     { id: 203, player: 2, type_id: 70, x: 70, y: 84 },
   ];
   const combat = {
@@ -2306,10 +2306,10 @@ test('a ram Shift-sent to a second house goes on to it once the first falls', ()
   assert.equal(first.removedAt, 32_000); // as with a single order
   // 550 hit points take the ram 11 combat steps (22 s) once there.
   assert.ok(second.razed && second.removedAt > first.removedAt + 22_000, String(second.removedAt));
-  // Without Shift the second order replaces the first: that house stands.
   // Without Shift the second order replaces the first: that house goes first.
   const plain = run(false);
-  assert.ok(plain.buildingById.get(203).removedAt < plain.buildingById.get(202).removedAt);
+  const x = (from) => from.unitById.get(150).positionAt(30_000).x;
+  assert.ok(x(plain) < 73 && x(r) > 77, `${x(plain)} ${x(r)}`);
 });
 
 test('a Shift move is one more leg after the one ordered before', () => {
@@ -3568,4 +3568,101 @@ test('a villager trained with the gather point on a tree already gone takes the 
   assert.equal(trained.activities[0]?.kind, 'tree');
   const at = trained.path.at(-1);
   assert.ok(Math.hypot(at.x1 - 15, at.y1 - 10) < 1.5, `${at.x1},${at.y1}`);
+});
+
+// Player 1's siege weapon (150) at (50, 50) and what player 2 has in front of it.
+const SIEGE_UNITS = {
+  280: { speed: 0.6, class: 13, los: 9, r: 0.5, train: [], hp: 50, atk: [[4, 40]], arm: [[4, 0]], reload: 6, range: 7, min: 3, blast: [1, 2] },
+  279: { speed: 0.65, class: 55, los: 9, r: 0.5, train: [], hp: 40, atk: [[3, 12]], arm: [[4, 0]], reload: 3.6, range: 7, min: 2 },
+  331: { speed: 0.8, class: 51, los: 19, r: 0.5, train: [], hp: 150, atk: [[11, 250]], arm: [[3, 8]], reload: 10, range: 16, min: 4, acc: 92 },
+  42: { speed: 0, class: 54, los: 19, r: 0.5, train: [], hp: 150, atk: [[11, 250]], arm: [[3, 150]], reload: 10, range: 16, min: 4, acc: 15 },
+  35: { speed: 0.5, class: 13, los: 5, r: 0.45, train: [], hp: 175, atk: [[11, 125]], arm: [[4, 0]], reload: 5, range: 0 },
+  // They only take hits.
+  83: { speed: 1, class: 4, los: 4, r: 0.2, train: [], hp: 1000, atk: [], arm: [[3, 0], [4, 0]] },
+  74: { speed: 1, class: 6, los: 4, r: 0.2, train: [], hp: 1000, atk: [], arm: [[3, 0], [4, 0]] },
+};
+const siegeOn = (typeId, timeline, others) => battle(timeline, {
+  objects: [{ id: 150, player: 1, type_id: typeId, x: 50, y: 50 }, ...others],
+  combat: { units: SIEGE_UNITS, buildings: { 70: { size: 2, buildTime: 25, class: 3, hp: 5000, arm: [[11, 0]] } } },
+});
+const lostBy = (r, id, t) => {
+  const log = r.unitById.get(id).damage ?? [];
+  let lost = 0;
+  for (let i = 0; i < log.length; i += 2) if (log[i] <= t) lost = log[i + 1];
+  return lost;
+};
+const ON = { t: 10_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 401, x: 56, y: 50 };
+
+test('a mangonel stone hurts everyone where it lands, its own side too, when it lands', () => {
+  const r = siegeOn(280, [ON], [
+    { id: 401, player: 2, type_id: 83, x: 56, y: 50 },
+    { id: 402, player: 2, type_id: 83, x: 56, y: 51 },
+    { id: 403, player: 1, type_id: 74, x: 56.8, y: 50 },
+    { id: 404, player: 2, type_id: 83, x: 56, y: 53 }, // out of the blast
+  ]);
+  const [shot] = r.unitById.get(150).volleys;
+  const lands = shot.t + (6 / 6) * 1000; // 6 tiles at 6 a second
+  assert.equal(lostBy(r, 401, lands - 1), 0, 'nothing while it flies');
+  for (const id of [401, 402, 403]) assert.equal(lostBy(r, id, lands + 1000), 40, `${id}: the whole hit at once`);
+  assert.equal(lostBy(r, 404, lands + 1000), 0);
+});
+
+test('whoever walks away from where a stone was aimed is safe', () => {
+  const others = [{ id: 401, player: 2, type_id: 83, x: 56, y: 50 }];
+  const { t } = siegeOn(280, [ON], others).unitById.get(150).volleys[0];
+  const slow = siegeOn(280, [ON, { t: t - 200, type: 'MOVE', player: 2, object_ids: [401], x: 90, y: 50 }], others);
+  const [shot] = slow.unitById.get(150).volleys;
+  assert.equal(lostBy(slow, 401, shot.t + 1500), 0, 'it lands behind');
+});
+
+test('a mangonel on its own holds its fire with its side in the way, and backs off to shoot at what is too near', () => {
+  const near = [{ id: 401, player: 2, type_id: 83, x: 56, y: 50 }, { id: 403, player: 1, type_id: 74, x: 56.5, y: 50 }];
+  assert.equal(siegeOn(280, [], near).unitById.get(150).volleys, undefined);
+  assert.ok(siegeOn(280, [], near.slice(0, 1)).unitById.get(150).volleys.length > 0);
+  const r = siegeOn(280, [{ ...ON, x: 51 }], [{ id: 401, player: 2, type_id: 83, x: 51, y: 50 }]);
+  for (const v of r.unitById.get(150).volleys) assert.ok(Math.hypot(v.x0 - v.x1, v.y0 - v.y1) >= 3, `${v.x0} -> ${v.x1}`);
+});
+
+test('a scorpion bolt goes through several, at half its damage past its target', () => {
+  const r = siegeOn(279, [ON], [
+    { id: 401, player: 2, type_id: 83, x: 54, y: 50 },
+    { id: 402, player: 2, type_id: 83, x: 56, y: 50 },
+    { id: 403, player: 1, type_id: 74, x: 55, y: 50 },
+    { id: 404, player: 2, type_id: 83, x: 55, y: 51.5 },
+  ]);
+  const { t } = r.unitById.get(150).volleys[0];
+  assert.deepEqual([401, 402, 403, 404].map((id) => lostBy(r, id, t + 2000)), [12, 6, 0, 0]);
+});
+
+test('a trebuchet shoots from its whole range once unpacked, and packs before it leaves', () => {
+  const r = siegeOn(331, [
+    { t: 10_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 410, x: 80, y: 50 },
+    { t: 100_000, type: 'MOVE', player: 1, object_ids: [150], x: 50, y: 50 },
+  ], [{ id: 410, player: 2, type_id: 70, x: 80, y: 50 }]);
+  const treb = r.unitById.get(150);
+  const [first] = treb.volleys;
+  assert.ok(Math.abs(80 - first.x0 - 17) < 0.1, `16 tiles from its side: ${first.x0}`);
+  const arrived = 10_000 + ((first.x0 - 50) / 0.8) * 1000;
+  assert.ok(first.t >= arrived + SETUP_MS && first.t < arrived + SETUP_MS + 1000, `${first.t}`);
+  assert.equal(treb.volleys[1].t - first.t, 10_000);
+  assert.equal(r.buildingById.get(410).damage[1], 250, 'nothing misses a building');
+  assert.equal(treb.positionAt(100_000 + SETUP_MS - 100).moving, false, 'still packing');
+  assert.equal(treb.positionAt(100_000 + SETUP_MS + 1000).moving, true);
+  const setup = r.stateAt(arrived + SETUP_MS / 4).units.find((s) => s.unit === treb).setup;
+  assert.ok(Math.abs(setup.p - 0.25) < 0.05 && setup.from === 331 && setup.to === 42);
+});
+
+test('a ram gets to the wall of what it batters, faster and harder with infantry in it', () => {
+  const run = (crew) => siegeOn(35, [
+    ...(crew ? [{ t: 1000, type: 'SPECIAL', player: 1, order_id: 5, object_ids: [401, 402], target_id: 150, x: 50, y: 50 }] : []),
+    { t: 20_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 410, x: 60, y: 50 },
+  ], [
+    { id: 401, player: 1, type_id: 74, x: 50, y: 51 }, { id: 402, player: 1, type_id: 74, x: 50, y: 49 },
+    { id: 410, player: 2, type_id: 70, x: 60, y: 50 },
+  ]);
+  const [empty, full] = [run(false), run(true)];
+  assert.ok(Math.abs(empty.unitById.get(150).positionAt(60_000).x - 58.2) < 0.3);
+  assert.ok(Math.abs(empty.unitById.get(150).segmentAt(25_000).speed - 0.5) < 1e-9);
+  assert.ok(Math.abs(full.unitById.get(150).segmentAt(25_000).speed - 0.6) < 1e-9);
+  assert.ok(full.buildingById.get(410).removedAt < empty.buildingById.get(410).removedAt - 20_000);
 });

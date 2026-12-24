@@ -110,6 +110,8 @@ export interface State {
     loaded?: boolean;
     /** A monk carrying a relic (estimated). */
     relic?: boolean;
+    /** A trebuchet unpacking or packing: the looks (types) it turns from and to, and how far along (0..1). */
+    setup?: { from: number; to: number; p: number };
     /** 1 → 0 from when a unit falls until its body is gone (FALLEN_MS). */
     fading?: number;
     /** A bird, up in the air (birds.js); `dir` is where it heads. */

@@ -116,6 +116,8 @@ def _combat(unit):
         out['atk'] = atk
         out['reload'] = round(t50.reload_time, 3)
         out['range'] = round(t50.max_range, 2)
+        if t50.min_range > 0:
+            out['min'] = round(t50.min_range, 2)
         if t50.accuracy_percent < 100:
             out['acc'] = t50.accuracy_percent
         # Splash: radius (tiles) and level (1 also fells trees: onagers).

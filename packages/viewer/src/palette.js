@@ -229,6 +229,14 @@ export const SHOT_KINDS = [
   [/Fire (Galley|Ship)/, 'fire'],
 ];
 export const SHOT_SPEEDS = { arrow: ARROW_SPEED, stone: 6, boulder: 5, bolt: 11, ball: 12, bullet: 24, fire: 7 };
+// Siege (the game's numbers, from its community wiki; the rest is in game-data.json):
+// how long a trebuchet takes to unpack or to pack (game time), what each infantry unit
+// riding in a ram adds to its speed and to its attack on buildings, and the share of
+// its damage a scorpion's bolt does to those it goes through besides its target.
+export const SETUP_MS = 11_100;
+export const RAM_CREW_SPEED = 0.05;
+export const RAM_CREW_ATTACK = 10;
+export const PIERCED_SHARE = 0.5;
 // Food in a hunted or herded animal, and how fast one villager takes it (per
 // game second, walks included). The animal disappears when its food runs out.
 export const ANIMAL_FOOD = { Sheep: 100, Goose: 100, Turkey: 100, Llama: 100, Pig: 100, Cow: 150, 'Water Buffalo': 150, Goat: 100, Chicken: 75, Capybara: 100, Deer: 140, Zebra: 140, Ostrich: 140, Guanaco: 140, Boar: 340, Tapir: 340, Elephant: 340, Rhinoceros: 340, Elk: 380, Walrus: 400, 'Polar Bear': 0 };

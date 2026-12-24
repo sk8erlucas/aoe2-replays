@@ -38,9 +38,12 @@
 // An animal is brought down before it is eaten: hunters shoot it from their
 // range (the game's hunter attack against its hit points and armour), then the
 // carcass is eaten (#huntDamage).
-// Siege told to attack the ground walks into range and keeps shooting there;
+// Siege's shots (blasts, bolts, boulders) fly for as long as in the game and hurt who
+// is where they land, not who they were aimed at (#shoot, #landShots); trebuchets unpack to
+// shoot and pack to leave, and nothing shoots at what is nearer than its shortest
+// range. Told to attack the ground it walks into range and keeps shooting there;
 // onagers' blasts fell the trees around what they shoot at: a point, a tree
-// clicked (until it falls) or an enemy (#fireAtGround, #hit). Once someone has
+// clicked (until it falls) or an enemy (#fireAtGround, #landShots). Once someone has
 // onagers, a walk ordered onto a tree's tile means it was down (#openedWood).
 // The rest is guessed: eaten animals vanish when their food runs out; without
 // object_totals, a unit last sent to fight (or into enemy ground) and never
@@ -66,7 +69,7 @@
 import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
-  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS,
+  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS, SETUP_MS, RAM_CREW_SPEED, RAM_CREW_ATTACK, PIERCED_SHARE,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRIP_EXTRA_S, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
@@ -450,7 +453,8 @@ export class Unit {
     this.variant = undefined;
     this.amount = undefined;
     this.bird = false; // flies on its own (birds.js)
-    this.packs = undefined; // trebuchets: [{ t, unpack }] told to pack or unpack, chronological
+    this.setups = undefined; // trebuchets: [{ t, open }] each time one began to unpack or to pack, chronological (SETUP_MS long)
+    this.volleys = undefined; // what siege shot: [{ t, x0, y0, x1, y1, target }], chronological (#loose)
     this.formations = undefined; // soldiers: [{ t, formation }] picked by its player, chronological
   }
 
@@ -563,6 +567,7 @@ export class Unit {
     const from = this.positionAt(t);
     // Commands at the same time replace each other (and what was left of the way there).
     while (this.path.length > 1 && this.path[this.path.length - 1].t0 >= t) this.path.pop();
+    if (this.setups && (from.x !== x || from.y !== y)) t = this.setUp(t, false); // a trebuchet packs first
     // Around obstacles: one segment per leg, each starting when the last one ends.
     const points = this.nav && (from.x !== x || from.y !== y) ? this.nav.path(from.x, from.y, x, y) : [{ x, y }];
     let t0 = t;
@@ -573,6 +578,21 @@ export class Unit {
       t0 += (Math.hypot(p.x - at.x, p.y - at.y) / Math.max(0.1, speed)) * 1000;
       at = p;
     }
+  }
+
+  /** Trebuchets: unpacks (`open`) or packs from t, once done with the last time. Returns when it will be. */
+  setUp(t, open) {
+    const last = this.setups?.at(-1);
+    if (!!last?.open === open) return Math.max(t, last ? last.t + SETUP_MS : t);
+    const from = last ? Math.max(t, last.t + SETUP_MS) : t;
+    (this.setups ??= []).push({ t: from, open });
+    return from + SETUP_MS;
+  }
+
+  /** Trebuchets at t: { open, p }, whether it is (being) unpacked and how far along that is (0..1). */
+  setupAt(t) {
+    const s = this.setups?.findLast((x) => x.t <= t);
+    return s ? { open: s.open, p: Math.min(1, (t - s.t) / SETUP_MS) } : { open: false, p: 1 };
   }
 
   /** When it gets to the end of its last order's way (its path is all straight legs). */
@@ -628,9 +648,6 @@ const DROP_ANYTHING = /^Town Center/;
 const CARRY = 10;
 const HUNTER = 122;
 const RAW_RATE = 1.4;
-// How far a ranged attacker hits a building from (tiles): its range in the game
-// data, capped (a trebuchet's 16 would need unpacking, which isn't simulated).
-const SIEGE_REACH = 10;
 // APM now (overviewAt): actions in the last minute.
 const APM_WINDOW_MS = 60_000;
 // Most arrows in one building volley (with units garrisoned inside).
@@ -720,6 +737,18 @@ const NO_ID = 0xffffffff;
 // The game's blast levels: 0 hurts everything, 1 trees too (onagers), 2 nearby
 // units (mangonels), 3 only the target.
 const FELLS_TREES = 1;
+const HURTS_NEARBY = 2;
+const SCORPION_CLASS = 55;
+const INFANTRY_CLASS = 6;
+const RAM = /\bRam\b/;
+const BUILDING_ARMOUR = 11; // the armour class all buildings have
+// A bolt's half width, how far one has to get from where a boulder was aimed to be
+// safe, how far units walk between fight steps, and how far past its shortest range
+// siege backs off (tiles). Estimated.
+const BOLT_WIDTH = 0.1;
+const DODGE_SLACK = 0.5;
+const NEAR_SLACK = 4;
+const BACK_OFF_MARGIN = 0.5;
 // Walks ordered onto trees (#openedWood): the hole around each is at least an
 // onager's blast (the game's), and it takes two this close together (tiles) to
 // tell them from a stray click (the minimap). Estimated.
@@ -728,6 +757,15 @@ const OPENED_PAIR_REACH = 3;
 // Shorter than this (tiles), a ship and a land unit can't hit each other. Estimated.
 const COAST_REACH = 3;
 const SHIP_NAME = /Ship|Boat|Galley|Galleon|Hulk|Cog|Longboat|Caravel|Dromon|Junk|Canoe|Raft|Carrack|Lou Chuan|Catamaran/;
+
+// How long a shot is in the air (ms): a blow at arm's length still shows.
+const flightMs = (d, kind, shot) => Math.max(150, (d / (shot?.v || (SHOT_SPEEDS[kind] ?? ARROW_SPEED))) * 1000);
+
+// Where a shot from `from` meets a building: a little inside its nearest side.
+function facing(from, { x, y, size }) {
+  const half = Math.max(0, size / 2 - 0.5);
+  return { x: Math.min(x + half, Math.max(x - half, from.x)), y: Math.min(y + half, Math.max(y - half, from.y)) };
+}
 
 // How long before t one that shoots every `period` last did, each at its own times.
 function volleyAge(seed, t, period) {
@@ -836,6 +874,7 @@ export class Replay {
     this.farmWork = []; // farming: { work, farm, unit }
     this.groundFire = new Map(); // unit shooting at the ground now -> { t, x, y, range, next, tree }
     this.groundShots = new Map(); // unit -> [{ t, x, y }]: every attack ground order it got, for the shots
+    this.inFlight = []; // stones, bolts and boulders of siege in the air (#loose)
     if (!dry) fixShiftedIds(data.timeline);
     this.nav = dry ? null : this.#navGrids();
     this.openGates = new Map(); // side -> its grid (see #landOf)
@@ -1143,7 +1182,7 @@ export class Replay {
     }
     unit.path[0].speed = unit.speed;
     if (unit.player > 0 && this.game?.units) {
-      unit.speedAt = (t) => this.attributeAt(unit.player, unit.typeAt(t), 'speed', t) ?? unit.speed;
+      unit.speedAt = (t) => (this.attributeAt(unit.player, unit.typeAt(t), 'speed', t) ?? unit.speed) + RAM_CREW_SPEED * this.#ramCrew(unit, t);
     }
     this.units.push(unit);
     this.newUnits.push(unit);
@@ -1612,7 +1651,11 @@ export class Replay {
           // A trained one may not be bound yet: only to the unit its ID was planned for.
           const u = this.unitById.get(id) ?? (this.plannedIds.has(id) ? this.#resolveUnit(id, e.player, e.t, 'military') : null);
           if (u?.player !== e.player || u.typeId !== TREBUCHET_PACKED) continue;
-          (u.packs ??= []).push({ t: e.t, unpack });
+          if (unpack) {
+            const at = u.positionAt(e.t);
+            if (at.moving) u.moveTo(e.t, at.x, at.y);
+          }
+          if (unpack || u.setups) u.setUp(e.t, unpack);
           // Packing stops what it was shooting at, for the damage and the shots too.
           if (!unpack && u.activityAt(e.t) === 'attack') {
             u.stopActivity(e.t);
@@ -2012,6 +2055,7 @@ export class Replay {
     const data = this.game?.units?.[type];
     if (!RANGED_CLASSES.has(data?.class)) return MELEE_STOP;
     if (data.class === MONK_CLASS) return MONK_RANGE;
+    if (data.range === 0) return MELEE_STOP; // rams
     return data.range ? Math.max(MELEE_STOP, this.attributeAt(unit.player, type, 'range', t)) : RANGED_STOP;
   }
 
@@ -3677,6 +3721,7 @@ export class Replay {
         });
       }
       this.#rotCarcasses(now);
+      this.#landShots(now);
       if (this.groundFire.size) this.#fireAtGround(now);
       if (!this.dry && now % COMBAT_STEP_MS === 0) this.#autoFight(now);
     }
@@ -3698,17 +3743,14 @@ export class Replay {
     this.#approach(unit, e.t, { x: e.x, y: e.y }, Math.max(MELEE_STOP, range - GROUND_FIRE_MARGIN), i);
     unit.startActivity(e.t, 'attack');
     if (tree) unit.activities[unit.activities.length - 1].clearing = true; // no fight (#estimateFalls)
-    this.groundFire.set(unit, { t: e.t, x: e.x, y: e.y, range, next: 0, tree });
+    this.groundFire.set(unit, { t: e.t, x: e.x, y: e.y, range, tree });
     const shots = this.groundShots.get(unit) ?? this.groundShots.set(unit, []).get(unit);
     shots.push({ t: e.t, x: e.x, y: e.y });
     return true;
   }
 
   // One step of the shooting at the ground: once in range, a shot each reload
-  // (the game's, with upgrades). A blast that fells trees (onagers: level 1 in
-  // the game's data) brings down those within its radius of the point, as in
-  // the game: that's how they open a way through a forest. The wood of a tree it
-  // fells is lost (estimated). Enemies there are hit too (#hitGround).
+  // (the game's, with upgrades). See #land for what it does there.
   #fireAtGround(now) {
     for (const [unit, g] of this.groundFire) {
       if (unit.lastOrderT > g.t || unit.removedAt <= now || unit.activityAt(now) !== 'attack'
@@ -3723,31 +3765,161 @@ export class Replay {
         unit.stopActivity(now);
         continue;
       }
-      if (now < g.next) continue;
       const at = unit.positionAt(now);
       if (at.moving || Math.hypot(at.x - g.x, at.y - g.y) > g.range + GROUND_FIRE_MARGIN) continue;
-      const type = this.#upgradedType(unit, now); // Mangonel -> Onager on the way
-      const reload = this.#stats(unit.player, type, now)?.reload ?? this.game.units[type]?.reload ?? MIN_RELOAD;
-      g.next = now + reload * 1000;
-      if (this.#fellsTrees(type)) this.#fellAround(g.x, g.y, this.game.units[type].blast[0], now);
-      this.#hitGround(unit, g, this.game.units[type]?.blast?.[0] ?? 0, reload, now);
+      const shotT = this.#nextShot(unit, now);
+      if (shotT <= now) this.#loose(unit, unit.positionAt(shotT), g, null, shotT);
     }
   }
 
-  // A shot at the ground hurts the enemies within its blast, or under it if it
-  // has none. The game's siege hurts its own side too: left out, positions here
-  // are estimates and players keep theirs away.
-  #hitGround(unit, { x, y }, radius, reload, now) {
-    const volleys = (Math.max(MIN_RELOAD, reload) * 1000) / COMBAT_STEP_MS; // #hit counts part of a shot each step
-    for (const o of this.#aliveAt(now)) {
-      if (o.removedAt <= now || !this.#enemies(unit.player, o.player) || (o.hidden.length && o.hiddenAt(now))) continue;
-      const at = o.positionAt(now);
-      if (Math.hypot(at.x - x, at.y - y) <= radius + this.#combatType(o.typeAt(now)).room) this.#hit(unit, o, now, volleys, true);
+  // When siege shoots next, standing at `now`: once it got there, was told to, and (a
+  // trebuchet) unpacked, its first shot takes the time of its blow; then one each reload.
+  #nextShot(unit, now) {
+    const seg = unit.segmentAt(now);
+    const there = seg.t0 + (Math.hypot(seg.x1 - seg.x0, seg.y1 - seg.y0) / Math.max(0.1, seg.speed)) * 1000;
+    let from = Math.max(there, unit.workAt(now)?.t0 ?? now);
+    if (unit.typeId === TREBUCHET_PACKED) from = unit.setUp(Math.min(now, from), true);
+    const lead = this.#shotData(this.#gunType(unit, now))?.lead ?? SWING_LEAD_MS;
+    const last = unit.volleys?.at(-1)?.t ?? -Infinity;
+    return Math.max(from + lead, last + this.#reloadMs(unit, now), now - COMBAT_STEP_MS + 1);
+  }
+
+  /**
+   * Siege shooting at `target` (a unit or a building) in the last COMBAT_STEP_MS: a
+   * shot leaves each reload (#nextShot) while its target is between its shortest and
+   * its longest range. What it does is for when and
+   * where it lands (#landShots). `auto`: nobody told it to; then it holds its fire with its
+   * own side in the blast, as in the game.
+   */
+  #shoot(u, target, reach, now, auto = false) {
+    const type = this.#gunType(u, now);
+    const { min, area } = this.#combatType(type);
+    if (u.positionAt(now).moving || u.activityAt(now) !== 'attack') return;
+    const period = this.#reloadMs(u, now);
+    const building = !(target instanceof Unit);
+    for (let shotT = this.#nextShot(u, now); shotT <= now; shotT += period) {
+      const from = u.positionAt(shotT);
+      const at = building ? target : target.positionAt(shotT);
+      const d = Math.hypot(at.x - from.x, at.y - from.y) - (building ? target.size / 2 : 0);
+      if (d > reach + 1 || d < min) return;
+      if (auto && area && this.#near(at.x, at.y, area).some((o) => !this.#enemies(u.player, o.player))) return;
+      this.#loose(u, from, building ? facing(from, target) : at, target, shotT);
     }
-    for (const b of this.buildings) {
-      if (b.startT > now || b.removedAt <= now || !this.#enemies(unit.player, b.player) || !this.game.buildings?.[b.typeId]?.hp) continue;
-      if (Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) <= radius + b.size / 2) this.#hit(unit, b, now, volleys, true);
+  }
+
+  // One shot on its way: what it hits is seen when it lands, and the renderer shows this same one (volleysAt).
+  #loose(u, from, at, target, t) {
+    const type = this.#gunType(u, t);
+    let { x, y } = at;
+    if (this.#combatType(type).pierces) {
+      // A bolt goes on through whoever it hits, as far as it reaches.
+      const d = Math.hypot(x - from.x, y - from.y);
+      const k = d > 0 ? Math.max(1, this.#reach(u, t) / d) : 1;
+      if (target instanceof Unit) [x, y] = [from.x + (x - from.x) * k, from.y + (y - from.y) * k];
     }
+    const flight = flightMs(Math.hypot(x - from.x, y - from.y), this.#shotKind(type), this.#shotData(type));
+    const v = { t, x0: from.x, y0: from.y, x1: x, y1: y, target };
+    (u.volleys ??= []).push(v);
+    this.inFlight.push({ u, type, v, lands: t + flight });
+  }
+
+  // Siege's shots landing by now. They hit who is there then, whoever they were aimed
+  // at: whoever walked away in time is safe. A blast hurts all within its radius, its
+  // own side's units too (the game's; and brings trees down if it is an onager's:
+  // that's how they open a way through a forest; the wood is lost, estimated). A
+  // bolt goes through all the enemies on its way, at half its damage but for its target.
+  #landShots(now) {
+    if (!this.inFlight.length) return;
+    const due = this.inFlight.filter((s) => s.lands <= now).sort((a, b) => a.lands - b.lands);
+    if (!due.length) return;
+    this.inFlight = this.inFlight.filter((s) => s.lands > now);
+    for (const { u, type, v, lands } of due) {
+      const t = Math.max(lands, now - GATHER_STEP_MS + 1); // damage is noted down in order
+      const { area, pierces } = this.#combatType(type);
+      const { target } = v;
+      // #hit counts part of a shot each step: this many make a whole one.
+      const reload = this.#stats(u.player, type, t)?.reload ?? this.game.units[type]?.reload;
+      const whole = (Math.max(MIN_RELOAD, reload ?? MIN_RELOAD) * 1000) / COMBAT_STEP_MS;
+      const strike = (o, share = 1) => {
+        this.#hit(u, o, t, whole * share, true);
+        if (o instanceof Unit && this.#enemies(u.player, o.player)) o.struck = { by: u, t };
+      };
+      if (this.#fellsTrees(type)) this.#fellAround(v.x1, v.y1, area, t);
+      if (pierces && !(target && !(target instanceof Unit))) {
+        const dx = v.x1 - v.x0;
+        const dy = v.y1 - v.y0;
+        const long = Math.hypot(dx, dy) || 1;
+        for (const o of this.#near((v.x0 + v.x1) / 2, (v.y0 + v.y1) / 2, long / 2, t)) {
+          if (!this.#enemies(u.player, o.player)) continue;
+          const at = o.positionAt(t);
+          const along = ((at.x - v.x0) * dx + (at.y - v.y0) * dy) / long;
+          const off = Math.abs((at.x - v.x0) * dy - (at.y - v.y0) * dx) / long;
+          if (along > 0 && along <= long && off <= this.#combatType(o.typeAt(t)).room + BOLT_WIDTH) strike(o, o === target ? 1 : PIERCED_SHARE);
+        }
+        continue;
+      }
+      if (!area && target) {
+        if (target.removedAt > t && !(target instanceof Unit && (target.hiddenAt(t)
+          || Math.hypot(target.positionAt(t).x - v.x1, target.positionAt(t).y - v.y1) > this.#combatType(target.typeAt(t)).room + DODGE_SLACK))) strike(target);
+        continue;
+      }
+      for (const o of this.#near(v.x1, v.y1, area, t)) if (o !== u) strike(o);
+      for (const b of this.buildings) {
+        if (Math.abs(b.x - v.x1) > area + b.size / 2 || Math.abs(b.y - v.y1) > area + b.size / 2) continue;
+        if (b.startT > t || b.removedAt <= t || !this.#enemies(u.player, b.player) || !this.game.buildings?.[b.typeId]?.hp) continue;
+        strike(b);
+      }
+    }
+  }
+
+  // Players' units within `radius` of (x, y), by their edge, at t (the last fight step's by default).
+  #near(x, y, radius, t = null) {
+    const g = this.fightGrid;
+    const out = [];
+    const look = (o, at) => {
+      if (Math.hypot(at.x - x, at.y - y) <= radius + this.#combatType(o.typeId).room) out.push(o);
+    };
+    if (!g) {
+      const when = t ?? this.simT;
+      for (const o of this.#aliveAt(when)) if (!o.hiddenAt(when)) look(o, o.positionAt(when));
+      return out;
+    }
+    // The grid is a step old: whoever was a little farther may have got here since.
+    const reach = radius + NEAR_SLACK;
+    const n = g.n;
+    const cell = (v) => Math.min(n - 1, Math.max(0, Math.floor(v / 8)));
+    for (let gx = cell(x - reach); gx <= cell(x + reach); gx++) {
+      for (let gy = cell(y - reach); gy <= cell(y + reach); gy++) {
+        if (!g.mask[gx * n + gy]) continue;
+        for (let side = 0; side < this.sideNumbers.length; side++) {
+          for (const { u: o, at } of g.cells[side * n * n + gx * n + gy]) {
+            if (t == null) look(o, at);
+            else if (o.removedAt > t && !o.hiddenAt(t)) look(o, o.positionAt(t));
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  // What shoots: an unpacked trebuchet is another unit for the game.
+  #gunType(u, t) {
+    const type = u.typeAt(t);
+    return type === TREBUCHET_PACKED && this.game?.units?.[TREBUCHET_UNPACKED] ? TREBUCHET_UNPACKED : type;
+  }
+
+  // What it takes hits as.
+  #bodyType(u, t) {
+    return u.setups && this.game?.units?.[TREBUCHET_UNPACKED]?.hp && u.setupAt(t).open ? TREBUCHET_UNPACKED : u.typeAt(t);
+  }
+
+  // Infantry riding in a ram: each makes it faster and hit buildings harder, as in the game.
+  #ramCrew(unit, t) {
+    let n = 0;
+    if (unit.inside && RAM.test(this.objectName(unit.typeId))) {
+      for (const x of unit.inside) if (x.t0 <= t && t < x.t1 && x.unit.removedAt > t && this.game?.units?.[x.unit.typeAt(t)]?.class === INFANTRY_CLASS) n++;
+    }
+    return n;
   }
 
   // Whether what a unit type throws brings trees down.
@@ -3834,7 +4006,16 @@ export class Replay {
     if (!c) {
       const cls = this.game?.units?.[typeId]?.class;
       const military = typeId != null && this.#kindOf({ typeId }) === 'military';
+      const data = this.game?.units?.[typeId];
+      const area = data?.range > 0 && data.blast?.[1] <= HURTS_NEARBY ? data.blast[0] : 0;
+      const pierces = cls === SCORPION_CLASS;
       c = {
+        // Siege whose shots are followed until they land (#shoot): a blast, a bolt that
+        // goes through several, or a trebuchet's boulder. `min`: too near for it.
+        area,
+        pierces,
+        shoots: data?.atk?.length > 0 && (area > 0 || pierces || typeId === TREBUCHET_PACKED || typeId === TREBUCHET_UNPACKED),
+        min: data?.min ?? 0,
         heals: this.game?.units?.[typeId]?.heals ?? 0,
         ship: this.isShip(typeId),
         far: RANGED_CLASSES.has(cls) && (this.game?.units?.[typeId]?.range ?? RANGED_STOP) >= COAST_REACH,
@@ -3887,6 +4068,7 @@ export class Replay {
     if (sideCount < 2) return;
     const n = Math.ceil((this.data.map?.size || 256) / 8) + 1;
     const g = (this.fightGrid ??= {
+      n,
       cells: Array.from({ length: sideCount * n * n }, () => []),
       mask: new Uint16Array(n * n),
       around: new Uint8Array(sideCount * n * n),
@@ -3901,7 +4083,7 @@ export class Replay {
     const fighters = [];
     const everyone = [];
     const besiegers = [];
-    const blasters = []; // only fight when told to (see #combatType)
+    const blasters = []; // only fight units when told to (see #combatType)
     const healers = [];
     for (const u of this.#aliveAt(now)) {
       if (u.attackQueue?.length) this.#releaseAttackQueue(u, now);
@@ -3916,21 +4098,22 @@ export class Replay {
       if (c.heals && !at.moving && u.activityAt(now) !== 'attack') healers.push({ u, at, side, rate: c.heals });
       const cell = cellOf(at.x) * n + cellOf(at.y);
       const i = side * n * n + cell;
-      const entry = (u.gridEntry ??= { u, at, side, cell, room: c.room, ship: c.ship, far: c.far });
+      const entry = (u.gridEntry ??= { u, at, side, cell, room: c.room, ship: c.ship, far: c.far, min: c.min });
       entry.at = at;
       entry.side = side;
       entry.cell = cell;
       entry.room = c.room;
       entry.far = c.far;
+      entry.min = c.min;
       if (!g.cells[i].length) g.used.push(i);
       g.cells[i].push(entry);
       g.mask[cell] |= 1 << side;
       everyone.push(entry);
-      if (c.blast && !c.fighter && u.activityAt(now) === 'attack') blasters.push(entry);
+      if ((c.blast || c.shoots) && !c.fighter && u.activityAt(now) === 'attack' && !this.groundFire.has(u)) blasters.push(entry);
       if (c.fighter && (this.resignedAt.get(u.player) ?? Infinity) > now) fighters.push(entry);
     }
     const nearest = (entry, radius) => {
-      const { at, side: own, ship, far } = entry;
+      const { at, side: own, ship, far, min = 0 } = entry;
       let best = null;
       let bestD = radius;
       const r = Math.ceil(radius / 8);
@@ -3946,7 +4129,7 @@ export class Replay {
               if (o.ship !== ship && !far) continue;
               if (o.u.spared > now - SPARED_MS) continue; // it gets away (#hit)
               const d = Math.hypot(o.at.x - at.x, o.at.y - at.y);
-              if (d <= bestD) {
+              if (d <= bestD && d >= min) {
                 best = o;
                 bestD = d;
               }
@@ -4115,20 +4298,28 @@ export class Replay {
     for (const u of units) {
       if (u.killedBySplash) continue;
       const b = u.targets[u.targets.length - 1].target;
-      if (!b || !this.game?.buildings?.[b.typeId]?.hp) continue;
+      if (!b) continue;
+      const at = u.positionAt(now);
+      const reach = this.#reach(u, now);
+      const d = Math.hypot(b.x - at.x, b.y - at.y) - b.size / 2;
+      const here = !at.moving && d <= reach + 1;
+      if (here && b.removedAt > now && u.typeId === TREBUCHET_PACKED) this.#nextShot(u, now); // unpacks
+      if (!this.game?.buildings?.[b.typeId]?.hp) continue;
       if (b.removedAt <= now) {
         u.stopActivity(now);
         this.#nextAttack(u, now);
         continue;
       }
       if (u.hidden.length && u.hiddenAt(now)) continue;
-      const type = this.game?.units?.[u.typeAt(now)];
-      const reach = Math.max(MELEE_STOP, RANGED_CLASSES.has(type?.class) ? RANGED_STOP : 0, Math.min(type?.range ?? 0, SIEGE_REACH));
-      const at = u.positionAt(now);
-      const d = Math.hypot(b.x - at.x, b.y - at.y) - b.size / 2;
-      if (d <= reach + 1) this.#hit(u, b, now);
+      const c = this.#combatType(this.#gunType(u, now));
+      if (d <= reach + 1) {
+        if (c.shoots) this.#shoot(u, b, reach, now);
+        else this.#hit(u, b, now);
+      }
       if (u.removedAt <= now) continue; // blew up
-      if (!at.moving) this.#takeSpot(u, at, b, b.size / 2, b.size / 2 + reach, now);
+      if (here && u.typeId === TREBUCHET_PACKED) continue; // packing to make room would cost it more
+      if (here && d < c.min) this.#backOff(u, at, b, b.size / 2 + c.min, now);
+      else if (!at.moving) this.#takeSpot(u, at, b, b.size / 2, b.size / 2 + reach, now);
     }
   }
 
@@ -4212,9 +4403,9 @@ export class Replay {
    */
   #hit(attacker, target, now, volleys = 1, atGround = false, splash = false) {
     if (target.removedAt <= now) return; // already down in this step
-    const a = this.#stats(attacker.player, attacker instanceof Unit ? attacker.typeAt(now) : attacker.typeId, now, !(attacker instanceof Unit));
+    const a = this.#stats(attacker.player, attacker instanceof Unit ? this.#gunType(attacker, now) : attacker.typeId, now, !(attacker instanceof Unit));
     const building = !(target instanceof Unit);
-    const t = this.#stats(target.player, building ? target.typeId : target.typeAt(now), now, building);
+    const t = this.#stats(target.player, building ? target.typeId : this.#bodyType(target, now), now, building);
     if (!a?.atk.size || !t) return;
     // Blows up with its one hit; orders still to come mean it hasn't yet.
     // Splash uses the same damage and loss rules, without detonating again.
@@ -4230,11 +4421,14 @@ export class Replay {
     let perHit = 0;
     for (const [cls, amount] of a.atk) {
       const armour = t.arm.get(cls);
-      if (armour != null) perHit += Math.max(0, amount - armour);
+      if (armour == null) continue;
+      const crew = cls === BUILDING_ARMOUR && building && attacker instanceof Unit ? RAM_CREW_ATTACK * this.#ramCrew(attacker, now) : 0;
+      perHit += Math.max(0, amount + crew - armour);
     }
-    perHit = Math.max(1, perHit) * Math.min(100, a.acc || 100) / 100; // 0: a fire ship's flames, which don't miss
+    // Nothing misses a building: accuracy is for what moves.
+    perHit = Math.max(1, perHit) * (building ? 1 : Math.min(100, a.acc || 100) / 100); // 0: a fire ship's flames, which don't miss
     perHit *= this.#advantage(attacker, target, now);
-    target.hitBy = attacker.player; // for the military score
+    if (this.#enemies(attacker.player, target.player)) target.hitBy = attacker.player; // for the military score
     if (!building && attacker instanceof Unit && !atGround && !splash) target.struck = { by: attacker, t: now };
     const hits = blast ? 1 : (COMBAT_STEP_MS / 1000 / Math.max(MIN_RELOAD, a.reload)) * volleys;
     // A building still going up has the part of its hit points built so far.
@@ -4620,6 +4814,15 @@ export class Replay {
     this.crowd.move(u, spot.x, spot.y, room);
   }
 
+  // Too near its target to shoot it: straight back to where it can.
+  #backOff(u, at, to, min, now) {
+    const d = Math.hypot(at.x - to.x, at.y - to.y) || 1;
+    const k = (min + BACK_OFF_MARGIN) / d;
+    const x = to.x + (at.x - to.x) * k;
+    const y = to.y + (at.y - to.y) * k;
+    if (!u.nav || u.nav.isOpen(x, y)) u.moveTo(now, x, y);
+  }
+
   #sight(u, reach, now) {
     return Math.max(MIN_SIGHT, this.game?.units?.[u.typeAt(now)]?.los ?? 0, reach);
   }
@@ -4637,8 +4840,14 @@ export class Replay {
     const reach = this.#reach(u, now);
     const to = other.positionAt(now);
     const d = Math.hypot(to.x - at.x, to.y - at.y);
-    if (d <= reach + 1) this.#hit(u, other, now);
-    if (u.removedAt > now && d < this.#sight(u, reach, now) * 2 && (!at.moving || d > reach + 1)) this.#takeSpot(u, at, to, 0, reach, now);
+    const c = this.#combatType(this.#gunType(u, now));
+    if (d <= reach + 1) {
+      if (c.shoots) this.#shoot(u, other, reach, now);
+      else this.#hit(u, other, now);
+    }
+    if (!at.moving && d < c.min) this.#backOff(u, at, to, c.min, now);
+    else if (u.typeId === TREBUCHET_PACKED && !at.moving && d <= reach + 1) return true;
+    else if (u.removedAt > now && d < this.#sight(u, reach, now) * 2 && (!at.moving || d > reach + 1)) this.#takeSpot(u, at, to, 0, reach, now);
     return true;
   }
 
@@ -4663,7 +4872,7 @@ export class Replay {
       const fromHome = Math.hypot(to.x - fight.home.x, to.y - fight.home.y);
       const keep = stance === 'stand' ? far <= reach + 0.5
         : stance === 'defensive' ? fromHome <= DEFENSIVE_CHASE + reach : far <= sight * 1.5 || u.struck?.by === on && u.struck.t >= now - STRUCK_MS;
-      if (keep) target = { u: on, at: to };
+      if (keep && far >= entry.min) target = { u: on, at: to };
     }
     if (!target) target = nearest(entry, stance === 'stand' ? reach + 0.5 : sight);
     // Nobody in sight, but someone is hitting it from farther away: after them.
@@ -4693,7 +4902,10 @@ export class Replay {
       (u.targets ??= []).push({ t: now, target: target.u });
     }
     const d = Math.hypot(target.at.x - at.x, target.at.y - at.y);
-    if (d <= reach + 1) this.#hit(u, target.u, now);
+    if (d <= reach + 1) {
+      if (this.#combatType(u.typeAt(now)).shoots) this.#shoot(u, target.u, reach, now, true);
+      else this.#hit(u, target.u, now);
+    }
     if (u.removedAt <= now) return; // blew up
     if (stance !== 'stand') {
       // A new way only if the target moved off from where it was going.
@@ -4895,7 +5107,8 @@ export class Replay {
       if (!a.siege && a.attackers.size < RAZE_MIN_ATTACKERS) continue;
       if ((lastUse.get(b) ?? -1) > a.last) continue;
       if (a.queued && b.removedAt < Infinity) continue; // its hit points brought it down: when is known
-      const fellAt = a.last + ATTACK_HOLD_MS;
+      // Not while it is still being hit: its hit points say it better, if they ran out.
+      const fellAt = Math.max(a.last + ATTACK_HOLD_MS, b.damage?.at(-2) ?? 0);
       const playedOn = Math.min(lastOrderOf.get(b.player) ?? 0, this.resignedAt.get(b.player) ?? Infinity);
       if (fellAt <= b.t || playedOn - fellAt < FALLEN_AFTER_MS || b.removedAt <= fellAt) continue;
       b.removedAt = fellAt;
@@ -5536,21 +5749,6 @@ export class Replay {
     return best;
   }
 
-  // A trebuchet unpacks to shoot, or when told to, and stays so until it moves
-  // or is told to pack.
-  #unpacked(u, at, t) {
-    if (u.typeId !== TREBUCHET_PACKED || at.moving) return false;
-    let since = u.segmentAt(t).t0;
-    let told = null;
-    for (const p of u.packs ?? []) {
-      if (p.t > t) break;
-      if (p.t >= since) told = p;
-    }
-    if (told?.unpack) return true;
-    if (told) since = told.t; // packed: until it shoots again
-    return u.activities.some((a) => a.kind === 'attack' && a.t0 <= t && (told ? a.t0 >= since : a.t1 > since));
-  }
-
   stateAt(t) {
     const units = [];
     for (const u of this.units) {
@@ -5572,7 +5770,10 @@ export class Replay {
       const at = u.positionAt(t);
       // Back and forth on its route: no line to where it goes.
       if (at.moving && u.sold && u.segmentAt(t).auto) at.trip = true;
-      const state = { unit: u, typeId: this.#unpacked(u, at, t) ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) };
+      const setup = u.setups ? u.setupAt(t) : null;
+      const state = { unit: u, typeId: setup && setup.open === setup.p >= 0.5 ? TREBUCHET_UNPACKED : u.typeAt(t), ...at, ...(at.moving ? null : this.#tripAt(u, at, t)), health: this.healthAt(u, t) };
+      // Halfway through (un)packing: the renderer turns one into the other.
+      if (setup?.p < 1) state.setup = { from: setup.open ? u.typeAt(t) : TREBUCHET_UNPACKED, to: setup.open ? TREBUCHET_UNPACKED : u.typeAt(t), p: setup.p };
       if (u.loads?.findLast((l) => l.t <= t)?.full) state.loaded = true;
       if (u.relicTrips?.some((r) => r.t0 <= t && t < r.t1)) state.relic = true;
       units.push(state);
@@ -5627,13 +5828,12 @@ export class Replay {
     }
     // Shooter-specific volley times, so they don't all fire together.
     const volley = (seed) => t - volleyAge(seed, t, FIRE_PERIOD_MS);
-    const speedOf = (kind, shot) => shot?.v || (SHOT_SPEEDS[kind] ?? ARROW_SPEED);
     const lastsOf = (shot) => (shot?.hit ? HIT_MS : IMPACT_MS);
     const fly = (from, x0, y0, z0, x1, y1, z1, at, kind = 'arrow', shot = null) => {
-      const flight = (Math.hypot(x1 - x0, y1 - y0) / speedOf(kind, shot)) * 1000;
-      const p = (t - at) / Math.max(150, flight);
+      const flight = flightMs(Math.hypot(x1 - x0, y1 - y0), kind, shot);
+      const p = (t - at) / flight;
       if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, kind, seed: at % 997, shot });
-      const landed = t - at - Math.max(150, flight);
+      const landed = t - at - flight;
       if ((shot?.hit || kind === 'stone' || kind === 'boulder') && landed >= 0 && landed < lastsOf(shot)) {
         impacts.push({
           player: from, x: x1, y: y1, p: Math.min(1, landed / IMPACT_MS), ms: landed, big: kind === 'boulder', stone: kind === 'stone', seed: at % 997, hit: shot?.hit ?? null,
@@ -5700,7 +5900,7 @@ export class Replay {
     for (const s of state.units) {
       const u = s.unit;
       if (!(u.targets || this.groundShots.get(u))) continue;
-      const typeId = u.typeAt(t);
+      const typeId = this.#gunType(u, t);
       const type = this.game?.units?.[typeId];
       // Rams and monks are of ranged classes but throw nothing.
       if (!RANGED_CLASSES.has(type?.class) || !(type.range > 0)) continue;
@@ -5712,17 +5912,29 @@ export class Replay {
       const last = t - volleyAge(u.id ?? u.spawnT, t, period);
       // What left keeps flying whatever happens next: a slow shot from far (a trebuchet's
       // boulder) can still be in the air when the next one leaves or its target is gone.
-      const flight = ((reach + MAX_HALF_SIZE) / speedOf(kind, shot)) * 1000;
+      const flight = flightMs(reach + MAX_HALF_SIZE, kind, shot);
+      const height = shot?.z ? shot.z * ELEVATION_UNITS : 0.5;
+      const followed = this.#combatType(typeId).shoots;
+      // The shots the fights worked out (#loose): nothing to guess.
+      for (let i = followed && u.volleys ? u.volleys.length - 1 : -1; i >= 0; i--) {
+        const v = u.volleys[i];
+        if (v.t > t) continue;
+        if (t - v.t >= flight + lasts) break;
+        const out = seen(u, { x: v.x0, y: v.y0 });
+        const to = v.target instanceof Unit ? seen(v.target, { x: v.x1, y: v.y1 }) : { x: v.x1, y: v.y1 };
+        fly(u.player, out.x, out.y, height, to.x, to.y, v.target?.size ? 0.6 : v.target ? 0.4 : 0, v.t, kind, shot);
+      }
       for (let shotT = last - Math.floor((flight + lasts) / period) * period; shotT <= last; shotT += period) {
         if (t - shotT >= flight + lasts || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;
         const o = this.#aimOf(u, shotT);
         if (!o || o.target.removedAt <= shotT) continue;
+        if (followed && !(o.target.size && !this.game.buildings?.[o.target.typeId]?.hp)) continue; // those above
         const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
         const from = u.positionAt(shotT);
         if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > reach + (o.target.size ?? 0) / 2) continue;
         const out = seen(u, from);
         const to = seen(o.target, at);
-        fly(u.player, out.x, out.y, shot?.z ? shot.z * ELEVATION_UNITS : 0.5, to.x, to.y, o.target.size ? 0.6 : 0.4, shotT, kind, shot);
+        fly(u.player, out.x, out.y, height, to.x, to.y, o.target.size ? 0.6 : 0.4, shotT, kind, shot);
       }
     }
     return { shots, impacts };
@@ -5741,8 +5953,7 @@ export class Replay {
 
   // Between one blow or shot of a unit and the next, with its player's upgrades.
   #reloadMs(unit, t) {
-    const type = unit.typeAt(t);
-    const reload = this.#stats(unit.player, type === TREBUCHET_PACKED ? TREBUCHET_UNPACKED : type, t)?.reload;
+    const reload = this.#stats(unit.player, this.#gunType(unit, t), t)?.reload;
     return reload > 0 ? Math.max(MIN_RELOAD, reload) * 1000 : FIRE_PERIOD_MS;
   }
 
@@ -5755,8 +5966,12 @@ export class Replay {
     const target = this.#aimOf(unit, t)?.target;
     const at = target && target.removedAt > t ? target.positionAt?.(t) ?? target : null;
     const from = at && unit.positionAt(t);
+    const type = this.#gunType(unit, t);
+    const lead = this.#shotData(type)?.lead ?? SWING_LEAD_MS;
+    // Siege only swings for a shot it does take.
+    const shot = this.#combatType(type).shoots && unit.volleys?.findLast((v) => v.t - lead <= t);
     return {
-      ms: volleyAge(unit.id ?? unit.spawnT, t + (this.#shotData(unit.typeAt(t))?.lead ?? SWING_LEAD_MS), this.#reloadMs(unit, t)),
+      ms: shot ? t + lead - shot.t : volleyAge(unit.id ?? unit.spawnT, t + lead, this.#reloadMs(unit, t)),
       dir: at ? { dx: at.x - from.x, dy: at.y - from.y } : null,
     };
   }
