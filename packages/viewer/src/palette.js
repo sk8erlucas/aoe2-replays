@@ -237,6 +237,9 @@ export const SETUP_MS = 11_100;
 export const RAM_CREW_SPEED = 0.05;
 export const RAM_CREW_ATTACK = 10;
 export const PIERCED_SHARE = 0.5;
+// Stones a mangonel throws at once (estimated; the extractor writes the game's as `shot.n`).
+// Only the first one does damage.
+export const STONES = 5;
 // Food in a hunted or herded animal, and how fast one villager takes it (per
 // game second, walks included). The animal disappears when its food runs out.
 export const ANIMAL_FOOD = { Sheep: 100, Goose: 100, Turkey: 100, Llama: 100, Pig: 100, Cow: 150, 'Water Buffalo': 150, Goat: 100, Chicken: 75, Capybara: 100, Deer: 140, Zebra: 140, Ostrich: 140, Guanaco: 140, Boar: 340, Tapir: 340, Elephant: 340, Rhinoceros: 340, Elk: 380, Walrus: 400, 'Polar Bear': 0 };

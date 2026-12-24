@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { Replay, Unit, wallTiles } from '../src/engine.js';
-import { FALLEN_MS, HIT_MS, IMPACT_MS, SETUP_MS, SWING_LEAD_MS } from '../src/palette.js';
+import { FALLEN_MS, HIT_MS, IMPACT_MS, SETUP_MS, STONES, SWING_LEAD_MS } from '../src/palette.js';
 import { formatTime } from '../src/time.js';
 
 function replayData(timeline, extra = {}) {
@@ -3605,6 +3605,10 @@ test('a mangonel stone hurts everyone where it lands, its own side too, when it 
   assert.equal(lostBy(r, 401, lands - 1), 0, 'nothing while it flies');
   for (const id of [401, 402, 403]) assert.equal(lostBy(r, id, lands + 1000), 40, `${id}: the whole hit at once`);
   assert.equal(lostBy(r, 404, lands + 1000), 0);
+  // Drawn as a handful of stones, all inside the blast.
+  const drawn = r.volleysAt(r.stateAt(shot.t + 400)).shots.filter((x) => x.kind === 'stone');
+  assert.equal(drawn.length, STONES);
+  for (const x of drawn) assert.ok(Math.hypot(x.x1 - shot.x1, x.y1 - shot.y1) <= 1 + 1e-9);
 });
 
 test('whoever walks away from where a stone was aimed is safe', () => {

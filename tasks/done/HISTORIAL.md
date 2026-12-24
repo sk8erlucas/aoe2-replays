@@ -3,6 +3,7 @@
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
 ## Hecho el 24/12/2026
+- **Asedio como en el juego** ([54](./54-asedio.md)): los disparos vuelan y dañan donde caen (área, fuego amigo, saetas que atraviesan, esquivar), el trabuquete se arma y se desarma, alcances mínimos y máximos reales, y arietes pegados a la pared.
 - **Recolección según la distancia** ([53](./53-recoleccion-por-distancia-y-celular.md)): lo que junta cada aldeano depende de lo lejos que tiene el depósito, y los que salen hacia un recurso agotado van al más cercano. Recursos inventados por jugador y minuto: 81 → 44.
 - **Visor en celular** ([53](./53-recoleccion-por-distancia-y-celular.md)): controles siempre a la vista, distribución propia con el teléfono acostado y sin espacio vacío debajo. También se corrige el visor insertado en tamaños chicos.
 

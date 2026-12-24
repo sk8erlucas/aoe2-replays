@@ -69,7 +69,7 @@
 import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
-  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS, SETUP_MS, RAM_CREW_SPEED, RAM_CREW_ATTACK, PIERCED_SHARE,
+  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS, SETUP_MS, RAM_CREW_SPEED, RAM_CREW_ATTACK, PIERCED_SHARE, STONES,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRIP_EXTRA_S, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
@@ -5923,6 +5923,15 @@ export class Replay {
         const out = seen(u, { x: v.x0, y: v.y0 });
         const to = v.target instanceof Unit ? seen(v.target, { x: v.x1, y: v.y1 }) : { x: v.x1, y: v.y1 };
         fly(u.player, out.x, out.y, height, to.x, to.y, v.target?.size ? 0.6 : v.target ? 0.4 : 0, v.t, kind, shot);
+        // The handful of smaller stones that go with it, all over its blast: only a look.
+        if (kind !== 'stone') continue;
+        const spread = type.blast?.[0] ?? 0.5;
+        for (let k = 1; k < (shot?.n ?? STONES); k++) {
+          const seed = Math.sin(v.t * 0.37 + (u.id ?? u.spawnT) + k * 78.233) * 43758.5453;
+          const far = spread * Math.sqrt(seed - Math.floor(seed));
+          const angle = k * 2.4 + seed;
+          fly(u.player, out.x, out.y, height, to.x + Math.cos(angle) * far, to.y + Math.sin(angle) * far, 0, v.t + k * 25, kind, shot);
+        }
       }
       for (let shotT = last - Math.floor((flight + lasts) / period) * period; shotT <= last; shotT += period) {
         if (t - shotT >= flight + lasts || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;

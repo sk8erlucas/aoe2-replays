@@ -168,6 +168,8 @@ def _motion(dat, civ, unit):
                    'z': round(t50.graphic_displacement[2], 2)}
     if g and t50.frame_delay > 0:
         out['shot']['lead'] = round(t50.frame_delay * g.frame_duration * 1000)
+    if unit.creatable.total_projectiles > 1:
+        out['shot']['n'] = int(unit.creatable.total_projectiles)  # its own; those of garrisoned units apart
     hit = _graphic(dat, shot.dying_graphic)
     if hit and hit.particle_effect_name:
         out['shot']['hit'] = hit.particle_effect_name
