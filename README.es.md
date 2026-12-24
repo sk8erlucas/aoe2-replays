@@ -41,7 +41,7 @@ Un replay guarda **solo las órdenes de los jugadores**: el juego vuelve a simul
 | [`tools/sprites`](tools/sprites) | Extrae los gráficos (SLD) y datos del juego a atlas WebP | Python |
 
 ## Correrlo localmente
-Requisitos: Python 3.11+, Node 22+ y Docker (para la base de datos). Los pasos son los mismos del [README en inglés](README.md#run-it-locally); la guía de despliegue está en [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Requisitos: Python 3.11+, Node 22.18+ y Docker (para la base de datos). Los pasos son los mismos del [README en inglés](README.md#run-it-locally); la guía de despliegue está en [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Colaborar
 Las mejoras son bienvenidas y cada pull request se revisa. Empezá por [`CONTRIBUTING.md`](CONTRIBUTING.md) (y [`AGENTS.md`](AGENTS.md) si usás un agente de código). La hoja de ruta está en [`tasks/`](tasks), empezando por [`tasks/PENDIENTES.md`](tasks/PENDIENTES.md). ¿Encontraste un problema de seguridad? Mirá [`SECURITY.md`](SECURITY.md).

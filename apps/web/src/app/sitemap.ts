@@ -15,13 +15,13 @@ const MAX_MATCHES = 1000;
 
 // Only online matches, which are public. Uploaded replays never go here.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const matches = await db()
-    .match.findMany({
-      orderBy: { importedAt: "desc" },
-      take: MAX_MATCHES,
-      select: { id: true, importedAt: true, mapName: true, sourceProfileId: true, players: true },
-    })
-    .catch(() => []);
+  const matches = await Promise.resolve(
+    db()
+      .orm.public.Match.orderBy((m) => m.importedAt.desc())
+      .limit(MAX_MATCHES)
+      .select("id", "importedAt", "mapName", "sourceProfileId", "players")
+      .all(),
+  ).catch(() => []);
   const { maps, civs } = await matchCatalog().catch(() => ({ maps: [], civs: [] }));
   const groups = [...maps.map((g) => ({ ...g, path: "maps" })), ...civs.map((g) => ({ ...g, path: "civs" }))];
   return [

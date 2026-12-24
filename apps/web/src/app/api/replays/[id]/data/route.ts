@@ -3,6 +3,7 @@ import { currentSession } from "@/lib/auth";
 import { apiError, withErrors } from "@/lib/http";
 import { TOKEN_HEADER, findVisibleReplay, replayData } from "@/lib/replays";
 import { countPlay } from "@/lib/visits";
+import { logError } from "@/lib/log";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withErrors(async () => {
@@ -13,7 +14,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!found || !data) return apiError(404, "not_found", "The replay does not exist, has expired or is private.");
     // Here, past the access check: a notice from the page could be sent for any id,
     // and the public total would tell whether a private replay exists.
-    void countPlay(request, "upload", id).catch((err) => console.error("could not count a replay watched", err));
+    void countPlay(request, "upload", id).catch((err) => logError("could not count a replay watched", err));
     return new Response(Buffer.from(data), {
       headers: {
         // Not Content-Encoding: Next 16 drops it from route responses. The page inflates it.

@@ -35,5 +35,5 @@ export default defineConfig([
       "react-hooks/preserve-manual-memoization": "off",
     },
   },
-  globalIgnores(["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**"]),
+  globalIgnores(["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "migrations/snapshots/**"]),
 ]);

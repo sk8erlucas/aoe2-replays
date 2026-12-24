@@ -9,9 +9,10 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { pickLocale } from "@/i18n/messages";
 import { clientIp, limitAddress, visitorCountry } from "@/lib/clientIp";
-import { db } from "@/lib/db";
+import { db, sql } from "@/lib/db";
 import { type Windows, allow } from "@/lib/ratelimit";
-import { type PlayKind, type Section, dayOf, deviceOf, isBot } from "@/lib/statsSummary";
+import { type PlayKind, type Section, addDays, dayOf, deviceOf, isBot } from "@/lib/statsSummary";
+import { logError } from "@/lib/log";
 
 /** Adds one to a total. With `mark`, only if nobody left that mark today. */
 type Add = { metric: string; key?: string; mark?: string };
@@ -27,23 +28,25 @@ async function add(day: string, adds: Add[]) {
   const order = ({ metric, key = "", mark }: Add) => `${mark ? 0 : 1} ${metric} ${key}`;
   const rows = [...adds].sort((a, b) => (order(a) < order(b) ? -1 : 1));
   const marks = [...new Set(rows.flatMap((r) => r.mark ?? []))].sort();
-  await db().$executeRaw`
-    WITH fresh AS (
+  await sql().query(
+    `WITH fresh AS (
       INSERT INTO visit_marks (day, mark)
-      SELECT ${day}::date, mark FROM unnest(${marks}::text[]) AS m(mark)
+      SELECT $1::date, mark FROM unnest($2::text[]) AS m(mark)
       ON CONFLICT DO NOTHING
       RETURNING mark
     )
     INSERT INTO daily_stats (day, metric, key, count)
-    SELECT ${day}::date, metric, key, 1
-    FROM unnest(${rows.map((r) => r.metric)}::text[], ${rows.map((r) => r.key ?? "")}::text[], ${rows.map((r) => r.mark ?? "")}::text[]) AS t(metric, key, mark)
+    SELECT $1::date, metric, key, 1
+    FROM unnest($3::text[], $4::text[], $5::text[]) AS t(metric, key, mark)
     WHERE t.mark = '' OR t.mark IN (SELECT mark FROM fresh)
-    ON CONFLICT (metric, day, key) DO UPDATE SET count = daily_stats.count + 1`;
+    ON CONFLICT (metric, day, key) DO UPDATE SET count = daily_stats.count + 1`,
+    [day, marks, rows.map((r) => r.metric), rows.map((r) => r.key ?? ""), rows.map((r) => r.mark ?? "")],
+  );
 }
 
 /** Counts something that already happened (an upload, a download). Never fails: it did happen. */
 export async function countEvent(metric: "uploads" | "downloads") {
-  await add(dayOf(new Date()), [{ metric }]).catch((err) => console.error("could not count", metric, err));
+  await add(dayOf(new Date()), [{ metric }]).catch((err) => logError("could not count", metric, err));
 }
 
 let today = { day: "", key: "", run: "" };
@@ -112,7 +115,7 @@ export async function countPage(request: Request, section: Section) {
 export async function countPlay(request: Request, kind: PlayKind, id: string) {
   const visitor = visitorOf(request.headers);
   if (!visitor) return;
-  if (kind !== "upload" && (await db().match.count({ where: { id } })) === 0) return;
+  if (kind !== "upload" && !(await db().orm.public.Match.where({ id }).select("id").first())) return;
   const day = dayOf(new Date());
   const mark = marksFor(day, `play:${id}`, visitor);
   await add(day, [
@@ -123,7 +126,9 @@ export async function countPlay(request: Request, kind: PlayKind, id: string) {
 
 /** Runs every hour: deletes the marks of past days. */
 export async function deleteStaleVisits() {
-  const day = new Date(dayOf(new Date()));
-  await db().visitMark.deleteMany({ where: { day: { lt: day } } });
-  await db().dailyStat.deleteMany({ where: { day: { lt: new Date(day.getTime() - KEEP_DAYS * 86400_000) } } });
+  // `@db.Date` columns are ISO dates ("2026-12-24"), which compare in order as text.
+  const today = dayOf(new Date());
+  const oldest = addDays(today, -KEEP_DAYS);
+  await db().orm.public.VisitMark.where((m) => m.day.lt(today)).deleteAndCount();
+  await db().orm.public.DailyStat.where((s) => s.day.lt(oldest)).deleteAndCount();
 }

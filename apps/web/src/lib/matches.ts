@@ -3,7 +3,8 @@
 import { gunzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { analyze } from "@aoe2-replays/viewer";
-import { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@prisma/orm-postgres/contract-builder";
+import { and } from "@prisma/orm-postgres/orm-client";
 import { getMatch, type MatchSummary } from "@/lib/aoe2companion";
 import { captureCatalogWrite, CATALOG_FIELDS, invalidateMatchCatalog, recordCatalogMatch } from "@/lib/catalog";
 import { db } from "@/lib/db";
@@ -16,6 +17,7 @@ import { extractReplay, replayUrl } from "@/lib/replayZip";
 import { allow } from "@/lib/ratelimit";
 import { LIMITS, envInt } from "@/lib/validate";
 import { countEvent } from "@/lib/visits";
+import { logError } from "@/lib/log";
 
 const MAX_ZIP_BYTES = MAX_UPLOAD_BYTES;
 // Anyone can make the site store a match (~230 KB), so the ones nobody opens go.
@@ -53,8 +55,14 @@ export class ImportError extends Error {
   }
 }
 
+// Every column but the gzip data.
+const MATCH_META = [
+  "id", "instanceId", "sourceProfileId", "importedAt", "lastViewedAt", "schemaVersion", "gameVersion", "saveVersion",
+  "mapName", "mapSize", "durationMs", "players", "dataBytes", "parserRevision", "refreshFailedRevision", "results",
+] as const;
+
 export async function findMatch(id: string) {
-  return db().match.findUnique({ where: { id }, omit: { data: true } });
+  return db().orm.public.Match.where({ id }).select(...MATCH_META).first();
 }
 
 /**
@@ -62,7 +70,10 @@ export async function findMatch(id: string) {
  * revision. Without `refresh` an outdated copy is served as it is.
  */
 export async function matchData(id: string, { refresh = true } = {}): Promise<{ data: Uint8Array; current: boolean } | null> {
-  const row = await db().match.findUnique({ where: { id }, select: { data: true, parserRevision: true, refreshFailedRevision: true, sourceProfileId: true, instanceId: true } });
+  const row = await db()
+    .orm.public.Match.where({ id })
+    .select("data", "parserRevision", "refreshFailedRevision", "sourceProfileId", "instanceId")
+    .first();
   if (!row) return null;
   void markViewed(id);
   if (row.parserRevision >= MATCH_PARSER_REVISION) return { data: row.data, current: true };
@@ -79,7 +90,7 @@ export async function matchMinimap(id: string): Promise<string | null> {
   const kept = minimaps.get(id);
   if (kept) return kept;
   try {
-    const row = await db().match.findUnique({ where: { id }, select: { data: true } });
+    const row = await db().orm.public.Match.where({ id }).select("data").first();
     if (!row) return null;
     const png = minimapPng(JSON.parse(gunzipSync(row.data).toString("utf8")) as ReplayData);
     if (!png) return null;
@@ -89,7 +100,7 @@ export async function matchMinimap(id: string): Promise<string | null> {
     minimaps.set(id, url);
     return url;
   } catch (err) {
-    console.error("could not draw the minimap of match", id, err);
+    logError("could not draw the minimap of match", id, err);
     return null;
   }
 }
@@ -134,21 +145,22 @@ async function refreshMatch(id: string, profileId: string, instanceId: string): 
         if (!isCurrent(parsed.data)) return null; // tried again on another visit
         const stored = storedMatch(parsed.data, parsed.raw);
         const captured = captureCatalogWrite();
-        const written = await db().match.updateManyAndReturn({
-          where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION } },
-          data: { ...stored, parserRevision: MATCH_PARSER_REVISION },
-          select: CATALOG_FIELDS,
-        });
+        const written = await db()
+          .orm.public.Match.where(identity)
+          .where((m) => m.parserRevision.lt(MATCH_PARSER_REVISION))
+          .select(...CATALOG_FIELDS)
+          .updateAll({ ...stored, parserRevision: MATCH_PARSER_REVISION })
+          .toArray();
         if (written.length) {
           recordCatalogMatch(written[0], captured);
           return stored.data;
         }
         // Another process may already have stored a newer revision.
-        const current = await db().match.findFirst({ where: identity, select: { data: true, parserRevision: true } });
+        const current = await db().orm.public.Match.where(identity).select("data", "parserRevision").first();
         return current && current.parserRevision >= MATCH_PARSER_REVISION ? current.data : null;
       } catch (err) {
         if (err instanceof ImportError && err.status === 404) await markRefreshFailed(identity);
-        else console.error("could not refresh match", id, err);
+        else logError("could not refresh match", id, err);
         return null;
       } finally {
         refreshing.delete(key);
@@ -161,52 +173,61 @@ async function refreshMatch(id: string, profileId: string, instanceId: string): 
 }
 
 async function markRefreshFailed(identity: { id: string; instanceId: string }) {
-  await db()
-    .match.updateMany({
-      where: { ...identity, parserRevision: { lt: MATCH_PARSER_REVISION }, refreshFailedRevision: { lt: MATCH_PARSER_REVISION } },
-      data: { refreshFailedRevision: MATCH_PARSER_REVISION },
-    })
-    .catch((err) => console.error("could not mark match refresh failure", identity.id, err));
+  await Promise.resolve(
+    db()
+      .orm.public.Match.where(identity)
+      .where((m) => and(m.parserRevision.lt(MATCH_PARSER_REVISION), m.refreshFailedRevision.lt(MATCH_PARSER_REVISION)))
+      .updateAndCount({ refreshFailedRevision: MATCH_PARSER_REVISION }),
+  ).catch((err) => logError("could not mark match refresh failure", identity.id, err));
 }
 
 // At most one write per match and day: the condition makes repeat views a no-op.
 async function markViewed(id: string) {
   const now = new Date();
-  await db()
-    .match.updateMany({ where: { id, lastViewedAt: { lt: new Date(now.getTime() - DAY_MS) } }, data: { lastViewedAt: now } })
-    .catch((err) => console.error("could not mark match as viewed", err));
+  const dayAgo = new Date(now.getTime() - DAY_MS);
+  await Promise.resolve(
+    db()
+      .orm.public.Match.where({ id })
+      .where((m) => m.lastViewedAt.lt(dayAgo))
+      .updateAndCount({ lastViewedAt: now }),
+  ).catch((err) => logError("could not mark match as viewed", err));
 }
 
 /** Stores more complete results for the same match instance. Never fails: the match is fine without them. */
-export async function rememberResults(snapshot: { id: string; instanceId: string; results: Prisma.JsonValue }, info: MatchSummary | null) {
+export async function rememberResults(snapshot: { id: string; instanceId: string; results: JsonValue | null }, info: MatchSummary | null) {
   try {
     let current = snapshot;
     for (let attempt = 0; attempt < 3; attempt++) {
       const results = newResults(current.results, info);
       if (!results) return;
       const captured = captureCatalogWrite();
-      const updated = await db().match.updateManyAndReturn({
-        where: { id: current.id, instanceId: current.instanceId, results: { equals: current.results === null ? Prisma.AnyNull : current.results as Prisma.InputJsonValue } },
-        data: { results }, select: CATALOG_FIELDS,
-      });
+      // Only if nobody stored others since it was read.
+      const before = current.results;
+      const updated = await db()
+        .orm.public.Match.where({ id: current.id, instanceId: current.instanceId })
+        .where((m) => (before === null ? m.results.isNull() : m.results.eq(before)))
+        .select(...CATALOG_FIELDS)
+        .updateAll({ results })
+        .toArray();
       if (updated.length) {
         recordCatalogMatch(updated[0], captured);
         return;
       }
-      const latest = await db().match.findUnique({ where: { id: current.id }, select: { id: true, instanceId: true, results: true } });
+      const latest = await db().orm.public.Match.where({ id: current.id }).select("id", "instanceId", "results").first();
       if (!latest || latest.instanceId !== snapshot.instanceId) return;
       current = latest;
     }
   } catch (err) {
-    console.error("could not store the results of match", snapshot.id, err);
+    logError("could not store the results of match", snapshot.id, err);
   }
 }
 
 /** Deletes matches nobody opened in MATCH_TTL_DAYS (0 keeps them forever). */
 export async function deleteStaleMatches() {
   if (MATCH_TTL_DAYS <= 0) return;
-  const deleted = await db().match.deleteMany({ where: { lastViewedAt: { lt: new Date(Date.now() - MATCH_TTL_DAYS * DAY_MS) } } });
-  if (deleted.count) invalidateMatchCatalog();
+  const oldest = new Date(Date.now() - MATCH_TTL_DAYS * DAY_MS);
+  const deleted = await db().orm.public.Match.where((m) => m.lastViewedAt.lt(oldest)).deleteAndCount();
+  if (deleted) invalidateMatchCatalog();
 }
 
 async function readCapped(res: Response, max: number): Promise<Uint8Array> {
@@ -307,17 +328,22 @@ export async function importMatch(matchId: string, profileId: string): Promise<v
     const parsed = await parseReplay(new Blob([replay as BlobPart]));
     if (!parsed.ok) throw new ImportError(parsed.status, parsed.code, parsed.message);
     const captured = captureCatalogWrite();
-    const saved = await db().match.upsert({
-      where: { id: matchId },
-      create: {
-        id: matchId,
-        sourceProfileId: source,
-        parserRevision: isCurrent(parsed.data) ? MATCH_PARSER_REVISION : MATCH_PARSER_REVISION - 1,
-        ...storedMatch(parsed.data, parsed.raw),
-      },
-      update: {},
-      select: CATALOG_FIELDS,
-    });
+    // Another process may have stored it meanwhile: then that copy stays.
+    const [inserted] = await db()
+      .orm.public.Match.select(...CATALOG_FIELDS)
+      .createAll(
+        [
+          {
+            id: matchId,
+            sourceProfileId: source,
+            parserRevision: isCurrent(parsed.data) ? MATCH_PARSER_REVISION : MATCH_PARSER_REVISION - 1,
+            ...storedMatch(parsed.data, parsed.raw),
+          },
+        ],
+        { onConflict: "skip" },
+      )
+      .toArray();
+    const saved = inserted ?? (await db().orm.public.Match.where({ id: matchId }).select(...CATALOG_FIELDS).firstOrThrow());
     recordCatalogMatch(saved, captured);
     void countEvent("downloads");
     void getMatch(Number(matchId)).then((info) => rememberResults(saved, info), () => {});

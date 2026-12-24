@@ -10,8 +10,9 @@ export async function register() {
     const { deleteStaleAccountData } = await import("@/lib/notifications");
     const { deleteStaleMatches } = await import("@/lib/matches");
     const { deleteStaleVisits } = await import("@/lib/visits");
+    const { logError } = await import("@/lib/log");
     const sweep = () =>
-      Promise.all([deleteExpired(), deleteStaleAccountData(), deleteStaleMatches(), deleteStaleVisits()]).catch((err) => console.error("could not delete expired data", err));
+      Promise.all([deleteExpired(), deleteStaleAccountData(), deleteStaleMatches(), deleteStaleVisits()]).catch((err) => logError("could not delete expired data", err));
     void sweep();
     setInterval(sweep, SWEEP_MS).unref();
   }

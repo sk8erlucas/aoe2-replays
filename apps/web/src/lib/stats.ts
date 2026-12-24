@@ -1,5 +1,5 @@
 // The totals of /stats, read at most every few minutes per range.
-import { db } from "@/lib/db";
+import { db, sql } from "@/lib/db";
 import { matchPath, teamSizes } from "@/lib/matchSlug";
 import {
   type Entry,
@@ -41,28 +41,28 @@ export type Stats = {
   accounts: { total: number; weekly: Point[] };
 };
 
-async function topMatches(since: Date): Promise<TopMatch[]> {
-  const rows = await db().dailyStat.groupBy({
-    by: ["key"],
-    where: { metric: "match", day: { gte: since } },
-    _sum: { count: true },
-    having: { count: { _sum: { gte: MIN_MATCH_VIEWS } } },
-    orderBy: [{ _sum: { count: "desc" } }, { key: "desc" }],
-  });
+async function topMatches(from: string): Promise<TopMatch[]> {
+  const { rows } = await sql().query<{ key: string; views: number }>(
+    `SELECT key, sum(count)::int AS views FROM daily_stats WHERE metric = 'match' AND day >= $1::date
+     GROUP BY key HAVING sum(count) >= $2 ORDER BY views DESC, key DESC`,
+    [from, MIN_MATCH_VIEWS],
+  );
   const out: TopMatch[] = [];
   // In batches until there are enough: some matches are gone (nobody opened them in months) or have a hidden player.
   for (let i = 0; i < rows.length && out.length < TOP_MATCHES; i += BATCH) {
-    out.push(...(await shownMatches(rows.slice(i, i + BATCH).map((r) => ({ id: r.key, views: r._sum.count ?? 0 })))));
+    out.push(...(await shownMatches(rows.slice(i, i + BATCH).map((r) => ({ id: r.key, views: r.views })))));
   }
   return out.slice(0, TOP_MATCHES);
 }
 
 /** The ones that can be shown, in the same order. */
 async function shownMatches(rows: Array<{ id: string; views: number }>): Promise<TopMatch[]> {
-  const matches = await db().match.findMany({
-    where: { id: { in: rows.map((r) => r.id) } },
-    select: { id: true, mapName: true, durationMs: true, players: true },
-  });
+  const ids = rows.map((r) => r.id);
+  const matches = await db()
+    .orm.public.Match.where((m) => m.id.in(ids))
+    .select("id", "mapName", "durationMs", "players")
+    .all()
+    .toArray();
   const byId = new Map(matches.map((m) => [m.id, m]));
   const out: TopMatch[] = [];
   for (const row of rows) {
@@ -86,38 +86,38 @@ async function shownMatches(rows: Array<{ id: string; views: number }>): Promise
 async function load(range: Range): Promise<Stats> {
   const today = dayOf(new Date());
   const from = rangeStart(today, range);
-  const since = new Date(from);
   const [first, daily, keyed, peaks, top, users] = await Promise.all([
-    db().dailyStat.aggregate({ where: { metric: "views" }, _min: { day: true } }),
-    db().dailyStat.groupBy({
-      by: ["metric", "day"],
-      where: { metric: { in: ["visitors", "views", "plays", "uploads", "downloads"] }, day: { gte: since } },
-      _sum: { count: true },
-    }),
-    db().dailyStat.groupBy({
-      by: ["metric", "key"],
-      where: { metric: { in: ["country", "section", "plays", "device", "language"] }, day: { gte: since } },
-      _sum: { count: true },
-    }),
+    sql().query<{ day: string | null }>("SELECT to_char(min(day), 'YYYY-MM-DD') AS day FROM daily_stats WHERE metric = 'views'"),
+    sql().query<{ metric: string; day: string; count: number }>(
+      `SELECT metric, to_char(day, 'YYYY-MM-DD') AS day, sum(count)::int AS count FROM daily_stats
+       WHERE metric = ANY($1::text[]) AND day >= $2::date GROUP BY metric, day`,
+      [["visitors", "views", "plays", "uploads", "downloads"], from],
+    ),
+    sql().query<{ metric: string; key: string; count: number }>(
+      `SELECT metric, key, sum(count)::int AS count FROM daily_stats
+       WHERE metric = ANY($1::text[]) AND day >= $2::date GROUP BY metric, key`,
+      [["country", "section", "plays", "device", "language"], from],
+    ),
     // The most addresses told apart with a single key, per country ("AR <run>", see visits.ts).
-    db().$queryRaw<Array<{ country: string; peak: number }>>`
-      SELECT split_part(key, ' ', 1) AS country, max(count) AS peak
-      FROM daily_stats WHERE metric = 'country_run' AND day >= ${from}::date GROUP BY 1`,
-    topMatches(since),
+    sql().query<{ country: string; peak: number }>(
+      `SELECT split_part(key, ' ', 1) AS country, max(count) AS peak
+       FROM daily_stats WHERE metric = 'country_run' AND day >= $1::date GROUP BY 1`,
+      [from],
+    ),
+    topMatches(from),
     // Only how many accounts were created each day. Deleted ones are gone, so they don't count.
-    db().$queryRaw<Array<{ day: string; count: number }>>`
-      SELECT to_char(created_at, 'YYYY-MM-DD') AS day, count(*)::int AS count FROM users GROUP BY 1`,
+    sql().query<{ day: string; count: number }>("SELECT to_char(created_at, 'YYYY-MM-DD') AS day, count(*)::int AS count FROM users GROUP BY 1"),
   ]);
-  const days = daily.map((r) => ({ day: dayOf(r.day), metric: r.metric, count: r._sum.count ?? 0 }));
+  const days = daily.rows;
   const total = (metric: string) => days.reduce((sum, r) => (r.metric === metric ? sum + r.count : sum), 0);
   const entries = (metric: string) =>
     keyed
-      .filter((r) => r.metric === metric)
-      .map((r) => ({ key: r.key, count: r._sum.count ?? 0 }))
+      .rows.filter((r) => r.metric === metric)
+      .map((r) => ({ key: r.key, count: r.count }))
       .sort(byCount);
-  const peakOf = new Map(peaks.map((r) => [r.country, r.peak]));
+  const peakOf = new Map(peaks.rows.map((r) => [r.country, r.peak]));
   return {
-    since: first._min.day && dayOf(first._min.day),
+    since: first.rows[0]?.day ?? null,
     from,
     today,
     totals: { visitors: total("visitors"), views: total("views"), plays: total("plays"), uploads: total("uploads"), downloads: total("downloads") },
@@ -132,8 +132,8 @@ async function load(range: Range): Promise<Stats> {
     languages: entries("language"),
     topMatches: top,
     accounts: {
-      total: users.reduce((sum, r) => sum + r.count, 0),
-      weekly: cumulative(users, today, ACCOUNT_WEEKS),
+      total: users.rows.reduce((sum, r) => sum + r.count, 0),
+      weekly: cumulative(users.rows, today, ACCOUNT_WEEKS),
     },
   };
 }

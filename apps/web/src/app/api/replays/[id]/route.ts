@@ -3,6 +3,7 @@
 // x-manage-token header, or the owning account (from this site only).
 import { NextResponse } from "next/server";
 import { currentSession, sameSiteUserId, unauthorized } from "@/lib/auth";
+import { or } from "@prisma/orm-postgres/orm-client";
 import { db } from "@/lib/db";
 import { apiError, readJson, withErrors } from "@/lib/http";
 import { TITLE_MAX, cleanLine } from "@/lib/validate";
@@ -67,10 +68,10 @@ async function update(request: Request, { params }: Context) {
       return apiError(409, "account_full", "Your account has reached its replay limit. Delete some first.");
     }
     // Two accounts with the token could get here at once: only the first keeps it. The same account twice is fine.
-    const { count } = await db().replay.updateMany({
-      where: { id, OR: [{ userId: null }, { userId }] },
-      data: { userId, expiresAt: null },
-    });
+    const count = await db()
+      .orm.public.Replay.where({ id })
+      .where((r) => or(r.userId.isNull(), r.userId.eq(userId)))
+      .updateAndCount({ userId, expiresAt: null });
     if (count === 0) return NOT_FOUND();
     return NextResponse.json({ id, inAccount: true });
   }
@@ -78,11 +79,11 @@ async function update(request: Request, { params }: Context) {
     // An empty name goes back to showing the map.
     const title = body.title === null || body.title === "" ? null : cleanLine(body.title, TITLE_MAX);
     if (title === null && body.title !== null && body.title !== "") return apiError(400, "bad_request", "Invalid name.");
-    await db().replay.update({ where: { id }, data: { title } });
+    await db().orm.public.Replay.where({ id }).updateFirst({ title });
     return NextResponse.json({ id, title });
   }
   if (typeof body?.isPublic !== "boolean") return apiError(400, "bad_request", "Missing isPublic (true/false).");
-  await db().replay.update({ where: { id }, data: { isPublic: body.isPublic } });
+  await db().orm.public.Replay.where({ id }).updateFirst({ isPublic: body.isPublic });
   return NextResponse.json({ id, isPublic: body.isPublic });
 }
 
@@ -90,6 +91,6 @@ async function remove(request: Request, { params }: Context) {
   const { id } = await params;
   const replay = await findManagedReplay(id, request.headers.get(TOKEN_HEADER), await sameSiteUserId(request));
   if (!replay) return NOT_FOUND();
-  await db().replay.delete({ where: { id } });
+  await db().orm.public.Replay.where({ id }).deleteFirst();
   return new NextResponse(null, { status: 204 });
 }

@@ -11,8 +11,6 @@
     "test": "npm test -w @aoe2-replays/viewer && npm test -w apps/web"
   },
   "overrides": {
-    "postcss": "8.5.32",
-    "effect": "3.22.5",
-    "mysql2": "3.27.0"
+    "postcss": "8.5.32"
   }
 }

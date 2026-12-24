@@ -34,12 +34,14 @@ import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels } from "@/components/GamePanels";
 import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
+import { SoundControl } from "@/components/SoundControl";
 import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
 import { ScoreOverlay } from "@/components/ScoreOverlay";
 import { usePopup } from "@/components/usePopup";
 import { VideoExport, recorderOf } from "@/components/VideoExport";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PanelTab } from "@/lib/panelTable";
+import { GameSounds } from "@/lib/gameSounds";
 import { replayRating } from "@/lib/replayRating";
 
 const SPEEDS = [1, 2, 4, 8, 16];
@@ -369,6 +371,19 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
 
   playingRef.current = playing;
   speedRef.current = speed;
+  const followRef = useRef<FollowMode>(follow);
+  followRef.current = follow;
+
+  // The game's sounds. A player's own ones play for the player whose view is
+  // picked: their fog, else the camera following them (or the recorder's).
+  const sounds = useMemo(() => new GameSounds(replay), [replay]);
+  useEffect(() => () => sounds.dispose(), [sounds]);
+  const listener = (): number | null => {
+    if (fogRef.current != null) return fogRef.current;
+    const f = followRef.current;
+    if (typeof f === "number") return f;
+    return f === "recorder" ? recorderOf(data)?.number ?? null : null;
+  };
 
   const playerName = (n: number | null) => (n == null ? "" : replay.playerByNumber.get(n)?.name ?? "Gaia");
   const playerColor = (n: number | null) => {
@@ -506,6 +521,8 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
         try {
           r.draw(state, { pointer: pointer.current });
           if (minimap.current) r.drawMinimap(minimap.current, state);
+          const { w, h } = r.view;
+          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), width: w, height: h });
         } catch (err) {
           // Most likely out of memory on a phone: a lighter quality instead of a frozen map.
           console.error(err);
@@ -1050,6 +1067,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
                   </select>
                 </label>
                 <MusicControl playing={playing} />
+                <SoundControl sounds={sounds} />
               </div>
             </div>
             <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>

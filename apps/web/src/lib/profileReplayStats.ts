@@ -8,10 +8,11 @@ export async function profileReplayStats(matches: MatchSummary[], profileId: num
   const stats: ProfileReplayStats = { apm: {}, openings: {} };
   if (!matches.length) return stats;
   // One lookup per page; only public matches already processed, without reading replay blobs.
-  const rows = await db().match.findMany({
-    where: { id: { in: matches.map(({ matchId }) => String(matchId)) } },
-    select: { id: true, players: true },
-  });
+  const ids = matches.map(({ matchId }) => String(matchId));
+  const rows = await db()
+    .orm.public.Match.where((m) => m.id.in(ids))
+    .select("id", "players")
+    .all();
   for (const { id, players } of rows) {
     if (!Array.isArray(players)) continue;
     for (const player of players) {

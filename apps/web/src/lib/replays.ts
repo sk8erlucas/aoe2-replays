@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { gzipSync } from "node:zlib";
 import type { ReplayData } from "@aoe2-replays/shared";
 import { clientIp, limitAddress } from "@/lib/clientIp";
+import { or } from "@prisma/orm-postgres/orm-client";
 import { db } from "@/lib/db";
 import { allow } from "@/lib/ratelimit";
 import { envInt, isManageToken, isReplayId } from "@/lib/validate";
@@ -25,17 +26,20 @@ export function hashIp(request: Request): string | null {
 }
 
 export async function uploadsLastHour(ipHash: string): Promise<number> {
-  return db().replay.count({
-    where: { uploaderIpHash: ipHash, createdAt: { gte: new Date(Date.now() - 3600_000) } },
-  });
+  const since = new Date(Date.now() - 3600_000);
+  const { n } = await db().orm.public.Replay.where({ uploaderIpHash: ipHash }).where((r) => r.createdAt.gte(since)).aggregate((a) => ({ n: a.count() }));
+  return n;
 }
 
 export async function userUploadsLastHour(userId: string): Promise<number> {
-  return db().replay.count({ where: { userId, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
+  const since = new Date(Date.now() - 3600_000);
+  const { n } = await db().orm.public.Replay.where({ userId }).where((r) => r.createdAt.gte(since)).aggregate((a) => ({ n: a.count() }));
+  return n;
 }
 
 export async function accountReplayCount(userId: string): Promise<number> {
-  return db().replay.count({ where: { userId } });
+  const { n } = await db().orm.public.Replay.where({ userId }).aggregate((a) => ({ n: a.count() }));
+  return n;
 }
 
 export function accountFull(count: number) {
@@ -56,7 +60,8 @@ export function allowUploadTry(ipHash: string | null): boolean {
 }
 
 export async function deleteExpired() {
-  await db().replay.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+  const now = new Date();
+  await db().orm.public.Replay.where((r) => r.expiresAt.lt(now)).deleteAndCount();
 }
 
 /**
@@ -72,8 +77,8 @@ export async function createReplay(
 ) {
   const id = randomId();
   const token = randomBytes(24).toString("base64url");
-  await db().replay.create({
-    data: {
+  await db().orm.public.Replay.select("id").createAll([
+    {
       id,
       manageTokenHash: sha256(token),
       expiresAt: !userId && TTL_DAYS > 0 ? new Date(Date.now() + TTL_DAYS * 86400_000) : null,
@@ -82,7 +87,7 @@ export async function createReplay(
       fileName: fileName.replaceAll("\0", "").slice(0, 200), // Postgres text cannot hold NUL
       ...storedGame(data, raw),
     },
-  });
+  ]);
   return { id, token };
 }
 
@@ -116,7 +121,20 @@ function tokenMatches(token: string | null, hash: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-const notExpired = () => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] });
+// Every column but the gzip data, which is only read after an access check.
+const REPLAY_META = [
+  "id", "manageTokenHash", "isPublic", "createdAt", "expiresAt", "uploaderIpHash", "userId", "fileName", "title",
+  "schemaVersion", "gameVersion", "saveVersion", "mapName", "mapSize", "durationMs", "players", "dataBytes",
+] as const;
+
+function liveReplay(id: string) {
+  const now = new Date();
+  return db()
+    .orm.public.Replay.where({ id })
+    .where((r) => or(r.expiresAt.isNull(), r.expiresAt.gt(now)))
+    .select(...REPLAY_META)
+    .first();
+}
 
 /**
  * Loads a replay if the caller may see it: public replays for anyone,
@@ -125,7 +143,7 @@ const notExpired = () => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: new Dat
  */
 export async function findVisibleReplay(id: string, token: string | null, userId: string | null = null) {
   if (!isReplayId(id)) return null;
-  const replay = await db().replay.findFirst({ where: { id, ...notExpired() }, omit: { data: true } });
+  const replay = await liveReplay(id);
   if (!replay) return null;
   const tokenValid = tokenMatches(token, replay.manageTokenHash);
   const inAccount = userId != null && replay.userId === userId;
@@ -136,14 +154,14 @@ export async function findVisibleReplay(id: string, token: string | null, userId
 
 /** The stored gzip JSON. Call only after an access check. */
 export async function replayData(id: string) {
-  const row = await db().replay.findUnique({ where: { id }, select: { data: true } });
+  const row = await db().orm.public.Replay.where({ id }).select("data").first();
   return row?.data ?? null;
 }
 
 /** The replay if the caller may change it: management token, or the owning account. */
 export async function findManagedReplay(id: string, token: string | null, userId: string | null = null) {
   if (!isReplayId(id)) return null;
-  const replay = await db().replay.findFirst({ where: { id, ...notExpired() }, omit: { data: true } });
+  const replay = await liveReplay(id);
   if (!replay) return null;
   if (tokenMatches(token, replay.manageTokenHash) || (userId != null && replay.userId === userId)) return replay;
   return null;
@@ -151,9 +169,10 @@ export async function findManagedReplay(id: string, token: string | null, userId
 
 /** The account's replays, newest first (no data). */
 export async function accountReplays(userId: string) {
-  return db().replay.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-    select: { id: true, isPublic: true, createdAt: true, fileName: true, title: true, mapName: true, durationMs: true, players: true },
-  });
+  return db()
+    .orm.public.Replay.where({ userId })
+    .orderBy((r) => r.createdAt.desc())
+    .select("id", "isPublic", "createdAt", "fileName", "title", "mapName", "durationMs", "players")
+    .all()
+    .toArray();
 }

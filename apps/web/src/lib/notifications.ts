@@ -20,7 +20,7 @@ export const SHOWN = 30;
 export async function syncNotifications(user: AccountUser): Promise<void> {
   const now = Date.now();
   // Players hidden after being followed or linked bring nothing new either.
-  const follows = (await db().followedPlayer.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }))
+  const follows = (await db().orm.public.FollowedPlayer.where({ userId: user.id }).orderBy((f) => f.createdAt.asc()).all().toArray())
     .filter((f) => !isHiddenProfile(f.profileId))
     .slice(0, LIMITS.maxFollows);
   const linked = isHiddenProfile(user.aoeProfileId) ? null : user.aoeProfileId;
@@ -29,11 +29,10 @@ export async function syncNotifications(user: AccountUser): Promise<void> {
   if (!allow("notify:all", LIMITS.notificationChecksPerMinute, 60_000)) return;
 
   // Claimed before calling out, so several open tabs make one request, not one each.
-  const claim = await db().user.updateMany({
-    where: { id: user.id, notificationsCheckedAt: user.notificationsCheckedAt },
-    data: { notificationsCheckedAt: new Date(now) },
-  });
-  if (claim.count === 0) return;
+  const claimed = await db()
+    .orm.public.User.where({ id: user.id, notificationsCheckedAt: user.notificationsCheckedAt })
+    .updateAndCount({ notificationsCheckedAt: new Date(now) });
+  if (claimed === 0) return;
 
   // Separate requests: a page of matches shared with busy friends could push the user's own out.
   const [mine, theirs] = await Promise.all([
@@ -56,28 +55,30 @@ export async function syncNotifications(user: AccountUser): Promise<void> {
 
   const rows = pickNotifications([...mine, ...theirs], watched, now);
   if (rows.length === 0) return;
-  await db().notification.createMany({
-    data: rows.map((row) => ({ ...row, userId: user.id })),
-    skipDuplicates: true,
-  });
-  const overflow = await db().notification.findMany({
-    where: { userId: user.id },
-    orderBy: { finishedAt: "desc" },
-    skip: MAX_PER_USER,
-    select: { matchId: true },
-  });
+  await db().orm.public.Notification.createAndCount(
+    rows.map((row) => ({ ...row, userId: user.id })),
+    { onConflict: "skip" },
+  );
+  const overflow = await db()
+    .orm.public.Notification.where({ userId: user.id })
+    .orderBy((n) => n.finishedAt.desc())
+    .offset(MAX_PER_USER)
+    .select("matchId")
+    .all()
+    .toArray();
   if (overflow.length > 0) {
-    await db().notification.deleteMany({ where: { userId: user.id, matchId: { in: overflow.map((n) => n.matchId) } } });
+    const ids = overflow.map((n) => n.matchId);
+    await db().orm.public.Notification.where({ userId: user.id }).where((n) => n.matchId.in(ids)).deleteAndCount();
   }
 }
 
 export async function listNotifications(userId: string) {
   const [items, unread] = await Promise.all([
-    db().notification.findMany({ where: { userId }, orderBy: { finishedAt: "desc" }, take: SHOWN }),
-    db().notification.count({ where: { userId, readAt: null } }),
+    db().orm.public.Notification.where({ userId }).orderBy((n) => n.finishedAt.desc()).limit(SHOWN).all().toArray(),
+    db().orm.public.Notification.where({ userId, readAt: null }).aggregate((a) => ({ n: a.count() })),
   ]);
   return {
-    unread,
+    unread: unread.n,
     items: items.map((n) => ({
       matchId: n.matchId,
       profileId: n.profileId,
@@ -93,6 +94,8 @@ export async function listNotifications(userId: string) {
 }
 
 export async function deleteStaleAccountData() {
-  await db().session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
-  await db().notification.deleteMany({ where: { finishedAt: { lt: new Date(Date.now() - NOTIFICATION_RETENTION_MS) } } });
+  const now = new Date();
+  const oldest = new Date(now.getTime() - NOTIFICATION_RETENTION_MS);
+  await db().orm.public.Session.where((s) => s.expiresAt.lt(now)).deleteAndCount();
+  await db().orm.public.Notification.where((n) => n.finishedAt.lt(oldest)).deleteAndCount();
 }

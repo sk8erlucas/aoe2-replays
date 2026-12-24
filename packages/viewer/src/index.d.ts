@@ -368,6 +368,8 @@ export class Renderer {
   readonly target: { u: number; v: number; scale: number };
   /** Drawing size in CSS px. */
   readonly view: { w: number; h: number };
+  /** Tile coordinates (and height) to CSS pixels on the canvas. */
+  toScreen(x: number, y: number, z: number): [number, number];
   /** Draw at an exact size, for a canvas that is not on the page. */
   setFixedSize(w: number, h: number): void;
   resize(): void;
@@ -606,3 +608,30 @@ export const GIF_MAX_MS: number;
 export function gifSize(height?: GifHeight, vertical?: boolean): [number, number];
 /** Rough size of a GIF in bytes, for the dialog. */
 export function estimateGifBytes(range: { from: number; to: number; speed: number; height: GifHeight }): number;
+
+/** Who hears a sound: everyone, where it happens on the map (on screen), or only its player (and `to`). sounds.js */
+export type SoundScope = 'all' | 'map' | 'player';
+export type SoundKind =
+  | 'train' | 'built' | 'destroyed' | 'die' | 'convert' | 'tech' | 'age_up'
+  | 'wonder_started' | 'wonder_completed' | 'wonder_destroyed' | 'eliminated'
+  | 'under_attack' | 'town_under_attack' | 'flare' | 'relic' | 'tribute' | 'market_buy' | 'market_sell';
+export interface GameSound {
+  t: number;
+  kind: SoundKind;
+  scope: SoundScope;
+  player: number;
+  typeId?: number;
+  x?: number;
+  y?: number;
+  /** Who else hears a 'player' sound (flares, tribute): those players, or 'all'. */
+  to?: number[] | 'all';
+}
+export const UNDER_ATTACK_COOLDOWN_MS: number;
+/** Every sound of a replay, sorted by time (estimated like the rest of the engine). */
+export function soundTimeline(replay: Replay): GameSound[];
+/** Whether the player whose view is selected (or null: nobody's) hears it. */
+export function hears(sound: GameSound, listener: number | null): boolean;
+/** Index of the first sound after t. */
+export function soundsAfter(timeline: GameSound[], t: number): number;
+/** Blows begun after t0 and up to state.t by the units `keep` accepts (on screen). */
+export function blowsBetween(replay: Replay, state: State, t0: number, keep?: (x: number, y: number) => boolean): Array<{ typeId: number; x: number; y: number }>;

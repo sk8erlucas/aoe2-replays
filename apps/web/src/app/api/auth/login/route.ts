@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     }
     const invalid = () => apiError(401, "invalid_credentials", "Wrong email or password.");
     if (!email || !password || password.length > PASSWORD_MAX) return invalid();
-    const user = await db().user.findUnique({ where: { email } });
+    const user = await db().orm.public.User.where({ email }).first();
     if (!user) {
       await burnPasswordCheck(password);
       return invalid();

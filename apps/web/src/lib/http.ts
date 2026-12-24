@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logError } from "@/lib/log";
 
 export function apiError(status: number, code: string, message: string) {
   return NextResponse.json({ error: { code, message } }, { status });
@@ -9,7 +10,7 @@ export async function withErrors(handler: () => Promise<Response>): Promise<Resp
   try {
     return await handler();
   } catch (err) {
-    console.error(err);
+    logError("request failed", err);
     return apiError(503, "unavailable", "The service is unavailable right now.");
   }
 }

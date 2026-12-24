@@ -51,7 +51,7 @@ The parser's JSON format is documented in [`services/parser/README.md`](services
 
 ## Run it locally
 
-Requires Python 3.11+, Node 22+ and Docker (for the database).
+Requires Python 3.11+, Node 22.18+ and Docker (for the database).
 
 ```sh
 # 1. Parser (terminal 1)

@@ -139,14 +139,20 @@ export async function startSite(seed) {
   if (!url) throw new Error("Set TEST_DATABASE_URL (locally: postgresql://aoe2:aoe2@localhost:5433/aoe2replays_test)");
   if (!new URL(url).pathname.endsWith("_test")) throw new Error("TEST_DATABASE_URL is emptied by these tests: its name must end in _test");
 
-  // Creates the database if it doesn't exist.
-  execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("prisma/build/index.js")), "migrate", "deploy"], {
+  // A new database each run, from the migrations (created if it doesn't exist).
+  const admin = new pg.Client({ connectionString: url.replace(/\/[^/?]+(\?|$)/, "/postgres$1") });
+  await admin.connect();
+  const name = new URL(url).pathname.slice(1);
+  const exists = await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]);
+  if (!exists.rowCount) await admin.query(`CREATE DATABASE "${name.replace(/"/g, '""')}"`);
+  await admin.end();
+  const sql = new pg.Pool({ connectionString: url });
+  await sql.query("DROP SCHEMA IF EXISTS prisma CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+  execFileSync(process.execPath, ["scripts/migrate.mjs"], {
     cwd: WEB,
     env: { ...process.env, DATABASE_URL: url },
     stdio: ["ignore", "ignore", "inherit"],
   });
-  const sql = new pg.Pool({ connectionString: url });
-  await sql.query("TRUNCATE users, sessions, followed_players, notifications, favorites, replays, matches, daily_stats, visit_marks CASCADE");
   await seed(sql);
 
   const parser = fakeParser();

@@ -3,11 +3,12 @@ FROM node:22-alpine AS deps
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
-# postinstall runs `prisma generate`, which needs the schema and config.
+# postinstall runs `prisma contract emit`, which needs the schema and config.
 COPY apps/web/prisma apps/web/prisma
 COPY apps/web/prisma.config.ts apps/web/
 COPY packages/viewer/package.json packages/viewer/
 COPY packages/shared/package.json packages/shared/
+ENV DO_NOT_TRACK=1 PRISMA_DISABLE_TELEMETRY=1
 RUN npm ci
 
 FROM deps AS build
@@ -16,10 +17,12 @@ COPY packages packages
 COPY apps/web apps/web
 RUN npm run build -w apps/web
 
-# One-off job: apply database migrations, then exit.
+# One-off job: apply database migrations, then exit (scripts/migrate.mjs).
 FROM deps AS migrate
 WORKDIR /repo/apps/web
-CMD ["npx", "prisma", "migrate", "deploy"]
+COPY apps/web/migrations migrations
+COPY apps/web/scripts/migrate.mjs scripts/
+CMD ["node", "scripts/migrate.mjs"]
 
 FROM node:22-alpine AS runner
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000

@@ -14,10 +14,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ p
     const { profileId } = await params;
     if (!isMatchId(profileId)) return apiError(404, "not_found", "Player not found.");
     const userId = session.user.id;
-    await db().$transaction([
-      db().followedPlayer.deleteMany({ where: { userId, profileId } }),
-      db().notification.deleteMany({ where: { userId, profileId, mine: false } }),
-    ]);
+    await db().transaction(async (tx) => {
+      await tx.orm.public.FollowedPlayer.where({ userId, profileId }).deleteAndCount();
+      await tx.orm.public.Notification.where({ userId, profileId, mine: false }).deleteAndCount();
+    });
     return NextResponse.json({ ok: true });
   });
 }

@@ -20,10 +20,12 @@ export const newUserId = () => randomBytes(16).toString("base64url");
 export const currentSession = cache(async () => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token || !isSessionToken(token)) return null;
-  const session = await db().session.findFirst({
-    where: { tokenHash: sha256(token), expiresAt: { gt: new Date() } },
-    include: { user: true },
-  });
+  const now = new Date();
+  const session = await db()
+    .orm.public.Session.where({ tokenHash: sha256(token) })
+    .where((s) => s.expiresAt.gt(now))
+    .include("user")
+    .first();
   return session ? { user: session.user, tokenHash: session.tokenHash } : null;
 });
 
@@ -52,10 +54,10 @@ export async function startSession<T extends NextResponse>(userId: string, respo
   const expiresAt = new Date(Date.now() + SESSION_MS);
   const previous = (await cookies()).get(COOKIE)?.value;
   // Together: if the new session can't be stored, the previous one still works.
-  await db().$transaction([
-    ...(previous && isSessionToken(previous) ? [db().session.deleteMany({ where: { tokenHash: sha256(previous) } })] : []),
-    db().session.create({ data: { tokenHash: sha256(token), userId, expiresAt } }),
-  ]);
+  await db().transaction(async (tx) => {
+    if (previous && isSessionToken(previous)) await tx.orm.public.Session.where({ tokenHash: sha256(previous) }).deleteAndCount();
+    await tx.orm.public.Session.create({ tokenHash: sha256(token), userId, expiresAt });
+  });
   response.cookies.set(COOKIE, token, { ...cookieOptions(), expires: expiresAt });
   return response;
 }
