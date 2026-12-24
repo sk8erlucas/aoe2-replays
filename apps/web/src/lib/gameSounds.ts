@@ -52,6 +52,8 @@ export type Listening = {
   playing: boolean;
   toScreen: (x: number, y: number) => [number, number];
   toWorld: (sx: number, sy: number) => [number, number];
+  /** With a player's fog: whether they see that spot (what happens in the dark is not heard). */
+  inSight: (x: number, y: number) => boolean;
   width: number;
   height: number;
 };
@@ -149,7 +151,7 @@ export class GameSounds {
 
     const where = (x: number, y: number) => {
       const [sx, sy] = how.toScreen(x, y);
-      const seen = sx >= -EDGE_PX && sx <= how.width + EDGE_PX && sy >= -EDGE_PX && sy <= how.height + EDGE_PX;
+      const seen = sx >= -EDGE_PX && sx <= how.width + EDGE_PX && sy >= -EDGE_PX && sy <= how.height + EDGE_PX && how.inSight(x, y);
       return seen ? Math.max(-1, Math.min(1, (sx / how.width) * 2 - 1)) * 0.7 : null;
     };
     const timeline = (this.timeline ??= [...soundTimeline(this.replay), ...endingSounds(this.replay, this.won)].sort((a, b) => a.t - b.t));

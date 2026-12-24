@@ -34,6 +34,7 @@ import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels } from "@/components/GamePanels";
 import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
+import { PlayerBar } from "@/components/PlayerBar";
 import { SoundControl } from "@/components/SoundControl";
 import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
 import { ScoreOverlay } from "@/components/ScoreOverlay";
@@ -186,6 +187,8 @@ type ViewerProps = {
   actions?: React.ReactNode;
   extras?: Map<number, PlayerExtra>;
   openingPlayer?: number;
+  /** The player the match was opened for (from their profile): their own sounds play by default. */
+  owner?: number;
   /** Where saved moments point to; without it there is no "Save moment". */
   moment?: MomentTarget;
   /** Embedded in another site: only the map and basic controls, with a link to this page of ours. */
@@ -231,7 +234,7 @@ export function ReplayViewer(props: ViewerProps) {
   return <ReplayStage key={props.openingPlayer} {...props} replay={built.replay} />;
 }
 
-function ReplayStage({ data, actions, extras, moment, embedPath, replay, openingPlayer }: ViewerProps & { replay: Replay }) {
+function ReplayStage({ data, actions, extras, moment, embedPath, replay, openingPlayer, owner: ownerProp }: ViewerProps & { replay: Replay }) {
   const { t: tr } = useI18n();
   const chatCount = useMemo(() => playerChat(data).length, [data]);
   const feed = useMemo(() => messageFeed(replay), [replay]);
@@ -371,23 +374,30 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
 
   playingRef.current = playing;
   speedRef.current = speed;
-  const followRef = useRef<FollowMode>(follow);
-  followRef.current = follow;
 
-  // The game's sounds. A player's own ones play for the player whose view is
-  // picked: their fog, else the camera following them (or the recorder's).
+  // The selected player: always one, picked in the players list. Theirs are the
+  // top bar (resources, population, age), the research panel, the camera when it
+  // follows "the player" and their own sounds. At first, the match's owner: the
+  // player it was opened for (their profile), else the one who recorded it (even
+  // without their camera in the file, which recorderOf needs).
+  const recordedBy = data.game.players.find((p) => p.number === data.game.recorded_by)?.number ?? null;
+  const owner = ownerProp ?? openingPlayer ?? recordedBy;
+  const [selected, setSelected] = useState<number>(() => owner ?? replay.players[0]?.number ?? 1);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  // The game's sounds: what everyone hears always; the selected player's own ones
+  // (units, research, under attack, the ending) unless turned off under Sounds.
   const sounds = useMemo(() => new GameSounds(replay), [replay]);
+  const [ownSounds, setOwnSounds] = useState(true);
+  const ownSoundsRef = useRef(ownSounds);
+  ownSoundsRef.current = ownSounds;
   useEffect(() => () => sounds.dispose(), [sounds]);
   // Victory or defeat: the online result when there is one (else the resignations say).
   useEffect(() => {
     sounds.setResults(new Map([...(extras ?? [])].map(([n, e]) => [n, e.won])));
   }, [sounds, extras]);
-  const listener = (): number | null => {
-    if (fogRef.current != null) return fogRef.current;
-    const f = followRef.current;
-    if (typeof f === "number") return f;
-    return f === "recorder" ? recorderOf(data)?.number ?? null : null;
-  };
+  const listener = (): number | null => (ownSoundsRef.current ? selectedRef.current : null);
 
   const playerName = (n: number | null) => (n == null ? "" : replay.playerByNumber.get(n)?.name ?? "Gaia");
   const playerColor = (n: number | null) => {
@@ -406,6 +416,24 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     renderer.current?.setFollow(mode);
     setFollowState(mode);
     dirty.current = true;
+  }
+
+  // The camera on a player: the recorder's own camera when the file has it, else
+  // where their orders are.
+  const followTarget = (n: number): FollowMode => (recorderOf(data)?.number === n ? "recorder" : n);
+  const camera: "player" | "action" | "free" = follow === null ? "free" : follow === "auto" ? "action" : "player";
+
+  function setCamera(mode: "player" | "action" | "free") {
+    setFollow(mode === "free" ? null : mode === "action" ? "auto" : followTarget(selectedRef.current));
+  }
+
+  // Picking a player: the camera following "the player" goes with them; a free
+  // camera jumps to their town, as the list did before.
+  function selectPlayer(n: number) {
+    setSelected(n);
+    selectedRef.current = n;
+    if (camera === "player") setFollow(followTarget(n));
+    else if (camera === "free") goToTown(n);
   }
 
   // Close-up on a player's town (their starting town center), with the camera left free.
@@ -526,7 +554,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
           r.draw(state, { pointer: pointer.current });
           if (minimap.current) r.drawMinimap(minimap.current, state);
           const { w, h } = r.view;
-          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), toWorld: (sx, sy) => r.toWorld(sx, sy), width: w, height: h });
+          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), toWorld: (sx, sy) => r.toWorld(sx, sy), inSight: (x, y) => r.inSight(x, y), width: w, height: h });
         } catch (err) {
           // Most likely out of memory on a phone: a lighter quality instead of a frozen map.
           console.error(err);
@@ -607,7 +635,11 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       else if (e.code === "KeyM") showFullMap();
       else if (digit) {
         const p = players[Number(digit[1]) - 1];
-        if (p) setFollow(p.number);
+        if (p) {
+          setSelected(p.number);
+          selectedRef.current = p.number;
+          setFollow(followTarget(p.number));
+        }
       } else if (r) {
         const step = 120;
         const pan = ({ KeyW: [0, step], KeyS: [0, -step], KeyA: [step, 0], KeyD: [-step, 0] } as Record<string, number[]>)[e.code];
@@ -693,7 +725,6 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     () => [...replay.players].sort((a, b) => a.team_id - b.team_id || a.number - b.number),
     [replay],
   );
-  const recorder = recorderOf(data);
   // Age flags over the timeline, stacked in rows where they would overlap.
   const seekTrack = useRef<HTMLDivElement>(null);
   const [trackWidth, setTrackWidth] = useState(0);
@@ -809,8 +840,9 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
             }}
           />
           {panels && !loadingGraphics && (
-            <GamePanels replay={replay} t={t} follow={follow} players={players} color={playerColor} onTab={setPanelTab} />
+            <GamePanels replay={replay} t={t} follow={selected} players={players} color={playerColor} onTab={setPanelTab} />
           )}
+          {!loadingGraphics && <PlayerBar replay={replay} player={selected} t={t} color={playerColor(selected)} />}
           {scoreOverlay && !loadingGraphics && (
             <ScoreOverlay replay={replay} t={t} players={players} color={playerColor} />
           )}
@@ -840,8 +872,8 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
               const known = extra?.won ?? null;
               const won = known ?? (winners && ended ? winners.has(p.number) : null);
               return (
-                <li key={p.number} className={out ? "resigned" : ""}>
-                  <button type="button" className="player-jump" title={tr.viewer.goToTown(p.name)} onClick={() => goToTown(p.number)}>
+                <li key={p.number} className={`${out ? "resigned" : ""}${p.number === selected ? " selected" : ""}`}>
+                  <button type="button" className="player-jump" aria-pressed={p.number === selected} title={tr.viewer.selectPlayer(p.name)} onClick={() => selectPlayer(p.number)}>
                     <span className="swatch" style={{ background: PLAYER_COLORS[p.color_id] ?? "#fff" }} />
                     <span className="name">{p.name}</span>
                     <span className="meta">
@@ -994,25 +1026,18 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
                 ))}
               </select>
             </label>
-            <label>
-              {tr.viewer.camera}{" "}
-              <select
-                value={follow === null ? "free" : String(follow)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setFollow(v === "free" ? null : v === "auto" || v === "recorder" ? v : Number(v));
-                }}
-              >
-                <option value="auto">{tr.viewer.cameraAuto}</option>
-                <option value="free">{tr.viewer.cameraFree}</option>
-                {recorder && <option value="recorder">{tr.viewer.cameraRecorder(recorder.name)}</option>}
-                {players.map((p) => (
-                  <option key={p.number} value={p.number}>
-                    {tr.viewer.follow(p.name)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="camera-modes" role="group" aria-label={tr.viewer.camera}>
+              <span>{tr.viewer.camera}</span>
+              <button type="button" className="toggle" aria-pressed={camera === "player"} onClick={() => setCamera("player")} title={tr.viewer.cameraPlayerTitle}>
+                {tr.viewer.cameraPlayer(playerName(selected))}
+              </button>
+              <button type="button" className="toggle" aria-pressed={camera === "action"} onClick={() => setCamera("action")} title={tr.viewer.cameraActionTitle}>
+                {tr.viewer.cameraAction}
+              </button>
+              <button type="button" className="toggle" aria-pressed={camera === "free"} onClick={() => setCamera("free")} title={tr.viewer.cameraFreeTitle}>
+                {tr.viewer.cameraFree}
+              </button>
+            </div>
           </div>
           {embedPath == null && <div className="control-group toggles" role="group" aria-label={tr.viewer.onMap}>
             <button type="button" className="toggle" aria-pressed={panels} onClick={togglePanels} title={tr.viewer.panels.buttonTitle}>
@@ -1071,7 +1096,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
                   </select>
                 </label>
                 <MusicControl playing={playing} />
-                <SoundControl sounds={sounds} />
+                <SoundControl sounds={sounds} own={ownSounds} onOwn={setOwnSounds} selectedName={playerName(selected)} />
               </div>
             </div>
             <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>

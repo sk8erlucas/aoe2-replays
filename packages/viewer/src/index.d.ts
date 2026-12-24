@@ -314,6 +314,8 @@ export class Replay {
   armyAt(t: number): Map<number, Army>;
   /** Age, units, researches and buildings per player at t (estimated, ages exact with notices). */
   overviewAt(t: number): Map<number, PlayerOverview>;
+  /** A player's population at t (used, and room from their houses up to the limit), estimated; null for an unknown player. */
+  populationAt(player: number, t: number): { used: number; room: number } | null;
   focusOf(player: number, t: number): { t: number; player: number; x: number; y: number };
   /** Age (1 Dark .. 4 Imperial) of a player at time t, estimated from age research. */
   ageAt(player: number, t: number): number;
@@ -372,6 +374,8 @@ export class Renderer {
   toScreen(x: number, y: number, z: number): [number, number];
   /** CSS pixels on the canvas to ground tile coordinates (ignores elevation). */
   toWorld(sx: number, sy: number): [number, number];
+  /** Whether (x, y) is in sight with the fog on, as last drawn (always true without fog). */
+  inSight(x: number, y: number): boolean;
   /** Draw at an exact size, for a canvas that is not on the page. */
   setFixedSize(w: number, h: number): void;
   resize(): void;

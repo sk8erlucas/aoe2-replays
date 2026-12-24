@@ -272,6 +272,12 @@ export class Renderer {
     this.fogGrid = null;
   }
 
+  /** Whether (x, y) is in sight with the fog on, as last drawn (always, without fog): for sounds. */
+  inSight(x, y) {
+    if (!this.fog || !this.fogGrid) return true;
+    return this.fog.sees(this.fogGrid.grid, x, y);
+  }
+
   // This frame's fog grid (cached for FOG_STEP_MS of game time) and its image.
   #fogFor(t) {
     if (!this.fog) return null;

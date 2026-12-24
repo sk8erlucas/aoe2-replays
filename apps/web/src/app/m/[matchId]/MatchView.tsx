@@ -142,6 +142,11 @@ function MatchView({ matchId, intro }: PageProps) {
     t.share.matchTitle(data.map.name ?? t.common.mapNumber(data.map.id), data.game.players.map((p) => p.name).join(", "));
   const title = shareTitle(load.data);
   const openingPlayer = load.data.game.players.find((p) => String(p.number) === query.get("bo"))?.number;
+  // Theirs are the sounds heard by default: the player whose profile it was opened
+  // from (?p=), else the one who recorded it (the profile it was downloaded from).
+  const playerOf = (profile: string | number | null | undefined) =>
+    profile == null ? undefined : load.data.game.players.find((p) => p.profile_id != null && String(p.profile_id) === String(profile))?.number;
+  const owner = playerOf(profileId) ?? playerOf(intro?.recorderProfileId);
   const actions = (
     <div className="replay-actions">
       <span className="badge public">{t.match.online}</span>
@@ -158,7 +163,7 @@ function MatchView({ matchId, intro }: PageProps) {
     </div>
   );
   return (
-    <ReplayViewer data={load.data} actions={actions} extras={extras} openingPlayer={openingPlayer} moment={{ kind: "match", targetId: matchId, title }} />
+    <ReplayViewer data={load.data} actions={actions} extras={extras} openingPlayer={openingPlayer} owner={owner} moment={{ kind: "match", targetId: matchId, title }} />
   );
 }
 

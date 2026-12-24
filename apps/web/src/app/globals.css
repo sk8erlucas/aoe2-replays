@@ -687,7 +687,21 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .score-overlay li.team { font-size: 11px; color: rgba(239, 226, 200, 0.7); padding-left: 15px; }
 .score-overlay li.team .name { font-weight: 400; font-style: italic; }
 .score-overlay li.out .name { text-decoration: line-through; }
-.research-panel { top: 10px; left: 12px; padding: 6px 8px; max-width: 45%; }
+/* The selected player's top bar, top left like the game's; their research under it. */
+.player-bar { top: 10px; left: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 10px; max-width: calc(100% - 24px); }
+.player-bar .who { display: flex; align-items: center; gap: 6px; font-weight: 600; max-width: 160px; }
+.player-bar .who .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-bar .swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.player-bar .res { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.player-bar .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.5); }
+.player-bar .res-food .dot { background: #c4386d; }
+.player-bar .res-wood .dot { background: #8a5a30; }
+.player-bar .res-gold .dot { background: #f5cd3c; }
+.player-bar .res-stone .dot { background: #c4c4c4; }
+.player-bar .res-pop::before { content: "👥"; font-size: 11px; }
+.player-bar .res-pop.housed { color: #f08a7a; }
+.player-bar .age { color: var(--bronze-light); font-size: 11px; }
+.research-panel { top: 46px; left: 12px; padding: 6px 8px; max-width: 45%; }
 .research-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .research-panel li { display: grid; gap: 3px; justify-items: start; }
 .research-icon {
@@ -809,6 +823,11 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .players .player-jump:has(.result) { grid-template-columns: 12px minmax(0, 1fr) auto auto; }
 .players .result { font-size: 10px; padding: 0 6px; letter-spacing: 0.04em; }
 .players li.resigned { opacity: 0.5; }
+.players li.selected { background: rgba(140, 82, 38, 0.14); box-shadow: inset 3px 0 0 var(--bronze); }
+.players li.selected .name { font-weight: 700; }
+.camera-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.camera-modes span { margin-right: 2px; }
+.music-control label.check { display: flex; justify-content: flex-start; gap: 6px; cursor: pointer; }
 .players .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .players .meta { color: var(--ink-faint); font-size: 12px; }
 
@@ -1338,7 +1357,8 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 .moment-panel button { justify-self: start; }
 
 /* Music in the viewer */
-.music-control { display: flex; align-items: center; gap: 6px; }
+.music-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.music-control label { flex-basis: 100%; }
 .music-control button[aria-pressed="true"] { border-color: var(--bronze-light); }
 .music-control input[type="range"] { width: 80px; accent-color: var(--bronze-light); }
 

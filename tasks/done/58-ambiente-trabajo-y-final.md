@@ -1,4 +1,4 @@
-# 58 · Ambiente, aldeanos trabajando y final de la partida
+# 58 · Ambiente, aldeanos trabajando, final de la partida y jugador elegido
 
 Pedido del 24/12/2026, después de mergear [57](./57-sonidos-del-juego.md): ambiente por terreno, los aldeanos trabajando y victoria o derrota para el jugador elegido.
 
@@ -28,8 +28,34 @@ Pedido del 24/12/2026, después de mergear [57](./57-sonidos-del-juego.md): ambi
   - El que gana lo oye cuando abandona el último del otro bando, o al final.
 - **Quién**: solo el jugador elegido (niebla o cámara). Sin resultado conocido no suena nada.
 
+## Jugador elegido, cámara y barra de recursos
+Pedido después:
+- Que siempre haya un jugador elegido en la lista y que sus sonidos sean los que se oyen.
+- Un botón aparte para la cámara.
+- Arriba, como en el juego, sus recursos y su población.
+
+Qué quedó:
+- **Siempre uno elegido**: al tocar un jugador en la lista queda resaltado; las teclas 1 a 8 también lo eligen.
+  - Arranca con el dueño de la partida: el del perfil desde el que se abrió (`?p=`), o el de `?bo=`.
+  - Si no, el que la grabó: `recorded_by` o, en las partidas procesadas antes de tenerlo, el perfil del que se bajó el replay (`source_profile_id`, pasado en `MatchIntro.recorderProfileId`, salvo perfiles ocultos).
+- **Sus cosas**:
+  - La barra de arriba: recursos que contó el juego, población usada sobre el lugar que dan sus casas (`Replay.populationAt`, estimada) y edad.
+  - Las investigaciones en curso.
+  - Sus sonidos propios.
+  - La cámara cuando sigue "al jugador".
+  - Las partidas procesadas sin los totales del juego no muestran recursos (ni rayas).
+- **Cámara**: tres botones, "Seguir a <jugador>", "Seguir la acción" y "Libre", en lugar de la lista.
+  - Siguiendo al que grabó se usa su cámara real, si el archivo la trae.
+  - Arrastrar el mapa la deja libre, como antes.
+  - Con la cámara libre, elegir un jugador lleva a su pueblo, como hacía la lista.
+- **Sonidos**: en configuración queda un interruptor, "Los de <jugador>". Apagado, solo se oye lo general.
+- **Los sonidos del mapa respetan la niebla**: con la niebla de un jugador, lo que pasa donde él no ve no se oye (`Renderer.inSight`).
+  - Las caídas, derrumbes y golpes nunca fueron "de todos": suenan donde se mira, de cualquier jugador, como en el juego.
+
 ## Probado
 - Tests de `sounds.js`: clasificación de suelos, mayoría en pantalla, ritmo del trabajo y finales.
+- Chrome sin ventana, eligiendo un jugador en la lista y pasando la cámara a "Seguir a…": queda resaltado, la barra muestra su población y su edad, y la cámara lo sigue.
+- `populationAt`: en una partida de prueba de 45 min da 168/200; a los 10 min, 24/25.
 - Chrome sin ventana, con la vista del jugador 1:
   - Se bajó `ambience.m4a`.
   - En 30 s sonaron 6 sonidos de ambiente distintos y 15 martillazos de aldeanos construyendo a la vista, además de los sonidos de antes.
