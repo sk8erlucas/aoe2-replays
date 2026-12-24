@@ -50,6 +50,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        env:
+          DO_NOT_TRACK: "1"
       # What ships (production dependencies) must have no high advisory. Dev tools
       # (ESLint and friends) only stop the build at critical: a high advisory
       # with no fixed release yet (picomatch, November 2026) blocked every PR.

@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     const refused = rejectCrossSite(request);
     if (refused) return refused;
     const session = await currentSession();
-    if (session) await db().session.deleteMany({ where: { tokenHash: session.tokenHash } });
+    if (session) await db().orm.public.Session.where({ tokenHash: session.tokenHash }).deleteAndCount();
     return clearSessionCookie(NextResponse.json({ ok: true }));
   });
 }

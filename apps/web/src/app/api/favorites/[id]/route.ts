@@ -12,7 +12,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     if (!session) return unauthorized();
     const { id } = await params;
     if (!/^[\w-]{11}$/.test(id)) return apiError(404, "not_found", "Not found.");
-    const { count } = await db().favorite.deleteMany({ where: { id, userId: session.user.id } });
+    const count = await db().orm.public.Favorite.where({ id, userId: session.user.id }).deleteAndCount();
     return count ? NextResponse.json({ ok: true }) : apiError(404, "not_found", "Not found.");
   });
 }

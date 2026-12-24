@@ -14,10 +14,10 @@ export async function POST(request: Request) {
     const body = await readJson(request);
     const matchId = String(body?.matchId ?? "");
     if (body?.all !== true && !isMatchId(matchId)) return apiError(400, "bad_request", "Missing match id.");
-    await db().notification.updateMany({
-      where: { userId: session.user.id, readAt: null, ...(body?.all === true ? {} : { matchId }) },
-      data: { readAt: new Date() },
-    });
+    await db()
+      .orm.public.Notification.where({ userId: session.user.id, readAt: null })
+      .with((q) => body?.all !== true && q.where({ matchId }))
+      .updateAndCount({ readAt: new Date() });
     return NextResponse.json({ ok: true });
   });
 }

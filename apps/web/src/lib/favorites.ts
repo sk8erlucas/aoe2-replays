@@ -2,6 +2,7 @@
 // points at something: the list re-checks access, so a replay that went
 // private (or was deleted) drops out of it without leaking anything.
 import { randomBytes } from "node:crypto";
+import { or } from "@prisma/orm-postgres/orm-client";
 import { db } from "@/lib/db";
 import { findMatch } from "@/lib/matches";
 import { findVisibleReplay } from "@/lib/replays";
@@ -45,19 +46,19 @@ export async function favoriteTarget(kind: FavoriteKind, targetId: string, userI
 }
 
 export async function listFavorites(userId: string): Promise<FavoriteView[]> {
-  const rows = await db().favorite.findMany({ where: { userId }, orderBy: { createdAt: "desc" } });
+  const now = new Date();
+  const rows = await db().orm.public.Favorite.where({ userId }).orderBy((f) => f.createdAt.desc()).all().toArray();
   const replayIds = rows.filter((r) => r.kind === "replay").map((r) => r.targetId);
   const visible = new Set(
     replayIds.length === 0
       ? []
       : (
-          await db().replay.findMany({
-            where: {
-              id: { in: replayIds },
-              AND: [{ OR: [{ isPublic: true }, { userId }] }, { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
-            },
-            select: { id: true },
-          })
+          await db()
+            .orm.public.Replay.where((r) => r.id.in(replayIds))
+            .where((r) => or(r.isPublic.eq(true), r.userId.eq(userId)))
+            .where((r) => or(r.expiresAt.isNull(), r.expiresAt.gt(now)))
+            .select("id")
+            .all()
         ).map((r) => r.id),
   );
   return rows
@@ -68,23 +69,21 @@ export async function listFavorites(userId: string): Promise<FavoriteView[]> {
 export type AddResult = { ok: true; favorite: FavoriteView } | { ok: false; status: number; code: string; message: string };
 
 export async function addFavorite(userId: string, input: FavoriteInput): Promise<AddResult> {
-  const where = { userId_kind_targetId_second: { userId, kind: input.kind, targetId: input.targetId, second: input.second } };
-  const existing = await db().favorite.findUnique({ where });
+  const where = { userId, kind: input.kind, targetId: input.targetId, second: input.second };
+  const existing = await db().orm.public.Favorite.where(where).first();
   if (existing) {
     // Saving the same moment again updates its note.
     const favorite =
       input.note !== existing.note && input.second > 0
-        ? await db().favorite.update({ where, data: { note: input.note } })
+        ? ((await db().orm.public.Favorite.where(where).updateFirst({ note: input.note })) ?? existing)
         : existing;
     return { ok: true, favorite: view(favorite) };
   }
-  if (MAX_FAVORITES > 0 && (await db().favorite.count({ where: { userId } })) >= MAX_FAVORITES) {
+  if (MAX_FAVORITES > 0 && (await db().orm.public.Favorite.where({ userId }).aggregate((a) => ({ n: a.count() }))).n >= MAX_FAVORITES) {
     return { ok: false, status: 409, code: "favorites_full", message: "You have as many favorites as allowed." };
   }
   const title = await favoriteTarget(input.kind, input.targetId, userId);
   if (!title) return { ok: false, status: 404, code: "not_found", message: "Not found." };
-  const favorite = await db().favorite.create({
-    data: { id: randomBytes(8).toString("base64url"), userId, ...input, title },
-  });
+  const favorite = await db().orm.public.Favorite.create({ id: randomBytes(8).toString("base64url"), userId, ...input, title });
   return { ok: true, favorite: view(favorite) };
 }

@@ -1,7 +1,7 @@
 // POST { email, password }: creates an account and logs in.
 import { NextResponse } from "next/server";
 import { newUserId, publicAccount, rejectCrossSite, startSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, isUniqueViolation } from "@/lib/db";
 import { apiError, readJson, withErrors } from "@/lib/http";
 import { hashPassword } from "@/lib/password";
 import { allow } from "@/lib/ratelimit";
@@ -22,9 +22,9 @@ export async function POST(request: Request) {
     const passwordHash = await hashPassword(body.password);
     let user;
     try {
-      user = await db().user.create({ data: { id: newUserId(), email, passwordHash } });
+      user = await db().orm.public.User.create({ id: newUserId(), email, passwordHash });
     } catch (err) {
-      if ((err as { code?: string }).code === "P2002") return apiError(409, "email_taken", "That email already has an account.");
+      if (isUniqueViolation(err)) return apiError(409, "email_taken", "That email already has an account.");
       throw err;
     }
     return startSession(user.id, NextResponse.json(publicAccount(user), { status: 201 }));

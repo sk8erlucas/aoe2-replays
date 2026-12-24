@@ -5,7 +5,7 @@ El stack es `docker-compose.yml` (raíz del repo):
 | Servicio | Qué hace | Expuesto |
 |---|---|---|
 | `parser` | Convierte replays a JSON (FastAPI, puerto 8000) | No, solo lo usa `web` |
-| `migrate` | Aplica las migraciones de Prisma y termina | No |
+| `migrate` | Aplica las migraciones de Prisma (`apps/web/scripts/migrate.mjs`) y termina | No |
 | `web` | Next.js (puerto 3000) | Sí, por el dominio de Dokploy |
 
 La base de datos no está en el compose: se crea aparte en Dokploy y se pasa por `DATABASE_URL`. Los archivos `.env` y `.env.*` se excluyen del contexto de Docker; usá **Environment** en Dokploy para inyectar las variables al ejecutar los contenedores.
@@ -123,7 +123,12 @@ A mano (Dokploy guarda `pg_dump -Fc` comprimido con gzip):
 pg_dump -d "$DATABASE_URL" -Fc --no-acl --no-owner | gzip > backup.dump.gz
 gzip -dc backup.dump.gz | pg_restore -d "$DATABASE_URL_NUEVA" --no-acl --no-owner
 ```
-Este formato se probó con la base local: filas y datos idénticos después de restaurar. Después de restaurar, las migraciones siguen al día porque `_prisma_migrations` viaja en el backup.
+Este formato se probó con la base local: filas y datos idénticos después de restaurar. Después de restaurar, las migraciones siguen al día porque el esquema `prisma` (la firma y el registro de migraciones) viaja en el backup. Un backup anterior a Prisma 8 trae `_prisma_migrations` en su lugar: al desplegar, `migrate` lo firma solo (ver "Actualizar a Prisma 8").
 
 ## Actualizar
 Cada `git push` a `main` + **Deploy** en Dokploy (o activar el auto-deploy por webhook). Las migraciones nuevas se aplican solas antes de que arranque la web.
+
+### Actualizar a Prisma 8 (una sola vez)
+Prisma 8 reemplazó las migraciones de `apps/web/prisma/migrations` por una base (`apps/web/migrations/app/*_baseline`) y lleva el registro en el esquema `prisma` de la base, no en `_prisma_migrations`. El primer despliegue lo resuelve solo: si `migrate` encuentra una base de la versión anterior, comprueba que tenga aplicadas las 11 migraciones viejas (la última, `20261217130635_match_refresh_identity`), firma la base con el contrato actual (`prisma db sign`, no toca las tablas) y sigue. Si faltan migraciones, se detiene sin cambiar nada y pide desplegar antes la última versión con Prisma 7. La tabla `_prisma_migrations` queda como estaba; se puede borrar a mano cuando ya no haga falta volver atrás.
+
+La web y `migrate` necesitan Node 22.18 o más nuevo (las imágenes `node:22-alpine` ya lo traen) y PostgreSQL 15 o más nuevo.

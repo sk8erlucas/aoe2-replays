@@ -8,6 +8,7 @@ import { MESSAGES, REPO_URL, pickLocale } from "@/i18n/messages";
 import { pageMeta, serverMessages } from "@/lib/pageMeta";
 import { siteStats } from "@/lib/stats";
 import { DEFAULT_RANGE, MIN_COUNTRY, MIN_COUNTRY_DAY, MIN_MATCH_VIEWS, RANGES, isWeekly, parseRange, type Entry, type Point } from "@/lib/statsSummary";
+import { logError } from "@/lib/log";
 
 const CODE_URL = `${REPO_URL}/blob/main/apps/web/src/lib/visits.ts`;
 
@@ -43,7 +44,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const s = t.stats;
   const range = parseRange((await searchParams).days);
   const stats = await siteStats(range).catch((err) => {
-    console.error("could not read the statistics", err);
+    logError("could not read the statistics", err);
     return null;
   });
   if (!stats) {

@@ -27,13 +27,16 @@ export async function PATCH(request: Request) {
     if (!body || !("profileId" in body)) return apiError(400, "bad_request", "Missing profile id.");
 
     // Notifications about the previous player make no sense for the new one.
-    const forgetMine = db().notification.deleteMany({ where: { userId, mine: true } });
+    // The user's own notifications go with the old link (their matches are someone else's now).
+    const relink = (values: { aoeProfileId: string | null; aoeProfileName: string | null; aoeLinkedAt: Date | null; notificationsCheckedAt?: null }) =>
+      db().transaction(async (tx) => {
+        const user = await tx.orm.public.User.where({ id: userId }).updateFirst(values);
+        await tx.orm.public.Notification.where({ userId, mine: true }).deleteAndCount();
+        return user;
+      });
     if (body.profileId === null) {
-      const [user] = await db().$transaction([
-        db().user.update({ where: { id: userId }, data: { aoeProfileId: null, aoeProfileName: null, aoeLinkedAt: null } }),
-        forgetMine,
-      ]);
-      return NextResponse.json(publicAccount(user));
+      const user = await relink({ aoeProfileId: null, aoeProfileName: null, aoeLinkedAt: null });
+      return user ? NextResponse.json(publicAccount(user)) : unauthorized();
     }
 
     const profileId = String(body.profileId);
@@ -47,14 +50,8 @@ export async function PATCH(request: Request) {
     } catch {
       return apiError(502, "source_unavailable", "Could not look up that player.");
     }
-    const [user] = await db().$transaction([
-      db().user.update({
-        where: { id: userId },
-        data: { aoeProfileId: profileId, aoeProfileName: name, aoeLinkedAt: new Date(), notificationsCheckedAt: null },
-      }),
-      forgetMine,
-    ]);
-    return NextResponse.json(publicAccount(user));
+    const user = await relink({ aoeProfileId: profileId, aoeProfileName: name, aoeLinkedAt: new Date(), notificationsCheckedAt: null });
+    return user ? NextResponse.json(publicAccount(user)) : unauthorized();
   });
 }
 
@@ -73,7 +70,7 @@ export async function DELETE(request: Request) {
       return apiError(403, "wrong_password", "Wrong password.");
     }
     // Sessions, follows, notifications and replays go with it (ON DELETE CASCADE).
-    await db().user.delete({ where: { id: session.user.id } });
+    await db().orm.public.User.where({ id: session.user.id }).deleteFirst();
     return clearSessionCookie(NextResponse.json({ ok: true }));
   });
 }

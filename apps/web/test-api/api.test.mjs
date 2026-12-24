@@ -1167,7 +1167,7 @@ test("uploads and downloads are counted even if they are deleted later", async (
 
 test("the statistics page is public and shows no small country and no match with a hidden player", async () => {
   const add = (metric, key, count) =>
-    site.sql.query("INSERT INTO daily_stats VALUES (now() AT TIME ZONE 'UTC', $1, $2, $3) ON CONFLICT (metric, day, key) DO UPDATE SET count = $3", [metric, key, count]);
+    site.sql.query("INSERT INTO daily_stats (day, metric, key, count) VALUES (now() AT TIME ZONE 'UTC', $1, $2, $3) ON CONFLICT (metric, day, key) DO UPDATE SET count = $3", [metric, key, count]);
   await add("country", "IS", 4);
   await add("country", "JP", 1234);
   await add("country_run", "JP first", 3);

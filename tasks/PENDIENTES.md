@@ -61,7 +61,7 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
-- [ ] **Prisma 8** (salió la 8.0.1 el 22/12/2026): con ella se van los `override` de `effect` (ya no lo usa) y de `mysql2` (trae 3.26.1, sin la vulnerabilidad GHSA-f763-mv98-7rv9). Es una versión mayor, con otra estructura del CLI: migrar en un plan aparte, con la base local y `test:api` ([11](./done/11-apertura-publica.md), [49](./done/49-reliquias-comercio-y-minimapa.md), [55](./done/55-repaso-de-pendientes.md)).
+- [ ] `tar` 7.5.24 (vulnerabilidad alta) llega con la CLI de Prisma 8 (`@vercel/nft` → `@mapbox/node-pre-gyp`, que pide `^7.4.0`; el arreglo está en la 8.2). Solo desarrollo y en una parte de la CLI que no usamos (desplegar a Prisma Compute); el CI pasa. Sacarlo cuando Prisma actualice la dependencia ([56](./done/56-prisma-8.md)).
 
 ### Parser
 - [ ] Probar contra la primera versión nueva del juego con un save mayor a 68.9 (hoy se parsea y se marca `untested_version`).

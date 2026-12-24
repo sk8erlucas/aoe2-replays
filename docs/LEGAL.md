@@ -25,6 +25,7 @@ Nada de esto fue verificado con un abogado ni con la fuente oficial. Son puntos 
     - `mediabunny` (MPL-2.0, ver arriba) y `certifi` (MPL-2.0, certificados raíz que trae `httpx`, solo en desarrollo): sin modificar.
     - `typing_extensions` (PSF-2.0): permisiva.
     - `aocref`: sin licencia publicada (ver abajo).
+  - **Prisma 8 (24/12/2026)**: `prisma` y los paquetes `@prisma/orm-*` son Apache-2.0, como Prisma 7; `pg` es MIT. Prisma manda telemetría anónima de su CLI: se apaga con `DO_NOT_TRACK=1` en el Dockerfile, el CI y `scripts/migrate.mjs`.
 - **Mapa de `/stats`** (`apps/web/public/images/world.svg`): formas de los países de [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/), de dominio público. Lo genera `tools/worldmap`. Las fronteras son las que trae Natural Earth (control de hecho), no una postura del proyecto.
 - **Videos exportados**: se generan en el navegador de cada usuario con los gráficos del juego, igual que el visor (Game Content Usage Rules). La marca de agua con la dirección del sitio viene activada; no se suben a ningún lado.
 - **`aocref` / aoc-reference-data**: el repo no publica licencia. Se usa solo como dependencia instalada (la trae `mgz`) para poner nombres al parsear; sus datos no se copian al repo. Los colores del visor son propios. Si hace falta incluir datos de referencia en el repo, pedir permiso o una licencia a SiegeEngineers.

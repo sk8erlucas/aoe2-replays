@@ -8,11 +8,11 @@ import { allow } from "@/lib/ratelimit";
 import { LIMITS, isHiddenProfile, isMatchId } from "@/lib/validate";
 
 async function list(userId: string) {
-  const follows = await db().followedPlayer.findMany({
-    where: { userId },
-    orderBy: { createdAt: "asc" },
-    select: { profileId: true, name: true },
-  });
+  const follows = await db()
+    .orm.public.FollowedPlayer.where({ userId })
+    .orderBy((f) => f.createdAt.asc())
+    .select("profileId", "name")
+    .all();
   return { follows, max: LIMITS.maxFollows };
 }
 
@@ -35,9 +35,9 @@ export async function POST(request: Request) {
     if (!isMatchId(profileId)) return apiError(400, "bad_request", "Invalid profile id.");
     if (isHiddenProfile(profileId)) return apiError(404, "not_found", "Player not found.");
 
-    const existing = await db().followedPlayer.findUnique({ where: { userId_profileId: { userId, profileId } } });
+    const existing = await db().orm.public.FollowedPlayer.where({ userId, profileId }).first();
     if (existing) return NextResponse.json(await list(userId));
-    if ((await db().followedPlayer.count({ where: { userId } })) >= LIMITS.maxFollows) {
+    if ((await db().orm.public.FollowedPlayer.where({ userId }).aggregate((a) => ({ n: a.count() }))).n >= LIMITS.maxFollows) {
       return apiError(409, "follow_limit", "You follow as many players as allowed.");
     }
     if (!allow(`account:${userId}`, 60, 60_000)) return apiError(429, "rate_limited", "Too many changes. Try again later.");
@@ -47,14 +47,10 @@ export async function POST(request: Request) {
     } catch {
       return apiError(502, "source_unavailable", "Could not look up that player.");
     }
-    await db().$transaction([
-      db().followedPlayer.upsert({
-        where: { userId_profileId: { userId, profileId } },
-        create: { userId, profileId, name },
-        update: {},
-      }),
-      db().user.update({ where: { id: userId }, data: { notificationsCheckedAt: null } }),
-    ]);
+    await db().transaction(async (tx) => {
+      await tx.orm.public.FollowedPlayer.createAll([{ userId, profileId, name }], { onConflict: "skip" });
+      await tx.orm.public.User.where({ id: userId }).updateFirst({ notificationsCheckedAt: null });
+    });
     return NextResponse.json(await list(userId), { status: 201 });
   });
 }

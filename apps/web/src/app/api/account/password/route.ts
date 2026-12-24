@@ -22,10 +22,12 @@ export async function POST(request: Request) {
       return apiError(403, "wrong_password", "Wrong password.");
     }
     const passwordHash = await hashPassword(body.next);
-    await db().$transaction([
-      db().user.update({ where: { id: userId }, data: { passwordHash } }),
-      db().session.deleteMany({ where: { userId, tokenHash: { not: session.tokenHash } } }),
-    ]);
+    await db().transaction(async (tx) => {
+      await tx.orm.public.User.where({ id: userId }).updateFirst({ passwordHash });
+      await tx.orm.public.Session.where({ userId })
+        .where((s) => s.tokenHash.neq(session.tokenHash))
+        .deleteAndCount();
+    });
     return NextResponse.json({ ok: true });
   });
 }

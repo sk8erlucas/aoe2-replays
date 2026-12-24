@@ -11,7 +11,7 @@ Contexto y decisiones: [`docs/CONTEXT.md`](docs/CONTEXT.md), [`docs/DECISIONS.md
 | Carpeta | Qué es | Stack |
 |---|---|---|
 | `services/parser` | `.aoe2record` → JSON. CLI y API HTTP sin estado | Python 3.11+, FastAPI, `mgz` |
-| `apps/web` | Web: portada, subida (`/r/<id>`), búsqueda de jugadores (`/p/<id>`), partidas online (`/m/<id>-<mapa>-<equipos>`), visor para insertar en otros sitios (`/embed/m/<id>`), guías (`/guides`), partidas guardadas por mapa y civilización (`/maps`, `/civs`), estadísticas públicas (`/stats`), visor y análisis | Next.js 16 (App Router), TypeScript, Prisma 7, Postgres |
+| `apps/web` | Web: portada, subida (`/r/<id>`), búsqueda de jugadores (`/p/<id>`), partidas online (`/m/<id>-<mapa>-<equipos>`), visor para insertar en otros sitios (`/embed/m/<id>`), guías (`/guides`), partidas guardadas por mapa y civilización (`/maps`, `/civs`), estadísticas públicas (`/stats`), visor y análisis | Next.js 16 (App Router), TypeScript, Prisma 8, Postgres |
 | `packages/viewer` | Motor de reproducción y análisis (sin DOM) y render en canvas | JavaScript ESM + `index.d.ts` |
 | `packages/shared` | Tipos TypeScript del contrato JSON del parser | Solo tipos |
 | `apps/viewer` | Prototipo estático del visor para depurar, sin build | HTML + JS |
@@ -39,9 +39,9 @@ python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"   # Linu
 docker compose -f docker-compose.dev.yml up -d      # Postgres en localhost:5433
 
 # Web y paquetes (desde la raíz)
-npm install                       # también corre `prisma generate`
+npm install                       # también corre `prisma contract emit` (Node 22.18 o más nuevo)
 cp apps/web/.env.example apps/web/.env.local
-npm run db:migrate -w apps/web    # aplica/crea migraciones en la DB local
+npm run db:migrate -w apps/web    # aplica las migraciones a la DB local
 npm run dev:web                   # http://localhost:3000
 npm test                          # tests del motor del visor y de la web (node --test)
 npm run lint -w apps/web && npm run typecheck -w apps/web
@@ -78,7 +78,7 @@ Antes de dar algo por terminado: tests y `ruff` del parser, `npm test`, lint, ty
 
 **Visor insertado.** `/embed/` es lo único que otros sitios pueden poner en un `<iframe>` (`next.config.ts`). Ahí no van acciones de cuenta, replays subidos ni descargas de Microsoft: solo partidas online ya guardadas. El aviso legal va siempre visible.
 
-**Base de datos.** Cambios de esquema solo con migraciones de Prisma (`npm run db:migrate -w apps/web -- --name <cambio>`), commiteadas en `apps/web/prisma/migrations`. En producción se aplican solas con el servicio `migrate` del compose. El cliente generado (`apps/web/src/generated`) no se commitea.
+**Base de datos.** Prisma 8: el esquema está en `apps/web/prisma/schema.prisma` y las consultas van por `db().orm.public.<Modelo>` (`src/lib/db.ts`); el SQL a mano, por `sql()` con parámetros `$1`. Cambios de esquema solo con migraciones: editar el esquema, `npm run db:plan -w apps/web -- --name <cambio>` (crea la carpeta en `apps/web/migrations/app`, commiteada) y `npm run db:migrate -w apps/web` para aplicarla. Lo que Prisma no sabe expresar (triggers, funciones) va como `rawSql` dentro del `migration.ts`. En producción se aplican solas con el servicio `migrate` del compose (`scripts/migrate.mjs`). El contrato generado (`apps/web/src/generated`) no se commitea. Los errores del servidor se registran con `logError` (`src/lib/log.ts`), que saca los valores que Postgres pone en `detail`.
 
 **Next.js 16.** Cambió bastante respecto de versiones anteriores (Turbopack por defecto, `proxy` en vez de `middleware`, sin `next lint`): ante la duda, leer la guía que viene instalada en `node_modules/next/dist/docs/`. Las reglas de `react-hooks` para el React Compiler están apagadas en `eslint.config.mjs` (no lo usamos; ver `tasks/done/12-next-16.md`).
 
