@@ -75,6 +75,12 @@ export function shownTab(layout: PanelLayout, picked: PanelTab): PanelTab {
   return tabs.includes(picked) ? picked : tabs[0];
 }
 
+/** The visible tab after `current`, or null after the last one (the minimap button then hides the panels). */
+export function nextTab(layout: PanelLayout, current: PanelTab): PanelTab | null {
+  const tabs = visibleTabs(layout);
+  return tabs[tabs.indexOf(current) + 1] ?? null;
+}
+
 export function saveLayout(layout: PanelLayout) {
   try {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));

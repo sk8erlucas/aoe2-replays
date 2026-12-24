@@ -513,6 +513,7 @@ const es = {
     panels: {
       button: "Paneles",
       buttonTitle: "Mostrar u ocultar los paneles de jugadores e investigaciones (V)",
+      cycle: (tab: string | null) => (tab ? `Paneles: ${tab}. Clic para ver el siguiente; después del último se ocultan` : "Mostrar los paneles de jugadores (V)"),
       villagersTotal: "Aldeanos en total",
       player: "Jugador",
       short: { food: "Com.", wood: "Mad.", gold: "Oro", stone: "Pie.", build: "Cons.", idle: "Sin t." },
@@ -1450,6 +1451,7 @@ const en: Messages = {
     panels: {
       button: "Panels",
       buttonTitle: "Show or hide the player and research panels (V)",
+      cycle: (tab: string | null) => (tab ? `Panels: ${tab}. Click for the next one; after the last they hide` : "Show the player panels (V)"),
       villagersTotal: "Villagers in all",
       player: "Player",
       short: { food: "Food", wood: "Wood", gold: "Gold", stone: "Stone", build: "Build", idle: "Idle" },

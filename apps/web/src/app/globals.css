@@ -602,18 +602,44 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 }
 .stage canvas:active { cursor: grabbing; }
 
-.stage .minimap {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  width: 220px;
-  height: 120px;
-  cursor: pointer;
-  background: rgba(45, 42, 39, 0.85);
-  border: 2px solid var(--bronze-dark);
-  border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+/* The game's own interface art (tools/sprites/ui.py, in /sprites/ui). */
+.ui-icon {
+  display: inline-block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  background: url(/sprites/ui/icons.webp) 0 0 / 110px 22px no-repeat;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
 }
+.ui-wood { background-position-x: -22px; }
+.ui-gold { background-position-x: -44px; }
+.ui-stone { background-position-x: -66px; }
+.ui-pop { background-position-x: -88px; }
+
+/* Round buttons over the top right of the map, like the game's menu: the on-map panels, settings and help. */
+.stage-menu { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 2px; }
+.stage-menu .topbar-popup { display: flex; }
+.menu-button {
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: url(/sprites/ui/menu.webp) 0 0 / 114px 190px no-repeat;
+  cursor: pointer;
+}
+.menu-chat { background-position-y: -38px; }
+.menu-score { background-position-y: -76px; }
+.menu-settings { background-position-y: -114px; }
+.menu-help { background-position-y: -152px; }
+.menu-button:hover { background-position-x: -38px; }
+.menu-button[aria-pressed="true"], .menu-button[aria-expanded="true"] { background-position-x: -76px; }
+/* Panels that are off look dimmed. */
+.menu-button[aria-pressed="false"] { filter: grayscale(0.7) brightness(0.8); }
+.menu-button:focus-visible { outline: 2px solid var(--bronze-light); outline-offset: 1px; }
+.stage-menu .topbar-panel { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; max-height: min(70vh, 520px); overflow-y: auto; }
 
 /* While atlas pages download the map already plays with plain shapes. */
 .stage-loading {
@@ -640,7 +666,35 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.villagers-panel { top: 10px; right: 12px; padding: 4px 8px 6px; max-width: calc(100% - 24px); overflow-x: auto; }
+.villagers-panel { padding: 4px 8px 6px; max-width: 100%; overflow: auto; }
+/* Bottom right, right over the minimap, like the game: the panels and the score
+   as shadowed text on a faint shade, not boxes. The minimap's buttons show, hide and step through them. */
+.stats-stack {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 56px);
+  pointer-events: none;
+}
+.stats-stack .stage-panel {
+  position: static;
+  min-height: 0;
+  pointer-events: auto;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.4) 75%, rgba(0, 0, 0, 0.15));
+  border: 0;
+  border-radius: 0;
+  resize: none;
+  color: #f6ecd4;
+  text-shadow: 0 1px 1px #000, 0 0 3px #000;
+}
+.stats-stack .villagers-panel { flex: 0 1 auto; }
+.stats-stack .score-overlay { flex: none; max-height: none; max-width: 260px; }
 .villagers-panel table { border-collapse: collapse; }
 .villagers-panel caption { text-align: left; font-size: 11px; color: rgba(239, 226, 200, 0.7); padding-bottom: 2px; white-space: nowrap; }
 .villagers-panel th, .villagers-panel td { padding: 1px 5px; text-align: right; white-space: nowrap; }
@@ -676,7 +730,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .panel-tabs button:focus-visible, .panel-configure:focus-visible, .panel-layout button:focus-visible { outline: 2px solid var(--bronze-light); outline-offset: 1px; }
 .panel-note { margin: 3px 0 0; max-width: 220px; font-size: 11px; color: rgba(239, 226, 200, 0.7); white-space: normal; }
 /* Score, bottom right like the game's next to its minimap. */
-.score-overlay { right: 12px; bottom: 12px; max-height: calc(100% - 16px); overflow-y: auto; padding: 4px 8px; max-width: min(260px, 45%); cursor: help; }
+.score-overlay { overflow-y: auto; padding: 4px 8px; max-width: min(260px, 45%); cursor: help; }
 .score-overlay ul { list-style: none; margin: 0; padding: 0; }
 .score-overlay li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
 .score-overlay li.team-start { border-top: 1px solid rgba(239, 226, 200, 0.25); }
@@ -688,20 +742,45 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .score-overlay li.team .name { font-weight: 400; font-style: italic; }
 .score-overlay li.out .name { text-decoration: line-through; }
 /* The selected player's top bar, top left like the game's; their research under it. */
-.player-bar { top: 10px; left: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 10px; max-width: calc(100% - 24px); }
+/* The top bar with the game's frame: stone with silver edges, stretched to its content. */
+.player-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  min-height: 30px;
+  max-width: calc(100% - 220px);
+  padding: 0 4px;
+  border: 14px solid transparent;
+  border-width: 14px 20px;
+  border-image: url(/sprites/ui/bar.webp) 14 20 fill / 14px 20px round stretch;
+  color: #f1e7d0;
+  font-size: 13px;
+  text-shadow: 0 1px 1px #000;
+  pointer-events: auto;
+}
 .player-bar .who { display: flex; align-items: center; gap: 6px; font-weight: 600; max-width: 160px; }
 .player-bar .who .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-bar .swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
-.player-bar .res { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-.player-bar .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.5); }
-.player-bar .res-food .dot { background: #c4386d; }
-.player-bar .res-wood .dot { background: #8a5a30; }
-.player-bar .res-gold .dot { background: #f5cd3c; }
-.player-bar .res-stone .dot { background: #c4c4c4; }
-.player-bar .res-pop::before { content: "👥"; font-size: 11px; }
-.player-bar .res-pop.housed { color: #f08a7a; }
-.player-bar .age { color: var(--bronze-light); font-size: 11px; }
-.research-panel { top: 46px; left: 12px; padding: 6px 8px; max-width: 45%; }
+.player-bar .res { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.player-bar .res-pop.housed { color: #ff8f7a; }
+/* The age on a slip of parchment, like the scroll in the middle of the game's bar. */
+.player-bar .age {
+  padding: 1px 8px;
+  background: linear-gradient(180deg, #ecdcb4, #cdb17c);
+  color: #3a2a17;
+  border: 1px solid #5c4628;
+  border-radius: 2px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  text-shadow: none;
+}
+.research-panel { top: 64px; left: 12px; padding: 6px 8px; max-width: 45%; }
 .research-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .research-panel li { display: grid; gap: 3px; justify-items: start; }
 .research-icon {
@@ -722,7 +801,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .chat-overlay {
   position: absolute;
   left: 12px;
-  bottom: 150px;
+  bottom: 12px;
   max-width: min(520px, 55%);
   margin: 0;
   padding: 0;
@@ -983,6 +1062,88 @@ button.link:hover { color: var(--bronze); }
   border-color: #5a524a;
 }
 .controls button:hover, .controls select:hover { border-color: var(--bronze-light); }
+/* Under the map, like the game's bottom panel: the controls on parchment and, at the right, the minimap in its frame. */
+.controls.deck { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; padding: 6px 10px 6px 6px; }
+.deck-main {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 18px solid transparent;
+  border-image: url(/sprites/ui/deck.webp) 18 fill / 18px round;
+  color: var(--ink);
+}
+.deck .controls .age-flag::after, .deck .age-flag::after { border-left-color: var(--ink); }
+.deck .share-notice { color: var(--ink-soft); }
+.deck .control-group + .control-group { border-left-color: rgba(60, 45, 30, 0.35); }
+.minimap-frame { position: relative; width: 300px; aspect-ratio: 413 / 202; }
+/* The frame goes over the map, which shows through its hollow diamond. */
+.minimap-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: url(/sprites/ui/map.webp) 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.minimap-frame .minimap { position: absolute; left: 11.9%; top: 5.9%; width: 84.3%; height: 92.6%; background: #000; cursor: pointer; }
+/* The four round sockets of the frame hold the view buttons. */
+.controls .socket {
+  position: absolute;
+  z-index: 2;
+  width: 9.5%;
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #eadfc6;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+.controls .socket:hover { background-color: rgba(255, 255, 255, 0.14); }
+.controls .socket[aria-pressed="true"] { background-color: rgba(211, 154, 95, 0.35); color: var(--paper); box-shadow: none; }
+/* Score and panels: the game's round icons, sized to the socket (3 looks across, 5 buttons down). */
+.controls button.socket-icon[aria-pressed] { background: url(/sprites/ui/menu.webp) 0 0 / 300% 500% no-repeat; box-shadow: none; }
+.controls button.socket-icon[aria-pressed="false"] { filter: grayscale(0.7) brightness(0.8); }
+.controls button.s-panels[aria-pressed]:hover { background-position: 50% 0; }
+.controls button.s-panels[aria-pressed="true"] { background-position: 100% 0; }
+.controls button.s-score[aria-pressed] { background-position: 0 50%; }
+.controls button.s-score[aria-pressed]:hover { background-position: 50% 50%; }
+.controls button.s-score[aria-pressed="true"] { background-position: 100% 50%; }
+
+/* A tab on the sidebar's edge folds it away and brings it back. */
+.viewer-body { position: relative; }
+.sidebar-handle {
+  position: absolute;
+  top: 50%;
+  right: 320px;
+  z-index: 4;
+  width: 16px;
+  height: 64px;
+  min-height: 0;
+  padding: 0;
+  transform: translateY(-50%);
+  background: var(--charcoal);
+  color: var(--charcoal-ink);
+  border: 1px solid var(--bronze-dark);
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sidebar-handle:hover { background: var(--charcoal-raised); color: var(--bronze-light); }
+.viewer.no-sidebar .sidebar-handle { right: 0; }
+.viewer.full .sidebar-handle { display: none; }
+.socket-tl { left: 17.9%; top: 27.7%; }
+.socket-tr { left: 90.2%; top: 28.2%; }
+.socket-bl { left: 17.8%; top: 75.3%; }
+.socket-br { left: 90.3%; top: 75.2%; }
 .controls-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .controls-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .control-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -999,12 +1160,8 @@ button.link:hover { color: var(--bronze); }
 }
 .controls .toggle[aria-pressed="true"]::before { content: "✓"; margin-right: 5px; font-weight: 700; }
 .controls .toggle[aria-pressed="false"]::before { content: "○"; margin-right: 5px; opacity: 0.6; }
-/* Settings that change little: in a panel that opens upwards. */
+/* Settings that change little: in a panel under its round button. */
 .viewer-settings .settings-panel {
-  top: auto;
-  bottom: calc(100% + 6px);
-  left: 0;
-  right: auto;
   display: grid;
   gap: 10px;
   width: max-content;
@@ -1063,10 +1220,7 @@ button.link:hover { color: var(--bronze); }
 .zoom-buttons { display: flex; gap: 4px; }
 .zoom-buttons button { min-width: 32px; }
 .keys-help > button { min-width: 32px; }
-/* Opens upwards: the playback bar is at the bottom of the screen. */
 .keys-help .keys-panel {
-  top: auto;
-  bottom: calc(100% + 6px);
   width: min(340px, calc(100vw - 32px));
   padding: 12px 14px;
 }
@@ -1262,13 +1416,35 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
 /* The viewer on a phone, upright or on its side. */
 @media (max-width: 760px), (max-height: 500px) and (max-width: 1000px) {
   .stage { border-width: 3px 0; }
-  .stage .minimap { width: 140px; height: 78px; left: 8px; bottom: 8px; }
-  .chat-overlay { left: 8px; bottom: 94px; max-width: calc(100% - 16px); font-size: 12px; }
+  .chat-overlay { left: 8px; bottom: 8px; max-width: calc(100% - 16px); font-size: 12px; }
+  .player-bar { max-width: calc(100% - 150px); gap: 2px 8px; font-size: 11px; border-width: 10px 14px; border-image-width: 10px 14px; min-height: 22px; }
+  .player-bar .who { max-width: 90px; }
+  .ui-icon { width: 16px; height: 16px; background-size: 80px 16px; }
+  .ui-wood { background-position-x: -16px; }
+  .ui-gold { background-position-x: -32px; }
+  .ui-stone { background-position-x: -48px; }
+  .ui-pop { background-position-x: -64px; }
+  .stage-menu { top: 4px; right: 4px; gap: 0; }
+  .menu-button { width: 30px; height: 30px; background-size: 90px 150px; }
+  .menu-chat { background-position-y: -30px; }
+  .menu-score { background-position-y: -60px; }
+  .menu-settings { background-position-y: -90px; }
+  .menu-help { background-position-y: -120px; }
+  .menu-button:hover { background-position-x: -30px; }
+  .menu-button[aria-pressed="true"], .menu-button[aria-expanded="true"] { background-position-x: -60px; }
+  .stage-menu .topbar-panel { width: min(360px, calc(100vw - 16px)); }
+  .controls.deck { padding: 4px; gap: 0 6px; }
+  .deck-main { border-width: 10px; border-image-width: 10px; padding: 0; }
+  .minimap-frame { width: 150px; }
+  .controls .socket { font-size: 12px; }
   .stage-panel { font-size: 10px; }
-  .villagers-panel { top: 6px; right: 6px; padding: 2px 4px 4px; }
+  .villagers-panel { padding: 2px 4px 4px; }
+  .stats-stack { right: 4px; bottom: 4px; }
+  .sidebar-handle { display: none; }
   .villagers-panel tbody th { max-width: 72px; }
-  .research-panel { top: 6px; left: 6px; max-width: 40%; }
-  .score-overlay { right: 6px; bottom: 8px; padding: 2px 5px; max-width: 42%; }
+  .research-panel { top: 48px; left: 6px; max-width: 40%; }
+  .score-overlay { padding: 2px 5px; }
+  .stats-stack .score-overlay { max-width: 180px; }
   /* The viewer scrolls: the map takes what the bars leave, with its controls always
      in sight under it, and the players and events come after. */
   .viewer { display: flex; flex-direction: column; overflow-y: auto; container-type: size; }
@@ -1286,18 +1462,25 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .control-group + .control-group { padding-left: 0; border-left: 0; }
   .controls .view-group { margin-left: 0; }
   .controls button, .controls select { min-height: 34px; }
-  /* From the whole bar, the width of the screen. */
-  .viewer-settings .settings-panel { left: 10px; right: 10px; width: auto; }
   .settings-panel select { max-width: 60%; }
   /* Folded controls: the map takes the room they left (the rest: the match line and the bar). */
-  .viewer:not(.embedded):has(.controls.compact) .stage { height: max(180px, 100cqh - 142px); }
+  .viewer:not(.embedded):has(.controls.compact) .stage { height: max(180px, 100cqh - 176px); }
   .controls.compact { position: sticky; bottom: 0; z-index: 5; }
   .viewer.full { overflow: hidden; }
   .viewer.full .stage, .viewer.full:not(.embedded):has(.controls.compact) .stage { flex: 1 1 auto; height: auto; min-height: 0; }
 }
 
+/* Narrow phones: the timeline needs the whole width, so the minimap goes under the controls (not with them folded). */
+@media (max-width: 560px) {
+  .controls.deck { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .minimap-frame { justify-self: center; width: 190px; }
+  .controls.deck.compact .minimap-frame { display: none; }
+  .viewer:not(.embedded):has(.controls.compact) .stage { height: max(180px, 100cqh - 150px); }
+}
+
 /* On its side there is little height: one thin row on top, and the match line under the map. */
 @media (max-height: 500px) and (min-width: 561px) and (max-width: 1000px) {
+  .minimap-frame { width: 120px; }
   .app:has(.viewer) .topnav { display: none; }
   .app:has(.viewer) .topbar { flex-wrap: nowrap; padding-top: 4px; padding-bottom: 8px; }
   .app:has(.viewer) .topbar .player-search { order: 0; flex-basis: auto; }

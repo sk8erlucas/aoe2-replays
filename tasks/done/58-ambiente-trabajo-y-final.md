@@ -52,9 +52,22 @@ Qué quedó:
 - **Los sonidos del mapa respetan la niebla**: con la niebla de un jugador, lo que pasa donde él no ve no se oye (`Renderer.inSight`).
   - Las caídas, derrumbes y golpes nunca fueron "de todos": suenan donde se mira, de cualquier jugador, como en el juego.
 
+## Interfaz como la del juego
+Pedido: la barra de arriba como en el juego, con sus íconos; toda la interfaz en un bloque abajo con el minimapa; los paneles como botones, y que el puntaje y los paneles no sean cajas sobre el mapa, sino como en el juego, sobre el minimapa y manejados desde él.
+- `tools/sprites/ui.py` saca de `widgetui/textures/ingame` los íconos de recursos y población, los botones redondos del menú y los marcos (barra de recursos, panel de pergamino y minimapa, de la arquitectura occidental) a `public/sprites/ui/`, unos 90 KB. Los marcos se estiran con `border-image`. Al de la barra se le saca el pergamino de la edad y al de abajo, las cadenas y la espada.
+- **Arriba a la izquierda**, la barra del jugador elegido con el marco y los íconos del juego; la edad en un pergamino. Debajo, sus investigaciones (siempre, ya no dependen de los paneles).
+- **Arriba a la derecha**, botones redondos del juego: chat, ajustes (se abre hacia abajo) y teclas.
+- **Abajo**, los controles sobre el pergamino y, a la derecha, el minimapa dentro de su marco con forma de rombo.
+  - En los huecos redondos del marco: puntaje (prende y apaga), paneles (cada clic pasa a la vista siguiente, `nextTab`; después de la última se ocultan), mapa entero y panel lateral.
+  - El zoom pasó a los controles.
+- **El puntaje y los paneles** van abajo a la derecha, pegados al minimapa: texto con sombra sobre un velo oscuro, sin caja.
+- **El panel lateral** se pliega y se despliega con una pestaña en su borde.
+- **En el celular**, todo más chico. Por debajo de 560 px el minimapa va en su propia fila, debajo de los controles, y se esconde con los controles plegados.
+
 ## Probado
 - Tests de `sounds.js`: clasificación de suelos, mayoría en pantalla, ritmo del trabajo y finales.
 - Chrome sin ventana, eligiendo un jugador en la lista y pasando la cámara a "Seguir a…": queda resaltado, la barra muestra su población y su edad, y la cámara lo sigue.
+- Chrome sin ventana, con 1400 × 900 y 390 × 844: la barra con recursos (en un replay subido de nuevo, que los trae), los botones, ajustes abierto, el minimapa en su marco con los íconos en los huecos, y el puntaje y los paneles sobre el minimapa.
 - `populationAt`: en una partida de prueba de 45 min da 168/200; a los 10 min, 24/25.
 - Chrome sin ventana, con la vista del jugador 1:
   - Se bajó `ambience.m4a`.

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Player } from "@aoe2-replays/shared";
-import type { FollowMode, Replay } from "@aoe2-replays/viewer";
+import type { Replay } from "@aoe2-replays/viewer";
 import { useI18n } from "@/i18n/I18nProvider";
 import {
   DEFAULT_LAYOUT,
@@ -10,9 +10,7 @@ import {
   panelCell,
   panelTable,
   readLayout,
-  readPanelTab,
   saveLayout,
-  savePanelTab,
   shownTab,
   toggleTab,
   visibleTabs,
@@ -48,24 +46,57 @@ function TechIcon({ icons, techId, name }: { icons: TechIcons | null; techId: nu
   );
 }
 
+/** What the selected player is researching, top left under the resource bar, with the game's icons. */
+export function ResearchPanel({ replay, t, player }: { replay: Replay; t: number; player: number }) {
+  const { t: tr } = useI18n();
+  const p = tr.viewer.panels;
+  const researching = replay.researchesAt(player, t);
+  const who = replay.playerByNumber.get(player);
+  const [icons, setIcons] = useState<TechIcons | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadIcons().then((i) => live && setIcons(i));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!who || researching.length === 0) return null;
+  return (
+    <div className="stage-panel research-panel" aria-label={p.researchOf(who.name)}>
+      <ul>
+        {researching.map((r) => (
+          <li key={r.techId} title={p.researchEnds(r.name)}>
+            <TechIcon icons={icons} techId={r.techId} name={r.name} />
+            <span className="research-bar" aria-hidden="true">
+              <span style={{ width: `${Math.round(r.progress * 100)}%` }} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
- * Panels over the map, like the game's spectator view: per player (by team),
+ * Panels by the minimap, like the game's spectator view: per player (by team),
  * villagers by job, army by kind, resources in stock (the game's, from the
  * replay), a summary and the score, one tab each (which ones and in what order
- * is the viewer's choice, kept in the browser); and, when following a player, what they
- * are researching. All but the resources are estimated by the engine (see tasks/done/18-visores-de-partida.md).
+ * is the viewer's choice, kept in the browser). The tab shown is the viewer's
+ * (`picked`), so the minimap button can step through them. All but the resources are estimated by the engine (see tasks/done/18-visores-de-partida.md).
  */
 export function GamePanels({
   replay,
   t,
-  follow,
+  picked,
+  onPick,
   players,
   color,
   onTab,
 }: {
   replay: Replay;
   t: number;
-  follow: FollowMode;
+  picked: PanelTab;
+  onPick: (tab: PanelTab) => void;
   players: Player[];
   color: (n: number) => string | undefined;
   /** Told which tab is showing (null once the panel closes), for the video. */
@@ -74,12 +105,10 @@ export function GamePanels({
   const { t: tr } = useI18n();
   const p = tr.viewer.panels;
   const second = Math.floor(t / 1000);
-  const [picked, setPicked] = useState<PanelTab>("villagers");
   const [layout, setLayout] = useState<PanelLayout>(DEFAULT_LAYOUT);
   const [configuring, setConfiguring] = useState(false);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
-    setPicked(readPanelTab());
     setLayout(readLayout());
     const query = window.matchMedia("(max-width: 600px)");
     const update = () => setNarrow(query.matches);
@@ -94,43 +123,16 @@ export function GamePanels({
     return () => onTab(null);
   }, [tab, onTab]);
   const compact = layout.compact ?? narrow;
-  const pickTab = (k: PanelTab) => {
-    setPicked(k);
-    savePanelTab(k);
-  };
+  const pickTab = onPick;
   const changeLayout = (next: PanelLayout) => {
     setLayout(next);
     saveLayout(next);
   };
   const { rows, columns } = useMemo(() => panelTable(replay, tab, second * 1000, p, players), [replay, tab, second, p, players]);
   const noStock = tab === "resources" && replay.resourcesAt(0) === null;
-  const researching = typeof follow === "number" ? replay.researchesAt(follow, t) : [];
-  const followed = typeof follow === "number" ? replay.playerByNumber.get(follow) : undefined;
-  const [icons, setIcons] = useState<TechIcons | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadIcons().then((i) => live && setIcons(i));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   return (
     <>
-      {followed && researching.length > 0 && (
-        <div className="stage-panel research-panel" aria-label={p.researchOf(followed.name)}>
-          <ul>
-            {researching.map((r) => (
-              <li key={r.techId} title={p.researchEnds(r.name)}>
-                <TechIcon icons={icons} techId={r.techId} name={r.name} />
-                <span className="research-bar" aria-hidden="true">
-                  <span style={{ width: `${Math.round(r.progress * 100)}%` }} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
       <div className={`stage-panel villagers-panel${compact ? " compact" : ""}`}>
         <div className="panel-head">
           <div className="panel-tabs" role="tablist" aria-label={p.tabsLabel}>
