@@ -1,7 +1,7 @@
 // Game sprites from the atlases made by tools/sprites (manifest.json + WebP pages).
 // Pages load on first use; until then (or if a sprite is missing) the renderer
-// falls back to its own shapes. Player color comes from a mask that is tinted
-// per color once and cached.
+// falls back to its own shapes. Player color comes from a mask that says what to
+// dye, once per color and cached.
 //
 // Memory, not download size, is what breaks phones: a page takes width x height
 // x 4 bytes once decoded. So below high quality the viewer uses half-size pages
@@ -11,7 +11,36 @@
 // Built town centers use a different id than the starting one.
 const BUILDING_ALIASES = { 621: 109 };
 const RETRIES = 4;
+const SHADOW_ALPHA = 150; // shadows are baked in more transparent than this
 const IDLE_FRAMES = 30; // a page not drawn for this many frames can be released
+
+/**
+ * Dyes grey cloth: its shades and lights stay, in the player's colour (#rrggbb), as opaque
+ * as the mask is bright. Both are RGBA pixels; the first is changed in place. How the game
+ * mixes them is estimated.
+ */
+export function dye(cloth, mask, color) {
+  const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  for (let i = 0; i < cloth.length; i += 4) {
+    const grey = (cloth[i] + cloth[i + 1] + cloth[i + 2]) / 3;
+    for (let c = 0; c < 3; c++) {
+      cloth[i + c] = grey < 128 ? (2 * grey * rgb[c]) / 255 : 255 - (2 * (255 - grey) * (255 - rgb[c])) / 255;
+    }
+    cloth[i + 3] = mask[i + 3] ? mask[i] : 0;
+  }
+}
+
+/** Leaves of an image ({ data, width, height }) only its outline, in `color`; its shadow is not part of it. */
+export function trace(image, color) {
+  const { data, width: w, height: h } = image;
+  const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const solid = Uint8Array.from({ length: w * h }, (_, i) => (data[i * 4 + 3] > SHADOW_ALPHA ? 1 : 0));
+  for (let i = 0; i < solid.length; i++) {
+    const x = i % w;
+    const inside = x > 0 && x < w - 1 && solid[i - 1] && solid[i + 1] && solid[i - w] && solid[i + w];
+    data.set(solid[i] && !inside ? [...rgb, 255] : [0, 0, 0, 0], i * 4);
+  }
+}
 
 export class SpriteSet {
   static async load(baseUrl) {
@@ -193,39 +222,110 @@ export class SpriteSet {
     };
   }
 
-  /** The frame's player-color layer tinted with `color` (cached with its page), or null. */
+  /** What a frame shows in the player's `color` (cached with its page), to draw over it, or null. */
   tint(frame, key, color) {
-    const id = `${key}|${color}`;
+    return this.#made(frame, `${key}|${color}`, () => {
+      const cloth = this.#pixels(frame, frame.image);
+      const mask = this.#pixels(frame, frame.mask);
+      if (!cloth || !mask) return null;
+      dye(cloth.data, mask.data, color);
+      return cloth;
+    });
+  }
+
+  /** The outline of a frame in `color`, cached like its tint, or null. */
+  outline(frame, key, color) {
+    return this.#made(frame, `${key}|${color}|line`, () => {
+      const image = this.#pixels(frame, frame.image);
+      if (image) trace(image, color);
+      return image;
+    });
+  }
+
+  // A canvas made from a frame's pixels once, and released with its page. Null out of
+  // canvas memory: the sprite is drawn without it.
+  #made(frame, id, make) {
     let canvas = frame.page.tints.get(id);
     if (!canvas) {
-      const w = Math.max(1, Math.ceil(frame.sw));
-      const h = Math.max(1, Math.ceil(frame.sh));
-      canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
+      const image = make();
+      canvas = image && document.createElement('canvas');
+      if (!canvas) return null;
+      canvas.width = image.width;
+      canvas.height = image.height;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return null; // out of canvas memory: the sprite is drawn untinted
-      ctx.drawImage(frame.mask, frame.sx, frame.sy, frame.sw, frame.sh, 0, 0, w, h);
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'destination-in';
-      ctx.drawImage(frame.mask, frame.sx, frame.sy, frame.sw, frame.sh, 0, 0, w, h);
+      if (!ctx) return null;
+      ctx.putImageData(image, 0, 0);
       frame.page.tints.set(id, canvas);
     }
     return canvas;
   }
 
+  #pixels(frame, image) {
+    this.reader ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!this.reader) return null;
+    const w = Math.max(1, Math.ceil(frame.sw));
+    const h = Math.max(1, Math.ceil(frame.sh));
+    this.reader.canvas.width = w;
+    this.reader.canvas.height = h;
+    this.reader.drawImage(image, frame.sx, frame.sy, frame.sw, frame.sh, 0, 0, w, h);
+    return this.reader.getImageData(0, 0, w, h);
+  }
+
   /** [[frame index, dx, dy], ...] for a building of a civilization at an age (1-4). */
   building(civId, typeId, age) {
+    return this.#byAge(civId, typeId, age, 'buildings');
+  }
+
+  // What the civilization whose architecture is drawn has in `kind` for a building, at its last change up to `age`.
+  #byAge(civId, typeId, age, kind) {
     const id = BUILDING_ALIASES[typeId] ?? typeId;
     // Below high quality everyone shares one architecture (tinted per player);
     // buildings it does not have (unique ones) keep the owner's own.
-    const ages = (this.sharedCiv != null && this.#civ(this.sharedCiv)?.buildings?.[id])
-      || this.#civ(civId)?.buildings?.[id];
+    const shared = this.sharedCiv != null ? this.#civ(this.sharedCiv) : null;
+    const ages = (shared?.buildings?.[id] ? shared : this.#civ(civId))?.[kind]?.[id];
     if (!ages) return null;
-    for (let a = age; a >= 1; a--) if (ages[a]) return ages[a];
+    for (let a = age; a >= 1; a--) if (ages[a] != null) return ages[a];
     return null;
+  }
+
+  /** Where the game burns a building, [particle, x, y] in sprite pixels, at `level` 1 to 3 (effects.js), or null. */
+  fires(civId, typeId, age, level) {
+    return this.#byAge(civId, typeId, age, 'fires')?.[level - 1] ?? null;
+  }
+
+  /** Flags on a building, [{ frames, ms, at: [x, y] }]: always there, or while someone is `inside`. */
+  flags(civId, typeId, age, inside = false) {
+    return this.#byAge(civId, typeId, age, inside ? 'garrison' : 'flags') ?? [];
+  }
+
+  /** The snow lying around a building that stands on it, a key or null. */
+  snow(civId, typeId, age) {
+    return this.#byAge(civId, typeId, age, 'snow');
+  }
+
+  /** The frames of a civilization's gather point flag, or null. */
+  rally(civId) {
+    const frames = this.#civ(civId)?.rally;
+    return frames?.length ? frames : null;
+  }
+
+  /** A projectile: { frames: [[key per tilt] per angle], shadow (the same), ms of a spin }, or null. */
+  shot(graphic) {
+    return this.m.shots?.[graphic] ?? null;
+  }
+
+  /** A particle's key `ms` after it began, at `turn` (0..1 of a circle) if it has directions: null when it is over, undefined if there is none. */
+  fx(name, ms, turn = 0) {
+    const f = this.m.fx?.[name];
+    if (!f) return undefined;
+    if (ms < 0 || (!f.loop && ms >= f.ms)) return null;
+    const frames = Array.isArray(f.frames[0]) ? f.frames[Math.round(turn * f.frames.length) % f.frames.length] : f.frames;
+    return frames[Math.floor(((ms % f.ms) / f.ms) * frames.length)];
+  }
+
+  /** How opaque a particle is drawn. */
+  fxAlpha(name) {
+    return this.m.fx?.[name]?.alpha ?? 1;
   }
 
   /** The game's stages of this building going up, [frame index per stage] (walls: per shape), or null. */

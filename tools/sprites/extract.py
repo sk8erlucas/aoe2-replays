@@ -24,7 +24,7 @@ from PIL import Image
 import gamedata
 import sld
 
-TILE_PX = 86  # width of one tile in the x1 graphics (measured on foundations)
+TILE_PX = 96  # width of one tile in the x1 graphics (tile_width in the data file)
 AGE_TECHS = {2: 101, 3: 102, 4: 103}  # Feudal, Castle, Imperial
 MAX_ATLAS = 4096
 PAD = 2  # also keeps a 1 px gap between frames in the half-size pages
@@ -116,6 +116,15 @@ def age_upgrades(dat):
     return out
 
 
+def resolve_age(upgrades, unit_id, age):
+    """Unit id after the age-up upgrades up to `age`. Later ages may upgrade
+    either the previous id or the original one."""
+    uid = unit_id
+    for a in range(2, age + 1):
+        uid = upgrades[a].get(uid) or upgrades[a].get(unit_id) or uid
+    return uid
+
+
 class Collector:
     """Collects frame requests, then decodes each file once and packs it with its group."""
 
@@ -124,6 +133,7 @@ class Collector:
         self.scale = scale
         self.requests: dict[str, set[int]] = {}
         self.counts: dict[str, int] = {}
+        self.ready: dict[str, dict] = {}  # group -> {key: trimmed frame}, not from .sld files (effects.py)
 
     def count(self, stem):
         """Frames in a file; 0 if it does not exist."""
@@ -155,6 +165,8 @@ class Collector:
                 PAGE_FILES.update(pages)
                 LOW_FILES.update(low)
                 print(f'{n}/{len(jobs)} {group}: {len(packed)} frames', flush=True)
+        for group, frames in sorted(self.ready.items()):
+            entries.update(pack(frames, list(frames), out_dir, group))
         return entries
 
     @staticmethod
@@ -281,6 +293,10 @@ def group_of(stem):
     for end in ('_deathA', '_decayA', '_death', '_decay'):
         if stem.removesuffix('_x1').endswith(end) and parts[0] == 'u':
             return stem.removesuffix('_x1').removesuffix(end) + '_fall'  # drawn one after the other
+    if parts[0] == 'p':
+        return 'fx-shots'  # every projectile: small, and a fight shows several kinds
+    if 'flag' in parts and parts[0] == 'b':
+        return 'fx-flags'
     if parts[0] == 'b':
         if 'gate' in parts and 'open' in parts:
             return f'b-{parts[1]}-open'
@@ -602,7 +618,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--game', required=True, type=Path)
     ap.add_argument('--out', required=True, type=Path)
-    ap.add_argument('--scale', type=float, default=0.75, help='64 px tiles at 0.75')
+    ap.add_argument('--scale', type=float, default=0.75, help='72 px tiles at 0.75')
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / LOW_DIR).mkdir(exist_ok=True)
@@ -613,12 +629,7 @@ def main():
     upgrades = age_upgrades(dat)
 
     def resolve(unit_id, age):
-        """Unit id after the age-up upgrades up to `age`. Later ages may upgrade
-        either the previous id or the original one."""
-        uid = unit_id
-        for a in range(2, age + 1):
-            uid = upgrades[a].get(uid) or upgrades[a].get(unit_id) or uid
-        return uid
+        return resolve_age(upgrades, unit_id, age)
 
     def layers_of(gid):
         """[(stem, pixel dx, pixel dy)] for a graphic. Some graphics are only a container

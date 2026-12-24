@@ -132,6 +132,50 @@ def _fx(dat, effect_id):
             if c.type in FX_TYPES and c.c in FX_ATTRIBUTES]
 
 
+def _graphic(dat, gid):
+    return dat.graphics[gid] if 0 <= gid < len(dat.graphics) else None
+
+
+def _length(g):
+    """How long a graphic takes, in ms (0: still)."""
+    return round(g.frame_count * g.frame_duration * 1000) if g else 0
+
+
+def _motion(dat, civ, unit):
+    """How long its steps and its blow take (ms), and what it shoots: {g: graphic, v: tiles
+    per second, arc: height over the distance, z: height it leaves from (elevation levels),
+    lead: ms into the blow it leaves at, hit and muzzle: particles where it lands and leaves}."""
+    out = {}
+    walk = _length(_graphic(dat, unit.dead_fish.walking_graphic)) if unit.dead_fish else 0
+    if walk:
+        out['walk'] = walk
+    t50 = unit.type_50
+    if not t50:
+        return out
+    g = _graphic(dat, t50.attack_graphic)
+    blow = _length(g)
+    if blow:
+        out['blow'] = blow
+    # Town centers and docks only have the arrows of those inside.
+    arrow = t50.projectile_unit_id if t50.projectile_unit_id >= 0 else unit.creatable.secondary_projectile_unit
+    shot = civ.units[arrow] if 0 <= arrow < len(civ.units) else None
+    look = _graphic(dat, shot.standing_graphic[0]) if shot else None
+    if not look or not (look.file_name or '').startswith('p_'):
+        return out
+    out['shot'] = {'g': look.file_name, 'v': round(shot.speed, 2), 'arc': round(abs(shot.projectile.projectile_arc), 3),
+                   'z': round(t50.graphic_displacement[2], 2)}
+    if g and t50.frame_delay > 0:
+        out['shot']['lead'] = round(t50.frame_delay * g.frame_duration * 1000)
+    hit = _graphic(dat, shot.dying_graphic)
+    if hit and hit.particle_effect_name:
+        out['shot']['hit'] = hit.particle_effect_name
+    for d in g.deltas if g else []:
+        flash = _graphic(dat, d.graphic_id)
+        if flash and flash.particle_effect_name.startswith('muzzle_'):
+            out['shot']['muzzle'] = flash.particle_effect_name
+    return out
+
+
 def game_data(dat, game: Path):
     units, buildings = {}, {}
     for civ in dat.civs[1:]:
@@ -148,14 +192,14 @@ def game_data(dat, game: Path):
             cost = _cost(unit.creatable.resource_costs)
             if trained and unit.id not in units:
                 units[unit.id] = {'speed': round(unit.speed, 3), 'class': unit.class_, 'los': round(unit.line_of_sight, 1),
-                                  'r': round(unit.collision_size_x, 3), 'train': trains, **_combat(unit)}
+                                  'r': round(unit.collision_size_x, 3), 'train': trains, **_combat(unit), **_motion(dat, civ, unit)}
                 if cost:
                     units[unit.id]['cost'] = cost
                 if _pop(unit) != -1:
                     units[unit.id]['pop'] = -_pop(unit)
             elif unit.type == BUILDING and not trained and unit.id not in buildings:
                 buildings[unit.id] = {'size': round(unit.collision_size_x * 2), 'buildTime': trains[0][1],
-                                      'class': unit.class_, 'los': round(unit.line_of_sight, 1), **_combat(unit)}
+                                      'class': unit.class_, 'los': round(unit.line_of_sight, 1), **_combat(unit), **_motion(dat, civ, unit)}
                 if cost:
                     buildings[unit.id]['cost'] = cost
                 if _pop(unit) > 0:
@@ -163,7 +207,7 @@ def game_data(dat, game: Path):
 
     tc = dat.civs[1].units[TOWN_CENTER]
     buildings[TOWN_CENTER] = {'size': buildings[TC_FOUNDATION]['size'], 'buildTime': buildings[TC_FOUNDATION]['buildTime'],
-                              'class': tc.class_, 'los': round(tc.line_of_sight, 1), **_combat(tc), 'pop': _pop(tc)}
+                              'class': tc.class_, 'los': round(tc.line_of_sight, 1), **_combat(tc), **_motion(dat, dat.civs[1], tc), 'pop': _pop(tc)}
 
     techs = {}
     for tech_id, tech in enumerate(dat.techs):
@@ -223,7 +267,7 @@ def game_data(dat, game: Path):
                 if combat:
                     units[to] = {'speed': round(unit.speed, 3), 'class': unit.class_,
                                  'los': round(unit.line_of_sight, 1), 'r': round(unit.collision_size_x, 3),
-                                 'train': [], **combat}
+                                 'train': [], **combat, **_motion(dat, dat.civs[0], unit)}
     # Civilization bonuses: the civ's tech tree effect, and its hidden techs
     # (researched on their own, often with an age: req lists the techs they
     # wait for, ages 101-103 included). By civilization id.

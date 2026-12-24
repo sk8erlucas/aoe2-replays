@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { Replay, Unit, wallTiles } from '../src/engine.js';
-import { FALLEN_MS, SWING_LEAD_MS } from '../src/palette.js';
+import { FALLEN_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS } from '../src/palette.js';
 import { formatTime } from '../src/time.js';
 
 function replayData(timeline, extra = {}) {
@@ -1954,6 +1954,35 @@ test('a trebuchet boulder flies all the way, and packing stops the shots', () =>
   const packed = shoot([{ t: 140_000, type: 'SPECIAL', player: 1, order_id: 1, object_ids: [150], target_id: -1, x: -1, y: -1 }]);
   assert.equal(shots(packed, 150_000, 160_000).length, 0, 'packed: no more shots');
   assert.equal(packed.stateAt(150_000).units.find((s) => s.unit.id === 150)?.typeId, 331);
+});
+
+test('with the game\'s numbers a shot flies at its speed, leaves when it says and smokes where it lands', () => {
+  const shot = { g: 'p_mangonel_x1', v: 2.5, arc: 0.4, z: 2, lead: 900, hit: 'smoke_hit' };
+  const mangonel = (extra) => battle([
+    { t: 100_000, type: 'ORDER', player: 1, object_ids: [150], target_id: 250, x: 55, y: 50 },
+  ], {
+    objects: [{ id: 150, player: 1, type_id: 280, x: 50, y: 50 }, { id: 250, player: 2, type_id: 70, x: 55, y: 50 }],
+    combat: { ...COMBAT, units: { ...COMBAT.units, 280: { speed: 0.6, class: 13, los: 2, train: [], hp: 50, atk: [[3, 1]], reload: 6, range: 7, ...extra } } },
+  });
+  const r = mangonel({ shot });
+  const unit = r.unitById.get(150);
+  const seen = [];
+  const hits = [];
+  for (let t = 106_000; t < 124_000; t += 50) {
+    const { shots, impacts } = r.volleysAt(r.stateAt(t));
+    if (shots.length && !seen.at(-1)?.flying) seen.push({ t, flying: true, ms: r.swingAt(unit, t).ms, ...shots[0] });
+    else if (!shots.length && seen.at(-1)?.flying) Object.assign(seen.at(-1), { flying: false, until: t });
+    hits.push(...impacts);
+  }
+  assert.ok(seen.length >= 2);
+  const [first] = seen.slice(1);
+  assert.equal(first.shot, shot);
+  assert.ok(first.ms >= 900 && first.ms < 1000, `it leaves at its moment of the blow: ${first.ms}`);
+  assert.ok(first.z0 > 0.5, 'from its height');
+  const flight = (Math.hypot(first.x1 - first.x0, first.y1 - first.y0) / 2.5) * 1000;
+  assert.ok(Math.abs(first.until - first.t - flight) <= 100, `${first.until - first.t} of ${flight}`);
+  assert.ok(hits.length > 0 && hits.every((i) => i.hit === 'smoke_hit' && i.ms < HIT_MS));
+  assert.ok(hits.some((i) => i.ms > IMPACT_MS), 'the smoke outlasts our own dust');
 });
 
 test('what flies depends on who shoots: bullets, stones, and nothing from a ram', () => {

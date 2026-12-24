@@ -37,6 +37,11 @@ export const PLAYER_COLORS = {
   6: '#a0a0a0', // gray
   7: '#f08c28', // orange
 };
+// The game's own (spritecolors.json), for what is painted in its sprites: the ones above
+// are ours, softer, for the interface, the minimap and whatever is drawn without sprites.
+export const SPRITE_COLORS = {
+  0: '#0000ff', 1: '#ff0000', 2: '#00a91b', 3: '#d6d61b', 4: '#7beff0', 5: '#8a13f7', 6: '#666666', 7: '#ff9205',
+};
 
 // Building footprint in tiles, by name. Unknown buildings use DEFAULT_FOOTPRINT.
 export const FOOTPRINTS = {
@@ -246,6 +251,8 @@ export const FALLEN_MS = 30_000;
 export const SWING_LEAD_MS = 350;
 // How long the dust of a stone that landed hangs, game time. Estimated.
 export const IMPACT_MS = 700;
+// The game's own smoke where a shot lands lasts up to this long.
+export const HIT_MS = 2000;
 // A tree falls after this much chopping; from then on its wood is taken from the
 // ground, as in the game. Estimated.
 export const TREE_FALL_MS = 5_000;

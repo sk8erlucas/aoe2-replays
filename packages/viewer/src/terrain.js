@@ -22,7 +22,7 @@ export class TerrainSet {
 
   /**
    * Loads the textures of these terrain ids. Resolves to
-   * Map<terrain id, { name, image, tiles }>; ids without a texture are left out.
+   * Map<terrain id, { name, image, tiles, color }>; ids without a texture are left out.
    */
   async prepare(terrainIds) {
     const out = new Map();
@@ -31,9 +31,40 @@ export class TerrainSet {
       const entry = name && this.m.textures[name];
       if (!entry) return;
       const image = await this.#image(name, entry[0]);
-      if (image) out.set(id, { name, image, tiles: entry[1] });
+      if (image) out.set(id, { name, image, tiles: entry[1], color: entry[2] });
     }));
     return out;
+  }
+
+  /**
+   * How the terrains of these ids meet: Map<terrain id, { priority, sheet, mask }> with the
+   * grey levels blend.js reads, or null without the game's masks (older extraction).
+   */
+  async prepareBlends(terrainIds) {
+    if (!this.m.blend) return null;
+    const out = new Map();
+    await Promise.all([...terrainIds].map(async (id) => {
+      const found = this.m.blend[id];
+      if (!found) return;
+      const [priority, kind, mask] = found;
+      const [sheet, noise] = await Promise.all([this.#levels(this.m.blends[kind]), mask ? this.#levels(this.m.masks[mask]) : null]);
+      if (sheet) out.set(id, { priority, sheet, mask: noise });
+    }));
+    return out;
+  }
+
+  // The grey levels of a mask, row by row, or null if it did not load.
+  async #levels(file) {
+    const image = file && await this.#image(file, file);
+    if (!image) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return Uint8Array.from({ length: data.length / 4 }, (_, i) => data[i * 4]);
   }
 
   #image(name, file) {

@@ -1,20 +1,22 @@
 // The shape of the ground (no DOM, so it is testable in Node). The replay has one
 // elevation level per tile; the game slopes the ground between tiles of different
-// levels instead of leaving steps. Here each corner of the grid takes the mean of
-// the tiles that meet at it, and the ground in between is interpolated.
+// levels instead of leaving steps: the lower one climbs to the higher. Each corner of
+// the grid is as high as the highest tile that meets at it, and a tile is two triangles
+// between its corners. Checked against the height replays store for each object on a
+// slope (12 000 of them): it is the game's, but for which way some tiles are split.
 
-export const ELEVATION_UNITS = 0.25; // height of one elevation level, in tile heights
+export const ELEVATION_UNITS = 0.5; // height of one elevation level, in tile heights (24 px of 48, in the game's data)
 
 // Where the light comes from on the engine's map: the right of the screen, a bit
 // from the back, like the shadows baked in the game's sprites (they fall to the left).
 const LIGHT = [0.45, -0.89];
 
-// The same every time for a grid point, in [0, 1).
-function noise(x, y, salt) {
-  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(salt + 1, 0x9e3779b9);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+/**
+ * How a tile with corners a (0, 0), b (1, 0), c (0, 1) and d (1, 1) folds: along b-c
+ * (true) or a-d, whichever is lower.
+ */
+export function splitsAcross(a, b, c, d) {
+  return b + c <= a + d;
 }
 
 export class Relief {
@@ -26,16 +28,14 @@ export class Relief {
     if (!elevation?.length) return;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
-        let sum = 0;
-        let count = 0;
+        let top = 0;
         for (const ty of [y - 1, y]) {
           for (const tx of [x - 1, x]) {
             if (tx < 0 || ty < 0 || tx >= size || ty >= size) continue;
-            sum += elevation[ty * size + tx] ?? 0;
-            count++;
+            top = Math.max(top, elevation[ty * size + tx] ?? 0);
           }
         }
-        this.corners[y * n + x] = (sum / count) * ELEVATION_UNITS;
+        this.corners[y * n + x] = top * ELEVATION_UNITS;
       }
     }
   }
@@ -54,9 +54,14 @@ export class Relief {
     const yi = Math.floor(y);
     const fx = x - xi;
     const fy = y - yi;
-    const top = this.corner(xi, yi) * (1 - fx) + this.corner(xi + 1, yi) * fx;
-    const bottom = this.corner(xi, yi + 1) * (1 - fx) + this.corner(xi + 1, yi + 1) * fx;
-    return top * (1 - fy) + bottom * fy;
+    const a = this.corner(xi, yi);
+    const b = this.corner(xi + 1, yi);
+    const c = this.corner(xi, yi + 1);
+    const d = this.corner(xi + 1, yi + 1);
+    if (splitsAcross(a, b, c, d)) {
+      return fx + fy <= 1 ? a + (b - a) * fx + (c - a) * fy : d + (c - d) * (1 - fx) + (b - d) * (1 - fy);
+    }
+    return fx >= fy ? a + (b - a) * fx + (d - b) * fy : a + (c - a) * fy + (d - c) * fx;
   }
 
   /** How much more (above 0) or less light than flat ground a tile gets, in height per tile. */
@@ -68,14 +73,4 @@ export class Relief {
     // Downhill, along each axis, towards the light.
     return -((b + d - a - c) / 2) * LIGHT[0] - ((c + d - a - b) / 2) * LIGHT[1];
   }
-}
-
-/**
- * Where a point of the terrain borders goes so they look irregular, as the game's
- * blend masks do, instead of following the tiles: always the same for the same
- * point, so neighbouring tiles (and neighbouring pieces of ground) still meet.
- * (gx, gy) in half tiles; returns tiles.
- */
-export function ragged(gx, gy, amount) {
-  return [gx / 2 + (noise(gx, gy, 0) - 0.5) * 2 * amount, gy / 2 + (noise(gx, gy, 1) - 0.5) * 2 * amount];
 }

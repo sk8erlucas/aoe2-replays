@@ -1,6 +1,6 @@
 # Pendientes
 
-Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md), [47](./done/47-visor-movil-y-sobrevivientes.md) y [48](./done/48-fidelidad-visual.md).
+Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuya y lo que se puede avanzar sin vos. Lo ya hecho está en [`done/HISTORIAL.md`](./done/HISTORIAL.md). Los números enlazan al plan de [`done/`](./done/) con el detalle. La revisión del 17/12 está en [43](./done/43-revision-de-pendientes.md) y los avances siguientes, en [44](./done/44-aperturas-y-visor.md) [45](./done/45-cuerpos-en-el-medidor.md), [46](./done/46-devolucion-del-coach.md), [47](./done/47-visor-movil-y-sobrevivientes.md) [48](./done/48-fidelidad-visual.md) y [52](./done/52-fidelidad-del-juego.md).
 
 ## Manual (necesita tu decisión o acción)
 | Tema | Qué hace falta | Bloquea |
@@ -51,7 +51,8 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] Partir las páginas `b-*-other` del atlas (muros, puertas y edificios únicos juntos, ~23 MB decodificadas en Alta) por tipo de edificio. Necesita otra corrida del extractor (~1,5 h) ([14](./done/14-calidad-grafica.md)).
 - [ ] Unidades separadas al dibujar ([50](./done/50-unidades-separadas.md)): ver con un video del juego cuánto se separa un grupo quieto, y si conviene pasarlo al motor.
 - [ ] Comparar con el juego los números estimados: cuánto tarda en caer un árbol (5 s, [48](./done/48-fidelidad-visual.md)) y a qué distancia se abre una puerta (1 casilla, [51](./done/51-graficos-del-juego.md)).
-- [ ] Granjas con el gráfico del juego (otro formato, no SLD) y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
+- [ ] **Fidelidad, lo que falta** ([52](./done/52-fidelidad-del-juego.md)): animación de las unidades quietas (unos 30 MB más de atlas o más), derrumbe animado de los edificios (3,4 GB en el juego: hay que elegir), velas animadas, y comparar con una captura del juego el teñido de los colores de jugador, el movimiento del agua y la luz de las lomas, que son estimados.
+- [ ] Bordes de las granjas mezclados con el terreno de al lado y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
 
 ### Web e infraestructura
 - [ ] Con la clave de Resend: recuperar la contraseña (enlace de un solo uso, misma respuesta exista o no el email), verificar el email al registrarse y actualizar `/privacy`, LEGAL, DEPLOY y las variables ([13](./done/13-cuentas.md)).

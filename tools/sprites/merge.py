@@ -7,11 +7,16 @@ from pathlib import Path
 import extract
 
 
+FLYING = ('flags', 'garrison', 'snow', 'rally')  # what effects.py adds to a civilization
+# What sits next to frame references without being one: pixels, times, names, places.
+PLAIN = ('sailAt', 'ms', 'fallMs', 'loop', 'alpha', 'at')
+
+
 def walk(value, change):
     """The same nested lists and dicts with every frame reference changed."""
     if isinstance(value, dict):
         # Sail offsets are pixels and the length of a cycle is a time, not frames.
-        return {k: v if k in ('sailAt', 'ms', 'fallMs') else walk(v, change) for k, v in value.items()}
+        return {k: v if k in PLAIN else walk(v, change) for k, v in value.items()}
     if isinstance(value, list):
         return [walk(v, change) for v in value]
     return None if value is None else change(value)
@@ -49,9 +54,10 @@ class Merge:
     def write(self):
         manifest, civs, frames, pages = self.manifest, self.civs, self.frames, self.pages
         used = set()
-        walk([manifest['gaia'], manifest['villagers'], manifest.get('fish', {}), manifest.get('birds', {})], used.add)
+        walk([manifest['gaia'], manifest['villagers'], manifest.get('fish', {}), manifest.get('birds', {}),
+              manifest.get('shots', {}), manifest.get('fx', {})], used.add)
         for civ in civs.values():
-            walk([civ['units'], civ['rubble'], civ.get('sites', {}), civ.get('open', {})], used.add)
+            walk([civ['units'], civ['rubble'], civ.get('sites', {}), civ.get('open', {}), *(civ.get(k, {}) for k in FLYING)], used.add)
             for ages in civ['buildings'].values():
                 for parts in ages.values():
                     walk([p[0] for p in parts], used.add)
@@ -65,10 +71,13 @@ class Merge:
         manifest['gaia'] = walk(manifest['gaia'], frame_index.get)
         manifest['villagers'] = walk(manifest['villagers'], frame_index.get)
         manifest['fish'] = walk(manifest.get('fish', {}), frame_index.get)
-        manifest['birds'] = walk(manifest.get('birds', {}), frame_index.get)
+        for kind in ('birds', 'shots', 'fx'):
+            manifest[kind] = walk(manifest.get(kind, {}), frame_index.get)
         for civ in civs.values():
             civ['sites'] = walk(civ.get('sites', {}), frame_index.get)
             civ['open'] = walk(civ.get('open', {}), frame_index.get)
+            for kind in FLYING:
+                civ[kind] = walk(civ.get(kind, {}), frame_index.get)
             civ['units'] = walk(civ['units'], frame_index.get)
             civ['rubble'] = walk(civ['rubble'], frame_index.get)
             for ages in civ['buildings'].values():

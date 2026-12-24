@@ -65,11 +65,12 @@
 import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
-  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, IMPACT_MS, SWING_LEAD_MS,
+  FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS,
   ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
 import { NavGrid, tileSides } from './pathing.js';
+import { ELEVATION_UNITS } from './relief.js';
 import { stockTimeline } from './economy.js';
 import { NOT_ACTIONS } from './analysis.js';
 import { Crowd, DEFAULT_ROOM } from './crowd.js';
@@ -4905,6 +4906,11 @@ export class Replay {
     return kind;
   }
 
+  // The game's own numbers for what a unit or building shoots (`shot` in the game data), or null.
+  #shotData(typeId) {
+    return this.game?.units?.[typeId]?.shot ?? this.game?.buildings?.[typeId]?.shot ?? null;
+  }
+
   // How a building shoots (BUILDING_FIRE), or null if it doesn't.
   #fire(b) {
     return BUILDING_FIRE[this.objectName(b.typeId)] ?? null;
@@ -5563,7 +5569,8 @@ export class Replay {
    * centers shoot volleys at the nearest enemies in range, or at what their
    * player told them to; archers and siege at what they were sent to attack,
    * once there. Each: { player, x0, y0, z0, x1, y1, z1, p (0..1 of the way),
-   * kind (arrow, stone, boulder, bolt, ball, bullet or fire: SHOT_KINDS), seed }.
+   * kind (arrow, stone, boulder, bolt, ball, bullet or fire: SHOT_KINDS), seed, shot
+   * (the game's numbers for it: its graphic, speed, arc..., see gamedata.py; or null) }.
    * Only how it looks: the hit points they take are worked out in #autoFight.
    */
   shotsAt(state) {
@@ -5572,7 +5579,8 @@ export class Replay {
 
   /**
    * shotsAt, and where stones landed a moment ago: impacts, each { player, x, y, p
-   * (0..1 of IMPACT_MS), big, seed }.
+   * (0..1 of IMPACT_MS), ms since then, big, seed, hit (the game's particle there, shown
+   * up to HIT_MS, or null) }.
    */
   volleysAt(state) {
     const t = state.t;
@@ -5588,13 +5596,17 @@ export class Replay {
     }
     // Shooter-specific volley times, so they don't all fire together.
     const volley = (seed) => t - volleyAge(seed, t, FIRE_PERIOD_MS);
-    const fly = (from, x0, y0, z0, x1, y1, z1, at, kind = 'arrow') => {
-      const flight = (Math.hypot(x1 - x0, y1 - y0) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
+    const speedOf = (kind, shot) => shot?.v || (SHOT_SPEEDS[kind] ?? ARROW_SPEED);
+    const lastsOf = (shot) => (shot?.hit ? HIT_MS : IMPACT_MS);
+    const fly = (from, x0, y0, z0, x1, y1, z1, at, kind = 'arrow', shot = null) => {
+      const flight = (Math.hypot(x1 - x0, y1 - y0) / speedOf(kind, shot)) * 1000;
       const p = (t - at) / Math.max(150, flight);
-      if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, kind, seed: at % 997 });
+      if (p >= 0 && p < 1) shots.push({ player: from, x0, y0, z0, x1, y1, z1, p, kind, seed: at % 997, shot });
       const landed = t - at - Math.max(150, flight);
-      if ((kind === 'stone' || kind === 'boulder') && landed >= 0 && landed < IMPACT_MS) {
-        impacts.push({ player: from, x: x1, y: y1, p: landed / IMPACT_MS, big: kind === 'boulder', seed: at % 997 });
+      if ((shot?.hit || kind === 'stone' || kind === 'boulder') && landed >= 0 && landed < lastsOf(shot)) {
+        impacts.push({
+          player: from, x: x1, y: y1, p: Math.min(1, landed / IMPACT_MS), ms: landed, big: kind === 'boulder', stone: kind === 'stone', seed: at % 997, hit: shot?.hit ?? null,
+        });
       }
     };
     // Where the renderer shows a unit, if it moved it from its place (spread.js).
@@ -5611,6 +5623,8 @@ export class Replay {
       if (planned || progress < 1) continue;
       const fire = this.#fire(b);
       if (!fire) continue;
+      const shot = this.#shotData(b.typeId);
+      const z0 = shot?.z ? shot.z * ELEVATION_UNITS : fire.z;
       const shotT = volley(b.id ?? b.x * 997 + b.y);
       if (shotT < b.startT + b.buildTime) continue;
       const reach = fire.range + b.size / 2;
@@ -5624,7 +5638,7 @@ export class Replay {
           const arrows = this.#arrows(b, fire, shotT);
           const gap = Math.min(150, FIRE_PERIOD_MS / 2 / arrows);
           const to = seen(o.target, at);
-          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, fire.z, to.x, to.y, 0.4, shotT + i * gap, fire.shot);
+          for (let i = 0; i < arrows; i++) fly(b.player, b.x, b.y, z0, to.x, to.y, 0.4, shotT + i * gap, fire.shot, shot);
           continue;
         }
       }
@@ -5649,7 +5663,7 @@ export class Replay {
       const gap = Math.min(150, FIRE_PERIOD_MS / 2 / Math.max(1, arrows));
       for (let i = 0; i < arrows; i++) {
         const { at } = near[i % near.length];
-        fly(b.player, b.x, b.y, fire.z, at.x, at.y, 0.4, shotT + i * gap, fire.shot);
+        fly(b.player, b.x, b.y, z0, at.x, at.y, 0.4, shotT + i * gap, fire.shot, shot);
       }
     }
     for (const s of state.units) {
@@ -5660,14 +5674,16 @@ export class Replay {
       // Rams and monks are of ranged classes but throw nothing.
       if (!RANGED_CLASSES.has(type?.class) || !(type.range > 0)) continue;
       const kind = this.#shotKind(typeId);
+      const shot = this.#shotData(typeId);
+      const lasts = lastsOf(shot);
       const reach = Math.max(RANGED_STOP, this.#reach(u, t)) + 1.5;
       const period = this.#reloadMs(u, t);
       const last = t - volleyAge(u.id ?? u.spawnT, t, period);
       // What left keeps flying whatever happens next: a slow shot from far (a trebuchet's
       // boulder) can still be in the air when the next one leaves or its target is gone.
-      const flight = ((reach + MAX_HALF_SIZE) / (SHOT_SPEEDS[kind] ?? ARROW_SPEED)) * 1000;
-      for (let shotT = last - Math.floor((flight + IMPACT_MS) / period) * period; shotT <= last; shotT += period) {
-        if (t - shotT >= flight + IMPACT_MS || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;
+      const flight = ((reach + MAX_HALF_SIZE) / speedOf(kind, shot)) * 1000;
+      for (let shotT = last - Math.floor((flight + lasts) / period) * period; shotT <= last; shotT += period) {
+        if (t - shotT >= flight + lasts || u.activityAt(shotT) !== 'attack' || u.removedAt <= shotT) continue;
         const o = this.#aimOf(u, shotT);
         if (!o || o.target.removedAt <= shotT) continue;
         const at = o.target.positionAt ? o.target.positionAt(shotT) : o.target;
@@ -5675,7 +5691,7 @@ export class Replay {
         if (from.moving || Math.hypot(at.x - from.x, at.y - from.y) > reach + (o.target.size ?? 0) / 2) continue;
         const out = seen(u, from);
         const to = seen(o.target, at);
-        fly(u.player, out.x, out.y, 0.5, to.x, to.y, o.target.size ? 0.6 : 0.4, shotT, kind);
+        fly(u.player, out.x, out.y, shot?.z ? shot.z * ELEVATION_UNITS : 0.5, to.x, to.y, o.target.size ? 0.6 : 0.4, shotT, kind, shot);
       }
     }
     return { shots, impacts };
@@ -5701,7 +5717,7 @@ export class Replay {
 
   /**
    * A unit standing and attacking at t: how long ago it began its blow (ms; its shot
-   * leaves SWING_LEAD_MS in, see shotsAt) and which way its target is ({ dx, dy }, or
+   * leaves SWING_LEAD_MS in, or when the game says, see shotsAt) and which way its target is ({ dx, dy }, or
    * null). Between blows it waits for its reload time, as in the game.
    */
   swingAt(unit, t) {
@@ -5709,7 +5725,7 @@ export class Replay {
     const at = target && target.removedAt > t ? target.positionAt?.(t) ?? target : null;
     const from = at && unit.positionAt(t);
     return {
-      ms: volleyAge(unit.id ?? unit.spawnT, t + SWING_LEAD_MS, this.#reloadMs(unit, t)),
+      ms: volleyAge(unit.id ?? unit.spawnT, t + (this.#shotData(unit.typeAt(t))?.lead ?? SWING_LEAD_MS), this.#reloadMs(unit, t)),
       dir: at ? { dx: at.x - from.x, dy: at.y - from.y } : null,
     };
   }

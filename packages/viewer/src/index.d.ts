@@ -2,6 +2,22 @@ import type { Player, ReplayData } from '@aoe2-replays/shared';
 
 /** What a shot looks like in the air. */
 export type ShotKind = 'arrow' | 'stone' | 'boulder' | 'bolt' | 'ball' | 'bullet' | 'fire';
+/** The game's own numbers for what a unit or building shoots. */
+export interface ShotData {
+  /** Its graphic. */
+  g: string;
+  /** Tiles per second. */
+  v: number;
+  /** Height of its arc over the distance. */
+  arc: number;
+  /** Height it leaves from, in elevation levels. */
+  z: number;
+  /** Ms into the blow it leaves at. */
+  lead?: number;
+  /** Particles where it lands and where it leaves. */
+  hit?: string;
+  muzzle?: string;
+}
 
 /** Structured so each UI language words it its own way. */
 export interface LogEntry {
@@ -137,11 +153,12 @@ export type Cost = [number, number, number, number];
 export interface GameData {
   /**
    * cost: [food, wood, gold, stone] (missing if free); pop: population it takes, only if not 1; r: room it takes, tiles from its centre;
-   * blast: splash radius (tiles) and the game's blast level (1 or less also fells trees: onagers).
+   * blast: splash radius (tiles) and the game's blast level (1 or less also fells trees: onagers);
+   * walk, blow: how long its steps and its attack animation take (ms); shot: what it shoots.
    */
-  units: Record<string, { speed: number; class: number; r?: number; train: Array<[number, number]>; cost?: Cost; pop?: number; blast?: [number, number] }>;
+  units: Record<string, { speed: number; class: number; r?: number; train: Array<[number, number]>; cost?: Cost; pop?: number; blast?: [number, number]; walk?: number; blow?: number; shot?: ShotData }>;
   /** pop: population room it gives (a house 5). */
-  buildings: Record<string, { size: number; buildTime: number; cost?: Cost; pop?: number }>;
+  buildings: Record<string, { size: number; buildTime: number; cost?: Cost; pop?: number; blow?: number; shot?: ShotData }>;
   /** Tech id -> where it is researched ([building type, seconds]), its cost and the units it upgrades ([from, to]). */
   techs?: Record<string, { at: Array<[number, number]>; up?: Array<[number, number]>; cost?: Cost }>;
   /** What each map object carries (a gold mine 800, a javelina 300): food, wood, gold or stone. */
@@ -322,11 +339,11 @@ export class Replay {
    * who shot it (stones from mangonels, cannonballs, bolts...), and seed keeps
    * the same look on every frame.
    */
-  shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; kind: ShotKind; seed: number }>;
-  /** shotsAt, and the stones that landed a moment ago (`p`: 0..1 of IMPACT_MS). */
+  shotsAt(state: State): Array<{ player: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; p: number; kind: ShotKind; seed: number; shot: ShotData | null }>;
+  /** shotsAt, and what landed a moment ago (`p`: 0..1 of IMPACT_MS; `ms` since then; `hit`: the game's particles there, or null). */
   volleysAt(state: State): {
     shots: ReturnType<Replay["shotsAt"]>;
-    impacts: Array<{ player: number; x: number; y: number; p: number; big: boolean; seed: number }>;
+    impacts: Array<{ player: number; x: number; y: number; p: number; ms: number; big: boolean; stone: boolean; seed: number; hit: string | null }>;
   };
   logUntil(t: number): LogEntry[];
   /** Where the recorder's camera was at t (exact), or null if the replay lacks it. */

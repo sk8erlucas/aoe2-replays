@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { birdAt } from '../src/birds.js';
 import { fireLevel } from '../src/effects.js';
-import { ELEVATION_UNITS, ragged, Relief } from '../src/relief.js';
+import { ELEVATION_UNITS, Relief, splitsAcross } from '../src/relief.js';
 
 // 6x6, with a hill of level 2 on the 2x2 tiles at (2, 2).
 const HILL = Array.from({ length: 36 }, (_, i) => (i % 6 >= 2 && i % 6 <= 3 && i >= 12 && i < 24 ? 2 : 0));
@@ -15,7 +15,7 @@ test('ground slopes between tiles of different levels, without steps', () => {
   let last = r.at(0, 3);
   for (let x = 0; x <= 6; x += 0.05) {
     const z = r.at(x, 3);
-    assert.ok(Math.abs(z - last) < 0.05, `no jump at ${x.toFixed(2)}`);
+    assert.ok(Math.abs(z - last) <= 2 * ELEVATION_UNITS * 0.05 + 1e-9, `no jump at ${x.toFixed(2)}`);
     last = z;
   }
 });
@@ -34,12 +34,20 @@ test('slopes to the right of the screen get the light, those to the left the sha
   assert.equal(r.light(0, 0), 0, 'flat ground stays as it is');
 });
 
-test('terrain borders stray, always the same way and never too far', () => {
-  for (let gx = 0; gx < 40; gx++) {
-    const [x, y] = ragged(gx, 7, 0.3);
-    assert.deepEqual([x, y], ragged(gx, 7, 0.3));
-    assert.ok(Math.abs(x - gx / 2) <= 0.3 && Math.abs(y - 3.5) <= 0.3);
-  }
+test('the lower tile climbs to the higher one, which stays flat', () => {
+  // Level 1 on the tile at (1, 1) only: the game's heights around it, in levels.
+  const r = new Relief(3, [0, 0, 0, 0, 1, 0, 0, 0, 0]);
+  const at = (x, y) => r.at(x, y) / ELEVATION_UNITS;
+  for (const [x, y] of [[1, 1], [1.5, 1.5], [1.9, 1.2]]) assert.equal(at(x, y), 1);
+  assert.equal(at(0.5, 1.5), 0.5, 'halfway up a side');
+  assert.equal(at(0.5, 0.5), 0, 'a tile with one corner up folds beside it');
+  assert.equal(at(0, 1.5), 0);
+});
+
+test('a tile folds along its lower diagonal', () => {
+  assert.equal(splitsAcross(1, 0, 0, 0), true);
+  assert.equal(splitsAcross(0, 1, 0, 0), false);
+  assert.equal(splitsAcross(0, 0, 0, 0), true);
 });
 
 test('birds glide near where they started, facing where they go, inside the map', () => {
