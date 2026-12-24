@@ -72,6 +72,11 @@ HOUSE = 70
 # Map objects drawn: trees and stumps, mines, bushes, plants, cliffs, rugs, animals, relics.
 GAIA_GRAPHICS = ('n_tree', 'n_mine', 'n_forage', 'n_plant', 'n_cliff', 's_rugs', 'a_', 'u_misc_relic')
 WALL_SHAPES = 5  # wall graphics: one "angle" per shape (two diagonals, pillar, horizontal, vertical)
+# Animals that give food (herded and hunted) move: their walk and their idle
+# (grazing) cycles, every direction, these many frames each.
+ANIMAL_GRAPHICS = ('a_herd_', 'a_hunt_')
+ANIMAL_WALK_FRAMES = 8
+ANIMAL_IDLE_FRAMES = 10
 # Villager jobs: role -> graphic name part. Stone miners reuse the gold miner's work animation.
 VILLAGER_ROLES = {
     'lumberjack': 'lumberjack',
@@ -401,6 +406,40 @@ def gaia_keys(dat, col):
         if keys:
             gaia[uid] = keys
     return gaia
+
+
+def animal_motions(dat, col):
+    """Animals by unit id: {walk: {frames, ms}, idle: {frames, ms}}, frames by
+    direction (the game's 16), ms for the whole cycle."""
+    animals = {}
+    for uid, unit in enumerate(dat.civs[0].units):
+        if unit is None or unit.dead_fish is None:
+            continue
+        entry = {}
+        for kind, gid, kept in (('idle', unit.standing_graphic[0], ANIMAL_IDLE_FRAMES),
+                                ('walk', unit.dead_fish.walking_graphic, ANIMAL_WALK_FRAMES)):
+            g = graphic(dat, gid) if gid >= 0 else None
+            if not g or not g.file_name or not g.file_name.startswith(ANIMAL_GRAPHICS):
+                continue
+            fc, ac = max(1, g.frame_count), max(1, g.angle_count)
+            step = max(1, fc // kept)
+            frames = [[col.add(g.file_name, a * fc + f) for f in range(0, fc, step)][:kept] for a in range(ac)]
+            if all(all(k) for k in frames):
+                entry[kind] = {'frames': frames, 'ms': round(fc * g.frame_duration * 1000)}
+        if entry:
+            animals[uid] = entry
+    return animals
+
+
+def animals_ok(animals, ok):
+    """Drops the cycles with a frame that didn't decode."""
+    for uid, entry in list(animals.items()):
+        for kind in list(entry):
+            if not all(k in ok for frames in entry[kind]['frames'] for k in frames):
+                del entry[kind]
+        if not entry:
+            del animals[uid]
+    return animals
 
 
 def fish_frames(dat, col):
@@ -762,6 +801,7 @@ def main():
 
     gaia = gaia_keys(dat, col)
     fish = fish_frames(dat, col)
+    animals = animal_motions(dat, col)
 
     moving, birds = motions(dat, col, civs)
 
@@ -797,6 +837,7 @@ def main():
             del gaia[uid]
 
     fish = fish_ok(fish, ok)
+    animals = animals_ok(animals, ok)
 
     attach_motions(civs, moving, ok, lambda keys: keys)
     birds = {uid: b for uid, b in birds.items() if all_in(b['frames'], ok)}
@@ -837,6 +878,7 @@ def main():
         'fish': ref(fish),
         'villagers': ref(villagers),
         'birds': ref(birds),
+        'animals': ref(animals),
     }
     write_manifest(args.out, manifest)
     total = sum(f.stat().st_size for f in args.out.rglob('*') if f.is_file())

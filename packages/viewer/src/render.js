@@ -2246,8 +2246,7 @@ export class Renderer {
     const seed = unit.id ?? unit.spawnT;
     let ok = false;
     if (unit.player === 0) {
-      const keys = this.#animalLook(unit, typeId, state.t);
-      if (keys?.length) ok = this.#blit(keys[this.#angleIndex(unit, { t: at, dir: u.dir }, keys.length)], sx, sy, GAIA_TINT);
+      ok = this.#spriteAnimal(u, typeId, state.t, at, sx, sy, GAIA_TINT);
     } else {
       const civ = this.#civ(unit.player);
       const job = this.q.jobs && u.fading == null && this.#villagerJob(unit, state.t);
@@ -2265,9 +2264,8 @@ export class Renderer {
         }
       }
       // Herdables a player took (sheep, turkeys...) keep their animal sprite, in the player's colour.
-      const herd = typeId != null && !this.sprites.unit(civ, typeId) && this.#animalLook(unit, typeId, state.t);
-      if (herd?.length) {
-        ok = this.#blit(herd[this.#angleIndex(unit, { t: at, dir: u.dir }, herd.length)], sx, sy, color);
+      if (typeId != null && !this.sprites.unit(civ, typeId) && this.#animalLook(unit, typeId, state.t)?.length) {
+        ok = this.#spriteAnimal(u, typeId, state.t, at, sx, sy, color);
         this.ctx.globalAlpha = 1;
         return ok;
       }
@@ -2329,6 +2327,20 @@ export class Renderer {
       if (keys[angle] != null) this.#blit(keys[angle], sx, sy, color, ...set.sailAt[i]);
     });
     return true;
+  }
+
+  // An animal walking or grazing, as in the game, while it is alive; else (or
+  // without those cycles) its still sprite or its carcass.
+  #spriteAnimal(u, typeId, t, at, sx, sy, color) {
+    const unit = u.unit;
+    const motion = u.fading == null && !(unit.killedAt <= t) ? this.sprites.animal(typeId) : null;
+    const cycle = motion && (u.moving ? motion.walk : motion.idle);
+    if (cycle) {
+      const frames = cycle.frames[this.#angleIndex(unit, { t: at, dir: u.dir }, cycle.frames.length)];
+      if (this.#blit(this.#cycle(frames, t, cycle.ms / frames.length, unit.id ?? unit.spawnT), sx, sy, color)) return true;
+    }
+    const keys = this.#animalLook(unit, typeId, t);
+    return !!keys?.length && this.#blit(keys[this.#angleIndex(unit, { t: at, dir: u.dir }, keys.length)], sx, sy, color);
   }
 
   // An animal's sprite: its carcass once hunters or shepherds brought it down.

@@ -3,6 +3,7 @@
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
 ## Hecho el 24/12/2026
+- **Ovejas y animales de pastoreo** ([60](./60-ovejas.md)): pasan al jugador que llega a verlos (a 3 casillas, como en el juego) o que les da una orden, y se pintan de su color; los animales que dan comida caminan y pastan con los gráficos del juego (`tools/sprites/animals.py`).
 - **Interfaz más fiel al juego** ([59](./59-interfaz-fiel-al-juego.md)):
   - la barra muestra los aldeanos en cada recurso, los ociosos y el escudo de la edad;
   - el pergamino de abajo lleva el emblema de la civilización elegida;

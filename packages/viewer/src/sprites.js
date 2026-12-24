@@ -372,6 +372,14 @@ export class SpriteSet {
     return this.m.birds?.[typeId] ?? null;
   }
 
+  /**
+   * How an animal that gives food moves: { walk, idle } (grazing), each
+   * { frames: [[keys per angle]], ms: the whole cycle }; null without them.
+   */
+  animal(typeId) {
+    return this.m.animals?.[typeId] ?? null;
+  }
+
   /** Keys for a gaia object (tree variants, animal angles, a mine). */
   gaia(typeId) {
     return this.m.gaia[typeId] ?? null;
