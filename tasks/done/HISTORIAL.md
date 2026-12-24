@@ -3,6 +3,12 @@
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
 ## Hecho el 24/12/2026
+- **Interfaz más fiel al juego** ([59](./59-interfaz-fiel-al-juego.md)):
+  - la barra muestra los aldeanos en cada recurso, los ociosos y el escudo de la edad;
+  - el pergamino de abajo lleva el emblema de la civilización elegida;
+  - el mapa usa el cursor del juego;
+  - el minimapa tiene sus tres modos (color, gris y sin terreno);
+  - el panel de selección del juego: un clic en una unidad, un edificio o una mina la marca en el suelo y muestra en el pergamino su retrato, su vida, sus valores (con las investigaciones de su dueño) y qué está haciendo.
 - **Ambiente, trabajo y final** ([58](./58-ambiente-trabajo-y-final.md)): de fondo suena el suelo que se ve (pájaros, olas, viento, selva, nieve), los aldeanos a la vista golpean con hacha, pico o martillo, y el jugador elegido oye su victoria o su derrota (resultado online, o lo que dicen los abandonos). Siempre hay un jugador elegido en la lista (de entrada, el dueño de la partida): arriba del mapa van sus recursos, su población y su edad, y la cámara tiene botones para seguirlo, seguir la acción o quedar libre. La interfaz del visor se parece a la del juego, con sus gráficos (`tools/sprites/ui.py`): barra de recursos arriba, botones redondos, los controles abajo en pergamino con el minimapa en su marco (sus huecos prenden el puntaje y pasan por los paneles, que quedan sobre el minimapa sin caja) y el panel lateral plegable. vgmstream quedó instalado para el extractor.
 - **Sonidos del juego** ([57](./57-sonidos-del-juego.md)): el visor suena como el juego. Las edades, las maravillas y los abandonos los oyen todos; las caídas, los derrumbes y los golpes, donde se mira; las unidades entrenadas, las obras, las investigaciones y los avisos de ataque, solo con la vista de ese jugador elegida (niebla o cámara). Música y sonidos vienen prendidos y arrancan con el primer clic. Los sonidos se sacan del juego con `tools/music/sounds.py`.
 - **Prisma 8** ([56](./56-prisma-8.md)): consultas con `@prisma/orm-postgres`, una migración base en lugar de las 11 viejas y firma automática de la base de producción en el primer despliegue. Los logs ya no muestran los valores que Postgres pone en sus errores.

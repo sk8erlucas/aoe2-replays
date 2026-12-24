@@ -4650,6 +4650,34 @@ export class Replay {
   }
 
   /**
+   * What the game's selection panel shows of a player's unit or building at `t`:
+   * hit points, attack (melee or pierce, whichever it has more of), melee and
+   * pierce armour, range and speed, with the researches and civilization bonuses
+   * of its owner by then. Null for Gaia or without combat data.
+   */
+  statsAt(obj, t) {
+    if (!(obj.player > 0)) return null;
+    const building = !(obj instanceof Unit);
+    const typeId = building ? obj.typeId : obj.typeAt(t);
+    if (typeId == null) return null;
+    const st = this.#stats(obj.player, typeId, t, building);
+    if (!st) return null;
+    // Attack and armour classes in the game's data: 4 melee, 3 pierce.
+    const melee = st.atk.get(4) ?? 0;
+    const pierce = st.atk.get(3) ?? 0;
+    const range = this.attributeAt(obj.player, typeId, 'range', t, { building }) ?? 0;
+    return {
+      hp: Math.round(st.hp),
+      attack: Math.max(melee, pierce),
+      pierce: pierce > melee,
+      meleeArmor: st.arm.get(4) ?? 0,
+      pierceArmor: st.arm.get(3) ?? 0,
+      range: Math.round(range * 10) / 10,
+      speed: building ? null : Math.round((this.attributeAt(obj.player, typeId, 'speed', t) ?? 0) * 100) / 100,
+    };
+  }
+
+  /**
    * Line of sight, speed or carry capacity (`attr`: 'los', 'speed', 'carry') of a
    * unit or building type for a player at `now`: the game's number with the
    * effects of the player's researches done by then and its civilization's

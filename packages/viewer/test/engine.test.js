@@ -3678,3 +3678,15 @@ test('populationAt counts the units a player has at t; without game data the roo
   assert.equal(r.populationAt(1, trained.spawnT + 1).used, trained.removedAt > trained.spawnT + 1 ? 2 : 1);
   assert.equal(r.populationAt(9, 0), null);
 });
+
+test('statsAt gives what the selection panel shows; Gaia and types without data have none', () => {
+  const gameData = {
+    units: { 83: { speed: 0.8, class: 4, train: [[109, 25]], hp: 25, arm: [[4, 0], [3, 1]], atk: [[4, 3], [3, 0]], range: 0 } },
+    buildings: {},
+  };
+  const r = new Replay(replayData([]), { gameData });
+  const villager = r.units.find((u) => u.player === 1 && u.typeId === 83);
+  assert.deepEqual(r.statsAt(villager, 0), { hp: 25, attack: 3, pierce: false, meleeArmor: 0, pierceArmor: 1, range: 0, speed: 0.8 });
+  assert.equal(new Replay(replayData([])).statsAt(villager, 0), null);
+  assert.equal(r.statsAt({ ...villager, player: 0 }, 0), null);
+});
