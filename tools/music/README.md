@@ -18,16 +18,19 @@ Pistas actuales: `track-01` ← 253623142, `02` ← 156706476, `03` ← 89791092
 
 ## Sonidos
 
-`sounds.py` arma `apps/web/public/sounds`: tres archivos AAC con muchos sonidos pegados (`ui`, `units` y `combat`; uno por pedido, y cada sonido en una posición conocida) y `sounds.json`, que dice dónde empieza cada uno y qué evento corresponde a cada unidad, edificio y aviso de la interfaz.
+`sounds.py` arma `apps/web/public/sounds`: cuatro archivos AAC con muchos sonidos pegados (`ui`, `units`, `combat` y `ambience`; uno por pedido, y cada sonido en una posición conocida) y `sounds.json`, que dice dónde empieza cada uno y qué evento corresponde a cada unidad, edificio y aviso de la interfaz.
 
 - **Qué suena para cada cosa**: el archivo de datos del juego (`empires2_x2_p1.dat`) trae los eventos de Wwise de cada unidad (al entrenarla, el de su gráfico de ataque y el de su gráfico de muerte) y de cada edificio (al terminarlo y al derrumbarse). Son iguales para todas las civilizaciones: el idioma de las voces lo resuelve Wwise adentro.
+- **El trabajo de los aldeanos**: el sonido del gráfico de trabajo de cada oficio (leñador, minero, constructor, cazador) y cuánto dura ese gráfico (1,5 s en todos): un golpe por vuelta. Agricultores y recolectoras no tienen.
+- **El ambiente** (`forest`, `plains`, `jungle`, `Ocean`, `lake`, `Desert`, `Snow`) y la victoria y la derrota (`play_victory`, `play_defeat`) también salieron por su nombre.
 - **Los avisos de la interfaz** (edad, investigación, ataque, maravillas...) no están en ese archivo. El ID de un evento de Wwise es el hash FNV-1 de su nombre en minúsculas, y los nombres (`Play_Age_Up`, `Play_Technology_Researched`, `Play_Under_Attack`...) aparecieron probando con fuerza bruta los identificadores del ejecutable del juego y de `widgetui/*.json`.
 - **Del evento al audio**: `bank.py` lee los bancos de Wwise (versión 172) y sigue Evento → Acción "Play" → Sonido o contenedor → `.wem`. La mayoría está embebida en el banco y en Wwise Vorbis (`0xFFFF`), que `wem2ogg.py` no sabe convertir: se decodifica con [vgmstream](https://github.com/vgmstream/vgmstream) (licencia ISC, herramienta aparte, no se incluye en el repo ni en la web).
-- **Tamaño**: hasta 3 variantes de cada golpe y caída (2,5 s como mucho), 2 de cada voz y obra (3 s) y una de cada aviso (6 s); se recorta el silencio y se pasa a AAC mono de 48 kbps. Hoy: ~2,7 MB entre los tres.
+- **Tamaño**: hasta 3 variantes de cada golpe y caída (2,5 s como mucho), 2 de cada voz y obra (3 s) una de cada aviso (6 s) y 6 de cada ambiente (10 s, a 32 kbps); se recorta el silencio y se pasa a AAC mono de 48 kbps. Hoy: ~3,8 MB entre los cuatro (el ambiente, 1 MB, se baja último).
 
 ```sh
-# vgmstream: bajar vgmstream-win64.zip de sus releases (r2168 o más nuevo) en una carpeta propia
-../sprites/.venv/Scripts/python sounds.py --vgmstream <carpeta>/vgmstream-cli.exe   # Linux/macOS: ../sprites/.venv/bin/python
+# vgmstream: bajar vgmstream-win64.zip de sus releases (r2168 o más nuevo), descomprimirlo en una carpeta
+# propia (por ejemplo %LOCALAPPDATA%\Programs\vgmstream) y agregarla al PATH; si no, pasar --vgmstream
+../sprites/.venv/Scripts/python sounds.py   # Linux/macOS: ../sprites/.venv/bin/python
 ```
 
 Necesita el entorno de `tools/sprites` (genieutils-py, para leer el archivo de datos), ffmpeg y `apps/web/public/sprites/game-data.json` (qué unidades y edificios conoce el visor). Qué sonido se oye cuándo, y quién lo oye, lo decide el visor (`packages/viewer/src/sounds.js`).

@@ -5589,6 +5589,22 @@ export class Replay {
     return u.typeId != null && HERDABLE.test(this.objectName(u.typeId)) ? 0 : 1;
   }
 
+  /**
+   * A player's population at t, as in the game's top bar: { used, room } (room:
+   * what their finished houses, town centers... give, up to the match's limit; the
+   * limit itself for Huns or without game data). Estimated like the units it counts.
+   */
+  populationAt(player, t) {
+    const p = this.playerByNumber.get(player);
+    if (!p) return null;
+    const limit = this.data.game.population_limit || 200;
+    this.rooms ??= new Map();
+    if (!this.rooms.has(player)) this.rooms.set(player, this.#roomOf(p, limit));
+    let used = 0;
+    for (const u of this.units) if (u.player === player && u.spawnT <= t && u.removedAt > t && !u.bird) used += this.#popOf(u);
+    return { used, room: this.rooms.get(player).at(t) };
+  }
+
   // A player's population room over time: { at(t), changes } from finished
   // buildings that give it, never above the limit. Huns need no houses.
   #roomOf(player, limit) {

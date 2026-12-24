@@ -61,7 +61,6 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 - [ ] `hreflang` y direcciones por idioma, si los buscadores lo necesitan ([10](./done/10-seo-y-redes.md)).
 - [ ] Caché y límites compartidos (Postgres o Redis) si hay más de una instancia de la web; cola de parseo y descargas si se vuelve lento ([09](./done/09-partidas-online.md), [11](./done/11-apertura-publica.md)).
 - [ ] Más adelante: TypeScript 7 y Node 24 LTS; si se adopta el React Compiler, prender sus reglas de lint ([12](./done/12-next-16.md)).
-- [ ] **Más sonidos** ([57](./done/57-sonidos-del-juego.md)): ambiente por terreno (los eventos `forest`, `plains`, `Ocean`, `jungle`... están en los bancos, con muchas variantes cortas que habría que encadenar), los aldeanos trabajando (el sonido de su gráfico de trabajo) y victoria y derrota para el jugador elegido (el replay no dice quién ganó; las partidas online sí, por aoe2companion).
 - [ ] `tar` 7.5.24 (vulnerabilidad alta) llega con la CLI de Prisma 8 (`@vercel/nft` → `@mapbox/node-pre-gyp`, que pide `^7.4.0`; el arreglo está en la 8.2). Solo desarrollo y en una parte de la CLI que no usamos (desplegar a Prisma Compute); el CI pasa. Sacarlo cuando Prisma actualice la dependencia ([56](./done/56-prisma-8.md)).
 
 ### Parser

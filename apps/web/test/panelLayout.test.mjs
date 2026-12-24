@@ -1,7 +1,7 @@
 // The players panel's tabs: which ones show and in what order, as stored in the browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_LAYOUT, PANEL_TABS, moveTab, parseLayout, toggleTab, visibleTabs } from "../src/lib/panelTable.ts";
+import { DEFAULT_LAYOUT, PANEL_TABS, moveTab, nextTab, parseLayout, toggleTab, visibleTabs } from "../src/lib/panelTable.ts";
 
 test("nothing stored, or something damaged, is the default", () => {
   for (const stored of [null, "", "{", "3", "[]", '"x"', '{"order":5,"hidden":"army","compact":"yes"}']) {
@@ -29,4 +29,11 @@ test("tabs move one place and stop at the ends", () => {
   assert.deepEqual(moveTab(DEFAULT_LAYOUT, "army", -1).order.slice(0, 2), ["army", "villagers"]);
   assert.equal(moveTab(DEFAULT_LAYOUT, "villagers", -1), DEFAULT_LAYOUT);
   assert.equal(moveTab(DEFAULT_LAYOUT, "score", 1), DEFAULT_LAYOUT);
+});
+
+test("the minimap button steps through the visible tabs and then hides them", () => {
+  const layout = toggleTab(DEFAULT_LAYOUT, "army");
+  assert.equal(nextTab(layout, "villagers"), "resources");
+  assert.equal(nextTab(layout, "score"), null);
+  assert.equal(nextTab(DEFAULT_LAYOUT, PANEL_TABS[0]), PANEL_TABS[1]);
 });

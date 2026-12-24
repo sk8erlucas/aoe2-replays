@@ -31,16 +31,17 @@ import { AnalysisPanel } from "@/components/AnalysisPanel";
 import { BuildOrderPanel } from "@/components/BuildOrderPanel";
 import { ChatOverlay } from "@/components/ChatOverlay";
 import { ChatPanel } from "@/components/ChatPanel";
-import { GamePanels } from "@/components/GamePanels";
+import { GamePanels, ResearchPanel } from "@/components/GamePanels";
 import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
+import { PlayerBar } from "@/components/PlayerBar";
 import { SoundControl } from "@/components/SoundControl";
 import { SaveMoment, type MomentTarget } from "@/components/SaveMoment";
 import { ScoreOverlay } from "@/components/ScoreOverlay";
 import { usePopup } from "@/components/usePopup";
 import { VideoExport, recorderOf } from "@/components/VideoExport";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { PanelTab } from "@/lib/panelTable";
+import { nextTab, readLayout, readPanelTab, savePanelTab, shownTab, visibleTabs, type PanelTab } from "@/lib/panelTable";
 import { GameSounds } from "@/lib/gameSounds";
 import { replayRating } from "@/lib/replayRating";
 
@@ -186,6 +187,8 @@ type ViewerProps = {
   actions?: React.ReactNode;
   extras?: Map<number, PlayerExtra>;
   openingPlayer?: number;
+  /** The player the match was opened for (from their profile): their own sounds play by default. */
+  owner?: number;
   /** Where saved moments point to; without it there is no "Save moment". */
   moment?: MomentTarget;
   /** Embedded in another site: only the map and basic controls, with a link to this page of ours. */
@@ -231,7 +234,7 @@ export function ReplayViewer(props: ViewerProps) {
   return <ReplayStage key={props.openingPlayer} {...props} replay={built.replay} />;
 }
 
-function ReplayStage({ data, actions, extras, moment, embedPath, replay, openingPlayer }: ViewerProps & { replay: Replay }) {
+function ReplayStage({ data, actions, extras, moment, embedPath, replay, openingPlayer, owner: ownerProp }: ViewerProps & { replay: Replay }) {
   const { t: tr } = useI18n();
   const chatCount = useMemo(() => playerChat(data).length, [data]);
   const feed = useMemo(() => messageFeed(replay), [replay]);
@@ -311,6 +314,23 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       // storage blocked: lasts this visit
     }
   }
+
+  // The tab of the panels by the minimap, picked last in this browser.
+  const [panelPick, setPanelPick] = useState<PanelTab>("villagers");
+  useEffect(() => setPanelPick(readPanelTab()), []);
+  function pickPanel(tab: PanelTab) {
+    setPanelPick(tab);
+    savePanelTab(tab);
+  }
+  // The minimap button, like the game's: shows the panels, then each tab in turn, then hides them.
+  function cyclePanels() {
+    if (!panels) return togglePanels();
+    const layout = readLayout();
+    const next = nextTab(layout, shownTab(layout, panelPick));
+    if (next) return pickPanel(next);
+    togglePanels();
+    pickPanel(visibleTabs(layout)[0]);
+  }
   function toggleSidebar() {
     setSidebar(!sidebar);
     saveSwitch(SIDEBAR_KEY, !sidebar);
@@ -371,19 +391,30 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
 
   playingRef.current = playing;
   speedRef.current = speed;
-  const followRef = useRef<FollowMode>(follow);
-  followRef.current = follow;
 
-  // The game's sounds. A player's own ones play for the player whose view is
-  // picked: their fog, else the camera following them (or the recorder's).
+  // The selected player: always one, picked in the players list. Theirs are the
+  // top bar (resources, population, age), the research panel, the camera when it
+  // follows "the player" and their own sounds. At first, the match's owner: the
+  // player it was opened for (their profile), else the one who recorded it (even
+  // without their camera in the file, which recorderOf needs).
+  const recordedBy = data.game.players.find((p) => p.number === data.game.recorded_by)?.number ?? null;
+  const owner = ownerProp ?? openingPlayer ?? recordedBy;
+  const [selected, setSelected] = useState<number>(() => owner ?? replay.players[0]?.number ?? 1);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  // The game's sounds: what everyone hears always; the selected player's own ones
+  // (units, research, under attack, the ending) unless turned off under Sounds.
   const sounds = useMemo(() => new GameSounds(replay), [replay]);
+  const [ownSounds, setOwnSounds] = useState(true);
+  const ownSoundsRef = useRef(ownSounds);
+  ownSoundsRef.current = ownSounds;
   useEffect(() => () => sounds.dispose(), [sounds]);
-  const listener = (): number | null => {
-    if (fogRef.current != null) return fogRef.current;
-    const f = followRef.current;
-    if (typeof f === "number") return f;
-    return f === "recorder" ? recorderOf(data)?.number ?? null : null;
-  };
+  // Victory or defeat: the online result when there is one (else the resignations say).
+  useEffect(() => {
+    sounds.setResults(new Map([...(extras ?? [])].map(([n, e]) => [n, e.won])));
+  }, [sounds, extras]);
+  const listener = (): number | null => (ownSoundsRef.current ? selectedRef.current : null);
 
   const playerName = (n: number | null) => (n == null ? "" : replay.playerByNumber.get(n)?.name ?? "Gaia");
   const playerColor = (n: number | null) => {
@@ -402,6 +433,24 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     renderer.current?.setFollow(mode);
     setFollowState(mode);
     dirty.current = true;
+  }
+
+  // The camera on a player: the recorder's own camera when the file has it, else
+  // where their orders are.
+  const followTarget = (n: number): FollowMode => (recorderOf(data)?.number === n ? "recorder" : n);
+  const camera: "player" | "action" | "free" = follow === null ? "free" : follow === "auto" ? "action" : "player";
+
+  function setCamera(mode: "player" | "action" | "free") {
+    setFollow(mode === "free" ? null : mode === "action" ? "auto" : followTarget(selectedRef.current));
+  }
+
+  // Picking a player: the camera following "the player" goes with them; a free
+  // camera jumps to their town, as the list did before.
+  function selectPlayer(n: number) {
+    setSelected(n);
+    selectedRef.current = n;
+    if (camera === "player") setFollow(followTarget(n));
+    else if (camera === "free") goToTown(n);
   }
 
   // Close-up on a player's town (their starting town center), with the camera left free.
@@ -522,7 +571,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
           r.draw(state, { pointer: pointer.current });
           if (minimap.current) r.drawMinimap(minimap.current, state);
           const { w, h } = r.view;
-          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), width: w, height: h });
+          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), toWorld: (sx, sy) => r.toWorld(sx, sy), inSight: (x, y) => r.inSight(x, y), width: w, height: h });
         } catch (err) {
           // Most likely out of memory on a phone: a lighter quality instead of a frozen map.
           console.error(err);
@@ -603,7 +652,11 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       else if (e.code === "KeyM") showFullMap();
       else if (digit) {
         const p = players[Number(digit[1]) - 1];
-        if (p) setFollow(p.number);
+        if (p) {
+          setSelected(p.number);
+          selectedRef.current = p.number;
+          setFollow(followTarget(p.number));
+        }
       } else if (r) {
         const step = 120;
         const pan = ({ KeyW: [0, step], KeyS: [0, -step], KeyA: [step, 0], KeyD: [-step, 0] } as Record<string, number[]>)[e.code];
@@ -689,7 +742,6 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     () => [...replay.players].sort((a, b) => a.team_id - b.team_id || a.number - b.number),
     [replay],
   );
-  const recorder = recorderOf(data);
   // Age flags over the timeline, stacked in rows where they would overlap.
   const seekTrack = useRef<HTMLDivElement>(null);
   const [trackWidth, setTrackWidth] = useState(0);
@@ -792,23 +844,94 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
               dirty.current = true;
             }}
           />
-          <canvas
-            ref={minimap}
-            className="minimap"
-            aria-label={tr.viewer.minimapLabel}
-            onPointerDown={(e) => {
-              const r = renderer.current;
-              if (!r || !minimap.current) return;
-              const [x, y] = r.minimapToWorld(minimap.current, e.nativeEvent.offsetX, e.nativeEvent.offsetY);
-              setFollow(null);
-              r.centerOn(x, y);
-            }}
-          />
-          {panels && !loadingGraphics && (
-            <GamePanels replay={replay} t={t} follow={follow} players={players} color={playerColor} onTab={setPanelTab} />
+          {!loadingGraphics && <ResearchPanel replay={replay} t={t} player={selected} />}
+          {!loadingGraphics && (panels || scoreOverlay) && (
+            <div className="stats-stack">
+              {panels && (
+                <GamePanels replay={replay} t={t} picked={panelPick} onPick={pickPanel} players={players} color={playerColor} onTab={setPanelTab} />
+              )}
+              {scoreOverlay && <ScoreOverlay replay={replay} t={t} players={players} color={playerColor} />}
+            </div>
           )}
-          {scoreOverlay && !loadingGraphics && (
-            <ScoreOverlay replay={replay} t={t} players={players} color={playerColor} />
+          {!loadingGraphics && <PlayerBar replay={replay} player={selected} t={t} color={playerColor(selected)} />}
+          {embedPath == null && (
+            <div className="stage-menu" role="group" aria-label={tr.viewer.onMap}>
+              <button type="button" className="menu-button menu-chat" aria-pressed={chatOverlay} onClick={toggleChatOverlay} aria-label={tr.chat.overlay.button} title={tr.chat.overlay.buttonTitle} />
+              <div className="topbar-popup viewer-settings" ref={settingsBox}>
+                <button
+                  type="button"
+                  className="menu-button menu-settings"
+                  aria-label={tr.viewer.settings}
+                  aria-expanded={settingsOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => setSettingsOpen(!settingsOpen)}
+                  title={tr.viewer.settingsTitle}
+                />
+                {/* Always mounted: closing it must not stop the music. */}
+                <div className="topbar-panel settings-panel" role="dialog" aria-label={tr.viewer.settings} hidden={!settingsOpen}>
+                  {data.game.reveal_map !== "all_visible" && <label title={tr.viewer.fogHint}>
+                    {tr.viewer.fog}{" "}
+                    <select value={fog === null ? "none" : String(fog)} onChange={(e) => setFog(e.target.value === "none" ? null : Number(e.target.value))}>
+                      <option value="none">{tr.viewer.fogNone}</option>
+                      {players.map((p) => (
+                        <option key={p.number} value={p.number}>
+                          {tr.viewer.fogOf(p.name)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>}
+                  <label title={tr.viewer.healthBarsHint}>
+                    {tr.viewer.healthBars}{" "}
+                    <select value={healthBars} onChange={(e) => setHealthBars(e.target.value as HealthBarMode)}>
+                      {HEALTH_BAR_MODES.map((m) => (
+                        <option key={m} value={m}>
+                          {tr.viewer.healthBarModes[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label title={tr.viewer.qualityHint}>
+                    {tr.viewer.quality}{" "}
+                    <select value={qualityPref} onChange={(e) => chooseQuality(e.target.value as QualityPref)}>
+                      <option value="auto">{tr.viewer.qualityAuto(tr.viewer.qualities[autoQuality])}</option>
+                      {QUALITIES.map((q) => (
+                        <option key={q} value={q}>
+                          {tr.viewer.qualities[q]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <MusicControl playing={playing} />
+                  <SoundControl sounds={sounds} own={ownSounds} onOwn={setOwnSounds} selectedName={playerName(selected)} />
+                </div>
+              </div>
+              <div className="topbar-popup keys-help" ref={helpBox}>
+                <button
+                  type="button"
+                  aria-expanded={helpOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => setHelpOpen(!helpOpen)}
+                  className="menu-button menu-help"
+                  aria-label={tr.viewer.keys.title}
+                  title={`${tr.viewer.keys.title} (?)`}
+                />
+                {helpOpen && (
+                  <div className="topbar-panel keys-panel" role="dialog" aria-label={tr.viewer.keys.title}>
+                    <h2>{tr.viewer.keys.title}</h2>
+                    <dl>
+                      {tr.viewer.keys.list.map(([keys, what]) => (
+                        <div key={keys}>
+                          <dt>
+                            <kbd>{keys}</kbd>
+                          </dt>
+                          <dd>{what}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
           {chatOverlay && (
             <ChatOverlay feed={feed} t={t} windowMs={feedWindow(speed)} name={playerName} color={playerColor} />
@@ -836,8 +959,8 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
               const known = extra?.won ?? null;
               const won = known ?? (winners && ended ? winners.has(p.number) : null);
               return (
-                <li key={p.number} className={out ? "resigned" : ""}>
-                  <button type="button" className="player-jump" title={tr.viewer.goToTown(p.name)} onClick={() => goToTown(p.number)}>
+                <li key={p.number} className={`${out ? "resigned" : ""}${p.number === selected ? " selected" : ""}`}>
+                  <button type="button" className="player-jump" aria-pressed={p.number === selected} title={tr.viewer.selectPlayer(p.name)} onClick={() => selectPlayer(p.number)}>
                     <span className="swatch" style={{ background: PLAYER_COLORS[p.color_id] ?? "#fff" }} />
                     <span className="name">{p.name}</span>
                     <span className="meta">
@@ -908,9 +1031,22 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
             ))}
           </ol>
         </aside>}
+        {embedPath == null && (
+          <button
+            type="button"
+            className="sidebar-handle"
+            onClick={toggleSidebar}
+            aria-expanded={sidebar}
+            aria-label={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
+            title={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
+          >
+            <span aria-hidden="true">{sidebar ? "›" : "‹"}</span>
+          </button>
+        )}
       </div>
 
-      <footer className={`controls${controlsOpen ? "" : " compact"}`}>
+      <footer className={`controls deck${controlsOpen ? "" : " compact"}`}>
+        <div className="deck-main">
         <div className="controls-main">
           <button type="button" className="play" onClick={togglePlay} aria-label={playing ? tr.viewer.pause : tr.viewer.play}>
             {playing ? "❚❚" : "▶"}
@@ -990,86 +1126,20 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
                 ))}
               </select>
             </label>
-            <label>
-              {tr.viewer.camera}{" "}
-              <select
-                value={follow === null ? "free" : String(follow)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setFollow(v === "free" ? null : v === "auto" || v === "recorder" ? v : Number(v));
-                }}
-              >
-                <option value="auto">{tr.viewer.cameraAuto}</option>
-                <option value="free">{tr.viewer.cameraFree}</option>
-                {recorder && <option value="recorder">{tr.viewer.cameraRecorder(recorder.name)}</option>}
-                {players.map((p) => (
-                  <option key={p.number} value={p.number}>
-                    {tr.viewer.follow(p.name)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {embedPath == null && <div className="control-group toggles" role="group" aria-label={tr.viewer.onMap}>
-            <button type="button" className="toggle" aria-pressed={panels} onClick={togglePanels} title={tr.viewer.panels.buttonTitle}>
-              {tr.viewer.panels.button}
-            </button>
-            <button type="button" className="toggle" aria-pressed={chatOverlay} onClick={toggleChatOverlay} title={tr.chat.overlay.buttonTitle}>
-              {tr.chat.overlay.button}
-            </button>
-            <button type="button" className="toggle" aria-pressed={scoreOverlay} onClick={toggleScoreOverlay} title={tr.viewer.score.buttonTitle}>
-              {tr.viewer.score.button}
-            </button>
-          </div>}
-          {embedPath == null && <div className="control-group">
-            <div className="topbar-popup viewer-settings" ref={settingsBox}>
-              <button
-                type="button"
-                aria-expanded={settingsOpen}
-                aria-haspopup="dialog"
-                onClick={() => setSettingsOpen(!settingsOpen)}
-                title={tr.viewer.settingsTitle}
-              >
-                <span aria-hidden="true">⚙</span> {tr.viewer.settings}
+            <div className="camera-modes" role="group" aria-label={tr.viewer.camera}>
+              <span>{tr.viewer.camera}</span>
+              <button type="button" className="toggle" aria-pressed={camera === "player"} onClick={() => setCamera("player")} title={tr.viewer.cameraPlayerTitle}>
+                {tr.viewer.cameraPlayer(playerName(selected))}
               </button>
-              {/* Always mounted: closing it must not stop the music. */}
-              <div className="topbar-panel settings-panel" role="dialog" aria-label={tr.viewer.settings} hidden={!settingsOpen}>
-                {data.game.reveal_map !== "all_visible" && <label title={tr.viewer.fogHint}>
-                  {tr.viewer.fog}{" "}
-                  <select value={fog === null ? "none" : String(fog)} onChange={(e) => setFog(e.target.value === "none" ? null : Number(e.target.value))}>
-                    <option value="none">{tr.viewer.fogNone}</option>
-                    {players.map((p) => (
-                      <option key={p.number} value={p.number}>
-                        {tr.viewer.fogOf(p.name)}
-                      </option>
-                    ))}
-                  </select>
-                </label>}
-                <label title={tr.viewer.healthBarsHint}>
-                  {tr.viewer.healthBars}{" "}
-                  <select value={healthBars} onChange={(e) => setHealthBars(e.target.value as HealthBarMode)}>
-                    {HEALTH_BAR_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {tr.viewer.healthBarModes[m]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label title={tr.viewer.qualityHint}>
-                  {tr.viewer.quality}{" "}
-                  <select value={qualityPref} onChange={(e) => chooseQuality(e.target.value as QualityPref)}>
-                    <option value="auto">{tr.viewer.qualityAuto(tr.viewer.qualities[autoQuality])}</option>
-                    {QUALITIES.map((q) => (
-                      <option key={q} value={q}>
-                        {tr.viewer.qualities[q]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <MusicControl playing={playing} />
-                <SoundControl sounds={sounds} />
-              </div>
+              <button type="button" className="toggle" aria-pressed={camera === "action"} onClick={() => setCamera("action")} title={tr.viewer.cameraActionTitle}>
+                {tr.viewer.cameraAction}
+              </button>
+              <button type="button" className="toggle" aria-pressed={camera === "free"} onClick={() => setCamera("free")} title={tr.viewer.cameraFreeTitle}>
+                {tr.viewer.cameraFree}
+              </button>
             </div>
+          </div>
+          {embedPath == null && <div className="control-group">
             <button type="button" className="share-moment" onClick={shareMoment} title={tr.viewer.shareMomentHint}>
               {tr.viewer.shareMoment}
             </button>
@@ -1090,58 +1160,60 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
               loadGraphics={() => Promise.all([loadSprites(), loadTerrain()])}
             />
           </div>}
-          <div className="control-group view-group">
-            <div className="zoom-buttons">
-              <button type="button" onClick={() => zoom(1.25)} aria-label={tr.viewer.zoomIn} title={`${tr.viewer.zoomIn} (+)`}>
-                +
-              </button>
-              <button type="button" onClick={() => zoom(0.8)} aria-label={tr.viewer.zoomOut} title={`${tr.viewer.zoomOut} (−)`}>
-                −
-              </button>
-              <button type="button" onClick={showFullMap} title={`${tr.viewer.fullMapTitle} (M)`}>
-                {tr.viewer.fullMap}
-              </button>
-            </div>
-            {embedPath == null && (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={toggleSidebar}
-                aria-pressed={sidebar}
-                aria-label={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
-                title={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
-              >
-                <span aria-hidden="true">◨</span>
-              </button>
-            )}
-            {embedPath == null && <div className="topbar-popup keys-help" ref={helpBox}>
-              <button
-                type="button"
-                aria-expanded={helpOpen}
-                aria-haspopup="dialog"
-                onClick={() => setHelpOpen(!helpOpen)}
-                aria-label={tr.viewer.keys.title}
-                title={`${tr.viewer.keys.title} (?)`}
-              >
-                ?
-              </button>
-              {helpOpen && (
-                <div className="topbar-panel keys-panel" role="dialog" aria-label={tr.viewer.keys.title}>
-                  <h2>{tr.viewer.keys.title}</h2>
-                  <dl>
-                    {tr.viewer.keys.list.map(([keys, what]) => (
-                      <div key={keys}>
-                        <dt>
-                          <kbd>{keys}</kbd>
-                        </dt>
-                        <dd>{what}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              )}
-            </div>}
+          <div className="control-group zoom-buttons">
+            <button type="button" onClick={() => zoom(1.25)} aria-label={tr.viewer.zoomIn} title={`${tr.viewer.zoomIn} (+)`}>
+              +
+            </button>
+            <button type="button" onClick={() => zoom(0.8)} aria-label={tr.viewer.zoomOut} title={`${tr.viewer.zoomOut} (−)`}>
+              −
+            </button>
           </div>
+        </div>
+        </div>
+        <div className="minimap-frame">
+            <canvas
+              ref={minimap}
+              className="minimap"
+              aria-label={tr.viewer.minimapLabel}
+              onPointerDown={(e) => {
+                const r = renderer.current;
+                if (!r || !minimap.current) return;
+                const [x, y] = r.minimapToWorld(minimap.current, e.nativeEvent.offsetX, e.nativeEvent.offsetY);
+                setFollow(null);
+                r.centerOn(x, y);
+              }}
+            />
+          <button
+            type="button"
+            className="socket socket-tl socket-icon s-score"
+            aria-pressed={scoreOverlay}
+            onClick={toggleScoreOverlay}
+            aria-label={tr.viewer.score.button}
+            title={tr.viewer.score.buttonTitle}
+          />
+          <button
+            type="button"
+            className="socket socket-tr socket-icon s-panels"
+            aria-pressed={panels}
+            onClick={cyclePanels}
+            aria-label={tr.viewer.panels.button}
+            title={tr.viewer.panels.cycle(panels ? tr.viewer.panels.tabs[shownTab(readLayout(), panelPick)] : null)}
+          />
+          <button type="button" className="socket socket-bl" onClick={showFullMap} aria-label={tr.viewer.fullMap} title={`${tr.viewer.fullMapTitle} (M)`}>
+            <span aria-hidden="true">◇</span>
+          </button>
+          {embedPath == null && (
+            <button
+              type="button"
+              className="socket socket-br"
+              onClick={toggleSidebar}
+              aria-pressed={sidebar}
+              aria-label={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
+              title={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
+            >
+              <span aria-hidden="true">◨</span>
+            </button>
+          )}
         </div>
       </footer>
       {/* Inside the element that goes full screen, so it stays visible there. */}

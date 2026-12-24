@@ -10,9 +10,19 @@ const VOLUME_KEY = "viewer-sounds-volume";
 
 // The game's sounds (GameSounds): on unless turned off, which is remembered.
 // Everyone hears ages, wonders and a player leaving; what happens on the map,
-// where you look; a player's own sounds (units, research, under attack), only
-// with that player's view selected (fog or camera).
-export function SoundControl({ sounds }: { sounds: GameSounds }) {
+// where you look (and, with a player's fog, where they see); the selected
+// player's own sounds (units, research, under attack, the ending) unless `own` is off.
+export function SoundControl({
+  sounds,
+  own,
+  onOwn,
+  selectedName,
+}: {
+  sounds: GameSounds;
+  own: boolean;
+  onOwn: (on: boolean) => void;
+  selectedName: string;
+}) {
   const { t } = useI18n();
   const [on, setOn] = useState(() => readOn(ON_KEY));
   const [volume, setVolume] = useState(() => readVolume(VOLUME_KEY, 0.7));
@@ -54,6 +64,12 @@ export function SoundControl({ sounds }: { sounds: GameSounds }) {
             saveVolume(VOLUME_KEY, v);
           }}
         />
+      )}
+      {on && (
+        <label className="check" title={t.viewer.soundsOwnHint}>
+          <input type="checkbox" checked={own} onChange={(e) => onOwn(e.target.checked)} />
+          {t.viewer.soundsOwn(selectedName)}
+        </label>
       )}
     </div>
   );

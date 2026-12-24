@@ -3670,3 +3670,11 @@ test('a ram gets to the wall of what it batters, faster and harder with infantry
   assert.ok(Math.abs(full.unitById.get(150).segmentAt(25_000).speed - 0.6) < 1e-9);
   assert.ok(full.buildingById.get(410).removedAt < empty.buildingById.get(410).removedAt - 20_000);
 });
+
+test('populationAt counts the units a player has at t; without game data the room is the limit', () => {
+  const r = replay([{ t: 1000, type: 'DE_QUEUE', player: 1, object_ids: [100], amount: 1, unit_id: 83 }], {});
+  assert.deepEqual(r.populationAt(1, 0), { used: 1, room: 200 });
+  const trained = r.units.find((u) => u.key !== undefined);
+  assert.equal(r.populationAt(1, trained.spawnT + 1).used, trained.removedAt > trained.spawnT + 1 ? 2 : 1);
+  assert.equal(r.populationAt(9, 0), null);
+});

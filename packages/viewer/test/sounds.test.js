@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { Replay } from '../src/engine.js';
-import { blowsBetween, hears, soundTimeline, soundsAfter } from '../src/sounds.js';
+import { ambienceAround, ambienceOf, blowsBetween, endingSounds, hears, soundTimeline, soundsAfter, workBetween } from '../src/sounds.js';
 
 function replayData(timeline) {
   return {
@@ -117,4 +117,57 @@ test('blows: units standing and attacking whose blow began since the last frame,
   };
   assert.equal(blowsBetween(replay, state, 900, (x) => x < 50).length, 1);
   assert.deepEqual(blowsBetween(replay, state, 1000), []);
+});
+
+test('the background of each ground: grass, woods, jungle, water, sand, snow', () => {
+  const kind = (name, category) => ambienceOf({ name, category });
+  assert.equal(kind('Grass', 'grass'), 'plains');
+  assert.equal(kind('Forest', 'forest'), 'forest');
+  assert.equal(kind('Bamboo', 'forest'), 'jungle');
+  assert.equal(kind('Snow Forest', 'forest'), 'snow');
+  assert.equal(kind('Water, Deep', 'deep_water'), 'ocean');
+  assert.equal(kind('Water', 'water'), 'ocean');
+  assert.equal(kind('Beach', 'sand'), 'ocean');
+  assert.equal(kind('Shallows', 'shallows'), 'lake');
+  assert.equal(kind('Desert, Sand', 'sand'), 'desert');
+  assert.equal(ambienceOf(undefined), 'plains');
+});
+
+test('what most of the view shows decides the background; off the map does not count', () => {
+  const replay = {
+    data: { map: { size: 2, terrain: [10, 10, 10, 0] } },
+    legend: { terrain: { 0: { name: 'Grass', category: 'grass' }, 10: { name: 'Forest', category: 'forest' } } },
+  };
+  assert.equal(ambienceAround(replay, [[0, 0], [1, 0], [1, 1], [9, 9], [-1, 0]]), 'forest');
+  assert.equal(ambienceAround(replay, [[1.5, 1.5]]), 'plains');
+  assert.equal(ambienceAround(replay, [[5, 5]]), null);
+});
+
+test('villagers working strike once per loop, each on its own beat; walking or idle ones do not', () => {
+  const unit = (id, activity) => ({ id, player: 1, activityAt: () => activity });
+  const s = (u, extra = {}) => ({ unit: u, x: 1, y: 1, moving: false, ...extra });
+  const units = [s(unit(1, 'tree')), s(unit(2, 'gold')), s(unit(3, 'berries')), s(unit(4, 'tree'), { moving: true }), s(unit(5, 'build'))];
+  const blows = new Map();
+  for (let t = 100; t <= 15000; t += 100) {
+    for (const w of workBetween({}, { t, units }, t - 100)) blows.set(w.kind, (blows.get(w.kind) ?? 0) + 1);
+  }
+  assert.deepEqual([...blows.keys()].sort(), ['build', 'gold', 'tree']);
+  for (const n of blows.values()) assert.ok(n >= 9 && n <= 10, `${n} blows in 15 s`);
+  assert.deepEqual(workBetween({}, { t: 5000, units }, 1000), []); // a jump: nothing
+});
+
+test('victory and defeat: when the losers resign, from the known result or the resignations', () => {
+  const r = new Replay(replayData([{ t: 90000, type: 'RESIGN', player: 2 }]));
+  assert.deepEqual(endingSounds(r).map((s) => [s.t, s.kind, s.player, s.scope]), [
+    [90000, 'victory', 1, 'player'],
+    [90000, 'defeat', 2, 'player'],
+  ]);
+  // Nobody resigned, but the online result is known: at the end of the recording.
+  const open = new Replay(replayData([]));
+  assert.equal(open.winners, null);
+  assert.deepEqual(endingSounds(open).length, 0);
+  assert.deepEqual(endingSounds(open, new Map([[1, false], [2, true]])).map((s) => [s.t, s.kind, s.player]), [
+    [120000, 'defeat', 1],
+    [120000, 'victory', 2],
+  ]);
 });
