@@ -29,7 +29,8 @@
   Caravan, civilization bonuses); the same effects change costs;
 - solid: the map's own objects nobody walks through (cliffs, trees, the bushes
   of some woods): the tiles they take along x and y;
-- animals: its speed, what a hunted animal takes to bring down (hp, armours) and what it
+- animals: its speed, what a hunted animal takes to bring down (hp, armours), its
+  attack and reload if it fights back (boars), and what it
   leaves (dead: the carcass object, drawn while it is eaten); hunter: the
   attack, reload and range a villager hunts with.
 
@@ -255,6 +256,11 @@ def game_data(dat, game: Path):
         entry = {'speed': round(unit.speed, 3), 'hp': unit.hit_points, 'arm': [[a.class_, a.amount] for a in t50.armours] if t50 else []}
         if unit.dead_unit_id >= 0:
             entry['dead'] = unit.dead_unit_id
+        # Those that fight back (boars, elephants...): what they bite the hunter with.
+        atk = [[a.class_, a.amount] for a in t50.attacks if a.amount > 0] if t50 else []
+        if atk:
+            entry['atk'] = atk
+            entry['reload'] = round(t50.reload_time, 3)
         animals[unit.id] = entry
     hunter = _combat(dat.civs[1].units[HUNTER])
     hunter = {'atk': hunter['atk'], 'reload': hunter['reload'], 'range': hunter['range']}

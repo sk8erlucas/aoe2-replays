@@ -283,7 +283,7 @@ def pack_group(job):
 
 
 def group_of(stem):
-    """Atlas page group: per architecture and age for buildings, one per
+    """Atlas page group: per architecture and age (or kind) for buildings, one per
     unit/animal/tree graphic.
 
     Small groups let the viewer download and decode only what is on screen: a
@@ -307,7 +307,13 @@ def group_of(stem):
         if 'rubble' in parts:
             return f'b-{parts[1]}-rubble'
         age = next((p for p in parts if p.startswith('age') and p[3:].isdigit()), None)
-        return f'b-{parts[1]}-{age or "other"}'
+        if age:
+            return f'b-{parts[1]}-{age}'
+        # The rest by kind (walls, gates, towers...): one page for all of them was
+        # ~23 MB decoded. A wonder only shows for its civilization: one page each.
+        if parts[2] == 'wonder' and len(parts) > 4:
+            return f'b-{parts[1]}-wonder-{parts[3]}'
+        return f'b-{parts[1]}-{parts[2]}'
     if stem.startswith('u_shp_sail_'):
         return '_'.join(parts[:4])  # every sail of an architecture: its ships share them
     if stem.startswith('a_fish_'):
@@ -555,7 +561,10 @@ def write_manifest(out: Path, manifest: dict):
     core['version'] = 3
     core['civs'] = sorted((str(cid) for cid in manifest['civs']), key=int)  # ids as strings, like JSON keys
     civs = {str(cid): {k: v for k, v in civ.items() if k != 'generation'} for cid, civ in manifest['civs'].items()}
-    digest = hashlib.sha256(json.dumps([core, civs], sort_keys=True, separators=(',', ':')).encode())
+    # Keys as the JSON files have them (strings): some dicts mix int and str keys,
+    # which sort_keys can't order.
+    plain = json.loads(json.dumps([core, civs]))
+    digest = hashlib.sha256(json.dumps(plain, sort_keys=True, separators=(',', ':')).encode())
     generation = digest.hexdigest()[:12]
     core['generation'] = generation
 
