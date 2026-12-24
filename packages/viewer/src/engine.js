@@ -732,6 +732,12 @@ const SPARED_MS = 8000;
 const MONK_RANGE = 9; // tiles (the game's)
 // From the order to a conversion, about as long as it takes in the game.
 const CONVERT_MS = 8000;
+// Herdables (sheep, turkeys, goats...) belong to whoever finds them, as in the
+// game: a player's unit within their sight takes them (the game's 3 tiles for
+// all of them). How often that is checked, in game time.
+const HERD_SIGHT = 3;
+const HERD_CHECK_MS = 1000;
+const HERD_CELL = 4; // tiles per cell of the grid of units near herdables
 // Some orders name -1 (unsigned) among their units.
 const NO_ID = 0xffffffff;
 // The game's blast levels: 0 hurts everything, 1 trees too (onagers), 2 nearby
@@ -825,6 +831,8 @@ export class Replay {
     this.players = data.game.players;
     this.playerByNumber = new Map(this.players.map((p) => [p.number, p]));
     this.units = [];
+    this.herdables = new Set(); // herdable animals, Gaia's and the players' (see #herds)
+    this.herdCheckT = 0;
     this.newUnits = []; // added since the last fight step (see #aliveAt)
     this.unitById = new Map();
     this.buildings = [];
@@ -1145,6 +1153,7 @@ export class Replay {
         const unit = this.#addUnit(new Unit({ id: o.id, player: o.player, typeId: o.type_id, x: o.x, y: o.y }));
         unit.variant = o.variant; // where it faces, of 16
         unit.amount = o.amount;
+        if (category === 'animal' && HERDABLE.test(this.objectName(o.type_id))) this.herdables.add(unit);
         unit.bird = o.player === 0 && BIRD_TYPES.has(o.type_id);
       } else if (category === 'building') {
         const look = gates.drawAs.get(o);
@@ -1292,6 +1301,57 @@ export class Replay {
       unit.damage = [t, old.damage.at(-1)];
       this.wounded.add(unit);
     }
+  }
+
+  // Herdables found or taken up to `t`, a check every HERD_CHECK_MS: a Gaia one
+  // goes to the player with a unit nearest within its sight; a player's one goes
+  // to another player who has a unit that close while its owner has none. Units
+  // inside buildings and the herdables themselves find nothing.
+  #herds(t) {
+    for (let s = this.herdCheckT + HERD_CHECK_MS; s <= t; s += HERD_CHECK_MS) {
+      this.herdCheckT = s;
+      const herds = [...this.herdables].filter((h) => h.spawnT <= s && h.removedAt > s && !(h.killedAt <= s));
+      if (!herds.length) continue;
+      const grid = new Map();
+      for (const u of this.units) {
+        if (u.player <= 0 || u.spawnT > s || u.removedAt <= s || this.herdables.has(u) || u.hiddenAt(s)) continue;
+        const { x, y } = u.positionAt(s);
+        const key = cellKey(Math.floor(x / HERD_CELL), Math.floor(y / HERD_CELL));
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push({ player: u.player, x, y });
+      }
+      if (!grid.size) continue;
+      for (const h of herds) {
+        const { x, y } = h.positionAt(s);
+        const cx = Math.floor(x / HERD_CELL);
+        const cy = Math.floor(y / HERD_CELL);
+        let owner = false;
+        let best = null;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            for (const o of grid.get(cellKey(cx + dx, cy + dy)) ?? []) {
+              const d = Math.hypot(o.x - x, o.y - y);
+              if (d > HERD_SIGHT) continue;
+              if (o.player === h.player) owner = true;
+              else if (!best || d < best.d) best = { d, player: o.player };
+            }
+          }
+        }
+        if (best && !owner) this.#herd(h, best.player, s);
+      }
+    }
+  }
+
+  // A herdable going to a new owner: it goes on as another Unit with the same ID, from where it stood (like #convert).
+  #herd(old, player, t) {
+    const { x, y } = old.positionAt(t);
+    old.removedAt = t;
+    old.converted = true;
+    const unit = this.#addUnit(new Unit({ id: old.id, player, typeId: old.typeAt(t) ?? old.typeId, x, y, t, approx: old.approx }));
+    unit.was = old;
+    unit.variant = old.variant;
+    unit.amount = old.amount;
+    this.herdables.add(unit);
   }
 
   // The unit with this ID at t: another one before it was converted.
@@ -1588,9 +1648,20 @@ export class Replay {
         this.#advanceGathering(this.conversions[0].t);
         this.#convert(this.conversions.shift());
       }
+      if (!this.dry) this.#herds(e.t);
       if (!this.dry) this.#advanceGathering(e.t);
       if (opened?.has(e) && this.#treesFall(e.t)) this.#fellAround(e.x, e.y, OPENED_RADIUS, e.t);
       let ids = selected(e);
+      // A player ordering a herdable, or sending someone onto it, shows it is
+      // theirs by then (maybe found where the engine can't tell).
+      if (!this.dry && e.player > 0) {
+        for (const id of e.type === 'ORDER' && e.target_id >= 0 ? [...ids, e.target_id] : ids) {
+          const u = this.unitById.get(id);
+          if (u && u.player !== e.player && this.herdables.has(u) && u.spawnT <= e.t && u.removedAt > e.t && !(u.killedAt <= e.t)) {
+            this.#herd(u, e.player, e.t);
+          }
+        }
+      }
       if (specialOrder(e) === DEQUEUE_ORDER) {
         for (const id of ids) {
           const b = this.buildingById.get(id);
@@ -1885,6 +1956,7 @@ export class Replay {
         units.forEach((unit, i) => this.#command(unit, e, i, built, slots?.get(unit), pace, setOff));
       }
     }
+    if (!this.dry) this.#herds(this.duration); // after the last command too
     this.#advanceGathering(this.duration);
     this.#dropUncommanded();
     for (const c of this.data.chat ?? []) {
@@ -2215,7 +2287,7 @@ export class Replay {
    */
   #engage(unit, e, i) {
     const t = e.t;
-    if (unit.player <= 0) return false; // herded animals move with their herder's orders, they never fight
+    if (unit.player <= 0 || this.herdables.has(unit)) return false; // herded animals move with their herder's orders, they never fight
     if (this.#kindOf(unit) === 'trade') {
       const place = this.buildingById.get(e.target_id) ?? this.#bindClicked(e);
       if (place && place.removedAt > t && this.#trade(unit, place, t, i)) return true;

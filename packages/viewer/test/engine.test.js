@@ -422,6 +422,31 @@ function skirmish(timeline) {
   });
 }
 
+test('herdables go to whoever comes near them, or orders them, as in the game', () => {
+  const r = new Replay(replayData(
+    [
+      { t: 0, type: 'MOVE', player: 1, object_ids: [101], x: 17, y: 10 },
+      { t: 1000, type: 'ORDER', player: 1, object_ids: [100], target_id: 302, x: 3, y: 17 },
+    ],
+    {
+      initial_objects: [
+        { id: 100, player: 1, type_id: 109, class_id: 80, x: 10, y: 10 },
+        { id: 101, player: 1, type_id: 83, class_id: 70, x: 12, y: 10 },
+        { id: 301, player: 0, type_id: 594, x: 18, y: 10 },
+        { id: 302, player: 0, type_id: 594, x: 3, y: 17 },
+        { id: 303, player: 0, type_id: 594, x: 3, y: 3 },
+      ],
+      legend: { objects: { 109: { name: 'Town Center', category: 'building' }, 83: { name: 'Villager', category: 'unit' }, 594: { name: 'Sheep', category: 'animal' } } },
+    },
+  ));
+  const owner = (id, t) => r.stateAt(t).units.find((u) => u.unit.id === id && u.fading == null)?.unit.player;
+  assert.equal(owner(301, 0), 0);
+  assert.equal(owner(301, 30_000), 1); // the villager walked up to it
+  assert.equal(owner(302, 30_000), 1); // ordered: the town center gathers there
+  assert.equal(owner(303, 30_000), 0); // nobody near
+  assert.equal(r.unitById.get(301).was.player, 0);
+});
+
 test('villagers herd sheep and hunt deer until their next order', () => {
   const r = skirmish([
     { t: 0, type: 'ORDER', player: 1, object_ids: [101], target_id: 401, x: 14, y: 14 },

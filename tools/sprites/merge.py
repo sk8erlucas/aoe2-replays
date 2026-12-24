@@ -1,5 +1,5 @@
-"""Partial updates of the atlases extract.py made (gaia.py, ships.py, villagers.py, motions.py): new frames go
-in, everything else keeps its pages, and the frames and pages nothing refers to any
+"""Partial updates of the atlases extract.py made (gaia.py, ships.py, villagers.py, motions.py,
+animals.py): new frames go in, everything else keeps its pages, and the frames and pages nothing refers to any
 more are left out of the manifest, and their files deleted."""
 import json
 from pathlib import Path
@@ -55,7 +55,7 @@ class Merge:
         manifest, civs, frames, pages = self.manifest, self.civs, self.frames, self.pages
         used = set()
         walk([manifest['gaia'], manifest['villagers'], manifest.get('fish', {}), manifest.get('birds', {}),
-              manifest.get('shots', {}), manifest.get('fx', {})], used.add)
+              manifest.get('shots', {}), manifest.get('fx', {}), manifest.get('animals', {})], used.add)
         for civ in civs.values():
             walk([civ['units'], civ['rubble'], civ.get('sites', {}), civ.get('open', {}), *(civ.get(k, {}) for k in FLYING)], used.add)
             for ages in civ['buildings'].values():
@@ -71,7 +71,7 @@ class Merge:
         manifest['gaia'] = walk(manifest['gaia'], frame_index.get)
         manifest['villagers'] = walk(manifest['villagers'], frame_index.get)
         manifest['fish'] = walk(manifest.get('fish', {}), frame_index.get)
-        for kind in ('birds', 'shots', 'fx'):
+        for kind in ('birds', 'shots', 'fx', 'animals'):
             manifest[kind] = walk(manifest.get(kind, {}), frame_index.get)
         for civ in civs.values():
             civ['sites'] = walk(civ.get('sites', {}), frame_index.get)
