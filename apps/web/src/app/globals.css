@@ -1091,6 +1091,43 @@ button.link:hover { color: var(--bronze); }
   position: relative;
   isolation: isolate;
 }
+/* The parchment holds the controls and, at their right, the selection panel. */
+.deck-main { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; }
+.deck-main > .controls-main { grid-column: 1 / -1; }
+.deck-main > .controls-rest { grid-column: 1; grid-row: 2; }
+.deck-main > .share-notice { grid-column: 1 / -1; grid-row: 3; }
+/* Like the game's single selection panel: portrait with its hit points, name, owner and numbers. */
+.selection-panel { grid-column: 2; grid-row: 2; align-self: start; display: flex; gap: 10px; width: 300px; color: var(--ink); }
+.selection-panel.gone { opacity: 0.6; }
+.sel-portrait { display: grid; gap: 3px; justify-items: center; align-content: start; }
+.sel-icon {
+  display: block;
+  width: 56px;
+  height: 56px;
+  background: url(/sprites/unit-icons.webp) 0 0 no-repeat;
+  border: 2px solid #3b2f22;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.sel-icon.empty { background: rgba(60, 45, 30, 0.15); }
+.controls .sel-go { display: block; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: pointer; }
+.controls .sel-go:disabled { cursor: default; }
+.controls .sel-go:hover:not(:disabled) .sel-icon { border-color: var(--bronze); }
+.sel-hp { display: grid; gap: 2px; justify-items: center; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sel-hp-bar { width: 56px; height: 5px; background: #8a2116; border: 1px solid #2a1d12; }
+.sel-hp-bar span { display: block; height: 100%; background: #3fb63f; }
+.sel-body { display: grid; gap: 3px; align-content: start; min-width: 0; flex: 1; }
+.sel-title { display: flex; align-items: center; gap: 6px; }
+.sel-title strong { font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
+.controls .sel-close { margin-left: auto; min-height: 0; padding: 0 5px; border: 0; background: transparent; color: var(--ink-soft); font-size: 18px; line-height: 1; }
+.controls .sel-close:hover { color: var(--ink); }
+.sel-owner { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.sel-owner .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.sel-stats { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 0; padding: 0; list-style: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sel-stats li { display: inline-flex; align-items: center; gap: 3px; cursor: help; }
+.sel-stat { width: 18px; height: 18px; flex: none; background: url(/sprites/ui/stats.webp) 0 0 / 216px 18px no-repeat; }
+.sel-note { margin: 0; font-size: 12px; font-style: italic; color: var(--ink-soft); }
+
 /* The selected player's civilization emblem, faded in the middle of the parchment like the game's selection panel. */
 .deck-main::before {
   content: "";
@@ -1470,6 +1507,7 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .deck-main { border-width: 10px; border-image-width: 10px; padding: 0; }
   .minimap-frame { width: 150px; }
   .controls .socket { font-size: 12px; }
+  .selection-panel { grid-column: 1 / -1; grid-row: auto; width: auto; }
   .stage-panel { font-size: 10px; }
   .villagers-panel { padding: 2px 4px 4px; }
   .stats-stack { right: 4px; bottom: 4px; }

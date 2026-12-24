@@ -15,6 +15,9 @@ Writes to <out>/ui/:
 - map.webp: the minimap frame, with the diamond hollowed out so the map shows through.
 - emblems/<civ>.webp and emblems.json: each civilization's faded emblem, the
   watermark of the game's selection panel, trimmed to 120 px tall.
+- stats.webp: the selection panel's stat icons (hit points, melee and pierce
+  attack, melee and pierce armour, range, speed, garrison, food, wood, gold,
+  stone), 32 px each, in that order.
 - cursor.png: the game's pointer (the gauntlet), 32 px, hotspot at its tip (0, 0).
 """
 
@@ -26,6 +29,20 @@ from PIL import Image, ImageDraw
 
 ICONS = ['resource_food', 'resource_wood', 'resource_gold', 'resource_stone', 'pop', 'idle-villager_normal']
 AGES = ['dark', 'feudal', 'castle', 'imperial']
+STATS = [
+    'hp',
+    'damage',
+    'pierceAttack',
+    'armor',
+    'range-armor',
+    'range',
+    'movementSpeed',
+    'garrison',
+    'food',
+    'wood',
+    'gold',
+    'stone',
+]
 MENU = [
     'menu_objectives',
     'menu_chat',
@@ -71,6 +88,8 @@ def main():
     shields = [load(panels / f'shield_{a}_age_west_normal.png') for a in AGES]
     save(strip([load(icons / f'{n}.png') for n in ICONS] + shields, 48), out / 'icons.webp')
 
+    save(strip([load(root / 'staticons' / f'{n}.png') for n in STATS], 32), out / 'stats.webp')
+
     rows = [strip([load(icons / f'{n}_{s}.png') for s in STATES], 64) for n in MENU]
     menu = Image.new('RGBA', (64 * len(STATES), 64 * len(rows)))
     for i, row in enumerate(rows):
@@ -105,7 +124,7 @@ def main():
         im = im.resize((round(im.width * 120 / im.height), 120), Image.LANCZOS)
         im.save(out / 'emblems' / f'{f.stem}.webp', 'WEBP', quality=85, method=6)
         names.append(f.stem)
-    (out / 'emblems.json').write_text(json.dumps(names) + '\n', encoding='utf-8')
+    (out / 'emblems.json').write_text(json.dumps(names) + '\n', encoding='utf-8', newline='\n')
     print(f'emblems: {len(names)}')
 
     cursor = Image.open(Path(args.game) / 'resources' / '_common' / 'cursors' / 'default32x32.cur').convert('RGBA')

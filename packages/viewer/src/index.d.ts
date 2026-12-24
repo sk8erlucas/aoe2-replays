@@ -297,6 +297,20 @@ export class Replay {
   costAt(player: number, typeId: number, now: number, building?: boolean): Cost | null;
   /** Each player's villagers at t by job (estimated). */
   villagerJobsAt(t: number): Map<number, VillagerJobs>;
+  /**
+   * What the game's selection panel shows of a player's unit or building at t, with its owner's
+   * researches and civilization bonuses: attack is melee or pierce (`pierce`), whichever it has more of.
+   * Null for Gaia or without combat data.
+   */
+  statsAt(obj: Unit | Building, t: number): {
+    hp: number;
+    attack: number;
+    pierce: boolean;
+    meleeArmor: number;
+    pierceArmor: number;
+    range: number;
+    speed: number | null;
+  } | null;
   /** Each player's stockpile (food + wood + gold + stone) at t as the game had it, or null if the replay lacks it. */
   resourcesAt(t: number): Map<number, number | null> | null;
   /**
@@ -400,6 +414,10 @@ export class Renderer {
   draw(state: State, options?: { pointer?: { x: number; y: number } | null }): void;
   /** The minimap's look, like the game's modes: terrain in colour, in grey, or none. */
   minimapMode: 'color' | 'gray' | 'none';
+  /** What was clicked, marked on the ground like a selection in the game; null for nothing. */
+  selection: Unit | Building | Mine | null;
+  /** The selection as it is at this state, or null if it isn't on the map now or can't be seen. */
+  selectedAt(state: State): Hit | null;
   drawMinimap(canvas: HTMLCanvasElement, state: State): void;
   minimapToWorld(canvas: HTMLCanvasElement, mx: number, my: number): [number, number];
   pick(state: State, sx: number, sy: number): Hit | null;

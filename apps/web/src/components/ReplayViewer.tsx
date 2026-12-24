@@ -23,6 +23,7 @@ import {
   type LogEntry,
   type GameData,
   type HealthBarMode,
+  type Hit,
   type Quality,
   type State,
 } from "@aoe2-replays/viewer";
@@ -33,6 +34,7 @@ import { ChatOverlay } from "@/components/ChatOverlay";
 import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels, ResearchPanel } from "@/components/GamePanels";
 import { emblemUrl } from "@/lib/emblems";
+import { SelectionPanel, type Selection } from "@/components/SelectionPanel";
 import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
 import { PlayerBar } from "@/components/PlayerBar";
@@ -317,6 +319,24 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     } catch {
       // storage blocked: lasts this visit
     }
+  }
+
+  // What was clicked on the map, shown in the selection panel like the game's;
+  // `selectedHit` is how the map has it at the last frame (null when it isn't there).
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const selectionRef = useRef<Selection | null>(null);
+  const selectedHit = useRef<Hit | null>(null);
+  const clickFrom = useRef<{ x: number; y: number } | null>(null);
+  function choose(sel: Selection | null) {
+    setSelection(sel);
+    selectionRef.current = sel;
+    dirty.current = true;
+  }
+  function chooseAt(x: number, y: number) {
+    const r = renderer.current;
+    if (!r) return;
+    const hit = r.pick(replay.stateAt(time.current), x, y);
+    choose(hit ? (hit.kind === "unit" ? hit.unit : hit.kind === "building" ? hit.building : hit.mine) : null);
   }
 
   // The minimap's look, like the game's button: terrain in colour, grey or none. Kept in the browser.
@@ -609,7 +629,9 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
         dirty.current = false;
         const state = replay.stateAt(time.current);
         try {
+          r.selection = selectionRef.current;
           r.draw(state, { pointer: pointer.current });
+          selectedHit.current = r.selection ? r.selectedAt(state) : null;
           if (minimap.current) {
             r.minimapMode = minimapModeRef.current;
             r.drawMinimap(minimap.current, state);
@@ -671,6 +693,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       if (e.key === "?") setHelpOpen((o) => !o);
       else if (e.code === "Escape") {
         setHelpOpen(false);
+        choose(null);
         if (full && !document.fullscreenElement) setFull(false); // the browser's own full screen exits by itself
       } else if (e.code === "KeyF" && e.shiftKey) toggleFullscreen();
       else if (e.code === "KeyV") togglePanels();
@@ -845,6 +868,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
             onPointerDown={(e) => {
               touches.current.set(e.pointerId, { x: e.nativeEvent.offsetX, y: e.nativeEvent.offsetY });
               drag.current = touches.current.size === 1 ? { x: e.clientX, y: e.clientY } : null;
+              clickFrom.current = touches.current.size === 1 ? { x: e.clientX, y: e.clientY } : null;
               e.currentTarget.setPointerCapture(e.pointerId);
             }}
             onPointerMove={(e) => {
@@ -874,6 +898,10 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
               dirty.current = true;
             }}
             onPointerUp={(e) => {
+              // A click, not a drag: select what is under it, like the game.
+              const from = clickFrom.current;
+              if (from && Math.abs(e.clientX - from.x) + Math.abs(e.clientY - from.y) < 5) chooseAt(e.nativeEvent.offsetX, e.nativeEvent.offsetY);
+              clickFrom.current = null;
               touches.current.delete(e.pointerId);
               pinch.current = null;
               drag.current = null;
@@ -1213,6 +1241,25 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
             </button>
           </div>
         </div>
+        {selection && (
+          <SelectionPanel
+            replay={replay}
+            t={t}
+            selection={selection}
+            hit={selectedHit.current}
+            knows={fog === null || !("player" in selection) || selection.player === fog}
+            name={playerName}
+            color={playerColor}
+            onClose={() => choose(null)}
+            onCenter={() => {
+              const h = selectedHit.current;
+              const at = h?.kind === "unit" ? h : h?.kind === "building" ? h.building : h?.mine;
+              if (!at || !renderer.current) return;
+              setFollow(null);
+              renderer.current.centerOn(at.x, at.y);
+            }}
+          />
+        )}
         </div>
         <div className="minimap-frame">
             <canvas

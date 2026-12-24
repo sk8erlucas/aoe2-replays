@@ -169,6 +169,8 @@ export class Renderer {
     this.base = this.#buildBaseLayer();
     /** The minimap's look, like the game's three modes: 'color', 'gray' or 'none' (no terrain). */
     this.minimapMode = 'color';
+    /** What was clicked (a Unit, Building or Mine), marked on the ground like a selection in the game; null for nothing. */
+    this.selection = null;
     this.dpr = 1;
     this.fixed = null; // { w, h } when not sized by the page
     this.cam = { u: 0, v: size / 2, scale: 8 };
@@ -998,6 +1000,9 @@ export class Renderer {
     // Where the unit under the pointer is going: the game shows no orders on the ground.
     if (hit?.kind === 'unit' && hit.moving && !hit.trip && hit.unit.player > 0) this.#drawPath(hit, state);
     if (hit && detail) this.#drawOutline(hit);
+    const chosen = this.selection && detail ? this.selectedAt(state) : null;
+    const objectOf = (h) => h && (h.unit ?? h.building ?? h.mine);
+    if (chosen && objectOf(chosen) !== objectOf(hit)) this.#drawOutline(chosen);
     for (const it of items) it.draw();
     if (detail) this.#drawHidden(state, inView);
     if (detail) this.#drawShots(state, inView, fog);
@@ -1009,6 +1014,20 @@ export class Renderer {
       if (inView(f.x, f.y)) this.#drawFlare(ctx, ...this.toScreen(f.x, f.y), Math.max(14, s * 1.6), f);
     }
     if (hit?.kind === 'building') this.#drawRally(hit.building, state);
+  }
+
+  /** The selection as it is at this state (a Hit, like pick's), or null if it isn't on the map now or can't be seen. */
+  selectedAt(state) {
+    const sel = this.selection;
+    if (!sel) return null;
+    state = this.#apart(state);
+    const fog = this.fog ? this.#fogFor(state.t) : null;
+    const u = state.units.find((it) => it.unit === sel);
+    if (u) return u.fading == null && this.#fogShows(fog, sel.player, u.x, u.y) ? { kind: 'unit', ...u } : null;
+    const b = state.buildings.find((it) => it.building === sel);
+    if (b) return this.#fogShows(fog, sel.player, sel.x, sel.y, true) ? { kind: 'building', ...b } : null;
+    if (this.mines.includes(sel) && sel.depletedAt > state.t && (!fog || this.#fogAt(fog, sel.x, sel.y) === SEEN)) return { kind: 'mine', mine: sel };
+    return null;
   }
 
   // What is under the pointer, marked on the ground like a selection in the game:
