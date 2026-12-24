@@ -10,7 +10,8 @@
 // (what each tree, mine, bush or animal holds is the game's, from game-data.json);
 // when one runs out they move on to the nearest of the same kind, like in-game.
 // Gatherers are drawn walking their loads to the nearest drop site and back,
-// around what stands in between. The rates follow each player's upgrades and
+// around what stands in between, and the farther it is, the less they bring in.
+// The rates follow each player's upgrades and
 // civilization bonuses, as do costs (gatherRate, costAt). Carts and cogs sent to
 // someone else's market go back and forth and bring gold home (#trade).
 // Orders on animals become hunting or herding, orders on enemies an attack of a
@@ -66,7 +67,7 @@ import {
   AGE_TECHS, ANIMAL_FOOD, ARROW_SPEED, BUILDING_FIRE, CARCASS_ROT_MS, COMBAT_STEP_MS, MONK_HEAL_RANGE, REPAIR_HELPER_SHARE, REPAIR_RATE, REPAIR_UNIT_SHARE, LATER_USE_MS, DEFENSIVE_CHASE, FIRE_PERIOD_MS, MIN_SIGHT, STANCES, DANGEROUS_ANIMALS, DROP_SITE_REACH, DROP_SITES, RESEARCH_TIMES, ATTACK_HOLD_MS, SHOT_KINDS, SHOT_SPEEDS, BUILD_TIMES, DEFAULT_ANIMAL_FOOD, DEFAULT_BUILD_TIME, DEFAULT_FOOTPRINT,
   DEFAULT_SPEED, DEFAULT_TRAIN_TIME, FADE_MS, FALLEN_MS, FALLEN_AFTER_MS, FOOTPRINTS, GATHER_RATES, HERDABLE, HIDDEN_OBJECT_TYPES,
   FARM_RUIN_MS, FISH_FOOD, FISH_TRAP_RATE, RUIN_MS, SHORE_FISH, SHORE_FISH_RATE, STUMP_MS, HIT_MS, IMPACT_MS, SWING_LEAD_MS,
-  ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRAIN_TIMES,
+  ENEMY_BASE_RADIUS, ENEMY_BUILDING_REACH, FARM_RATE, HERD_RATE, TRADE_GOLD, HUNTED_REACH, MEAT_RATE, MELEE_STOP, RANGED_CLASSES, RANGED_STOP, RESOURCE_AMOUNTS, RETARGET_RADIUS, SPEEDS, TRIP_EXTRA_S, TRAIN_TIMES,
 } from './palette.js';
 import { isSystemMessage, noticeTimes, settleAgeUps } from './notices.js';
 import { NavGrid, tileSides } from './pathing.js';
@@ -3648,7 +3649,7 @@ export class Replay {
         const job = unit.activities[unit.activities.length - 1];
         if (job?.route === undefined && DROP_OFF[job?.kind] && unit.nav && unit.nav !== this.nav.water) this.#planTrip(unit, job, at, now);
         const rate = this.gatherRate(unit.player, animal ? resource.kind : resource.category, now - (now % RATE_STEP_MS), {
-          own: animal ? undefined : job?.rate, ship: !animal && resource.category === 'fish' && this.isShip(unit.typeId),
+          own: animal ? undefined : job?.rate, trip: animal ? null : job?.trip, ship: !animal && resource.category === 'fish' && this.isShip(unit.typeId),
         });
         resource.remaining -= rate * (GATHER_STEP_MS / 1000);
         if (resource.category === 'tree' && resource.cutAt > now) resource.cutAt = now;
@@ -4491,10 +4492,12 @@ export class Replay {
    * included. The estimated rates are for no upgrades: the work goes by the
    * game's rate and load, with the player's upgrades and its civilization's
    * bonuses, and the walk between loads by their speed. `own`: the rate of the job, if
-   * it isn't the usual one.
+   * it isn't the usual one. `trip`: tiles from there to its drop site (#planTrip), to
+   * count the walk it really has instead of an average one.
    */
-  gatherRate(player, kind, now, { own, ship = false } = {}) {
+  gatherRate(player, kind, now, { own, ship = false, trip = null } = {}) {
     if (own != null || ship) return this.#rateNow(player, kind, now, own, ship);
+    if (trip != null && TRIP_EXTRA_S[kind] != null && this.game?.work?.[TASK_UNIT[kind]]) return this.#tripRate(player, kind, now, trip);
     // Asked for every villager every second: worked out once per moment.
     if (this.rateMemo?.now !== now) this.rateMemo = { now, players: new Map() };
     let known = this.rateMemo.players.get(player);
@@ -4502,6 +4505,23 @@ export class Replay {
     let rate = known.get(kind);
     if (rate === undefined) known.set(kind, (rate = this.#rateNow(player, kind, now)));
     return rate;
+  }
+
+  // The game's own rate, load and speed, and the walk this one really has to its
+  // drop site: `trip` tiles there and as many back.
+  #tripRate(player, kind, now, trip) {
+    if (this.tripMemo?.now !== now) this.tripMemo = { now, players: new Map() };
+    const key = `${player}:${kind}`;
+    let known = this.tripMemo.players.get(key);
+    if (!known) {
+      const type = TASK_UNIT[kind];
+      const carry = this.attributeAt(player, type, 'carry', now, { base: this.game.carry?.[type] ?? CARRY });
+      const rate = this.attributeAt(player, type, 'work', now, { base: this.game.work[type] });
+      const speed = this.attributeAt(player, VILLAGER, 'speed', now) || SPEEDS.Villager;
+      known = { carry, work: carry / rate, speed };
+      this.tripMemo.players.set(key, known);
+    }
+    return known.carry / (known.work + (2 * trip) / known.speed + TRIP_EXTRA_S[kind]);
   }
 
   #rateNow(player, kind, now, own = null, ship = false) {
@@ -4719,6 +4739,12 @@ export class Replay {
     const resource = this.resourceById.get(rally.targetId);
     if (resource && resource.remaining > 0 && this.#canGather(unit, resource)) {
       this.#gather(unit, resource, now);
+      return;
+    }
+    // Used up: the nearest one like it, as those already working there do.
+    const next = resource && !resource.animal && this.#resourceNear(resource.x, resource.y, [resource.category], RETARGET_RADIUS, (r) => this.#canGather(unit, r));
+    if (next) {
+      this.#gather(unit, next, now);
       return;
     }
     if (rally.targetId >= 0 && this.#engage(unit, { t: now, target_id: rally.targetId, x: rally.x, y: rally.y }, i)) return;
@@ -5453,14 +5479,19 @@ export class Replay {
   #planTrip(u, a, at, now) {
     a.drop = this.#dropSite(u, a.kind, at, now);
     a.route = null;
+    a.trip = TRIP_MAX; // none near: it walks at least that
     if (!a.drop) return;
     const { x, y, size } = a.drop;
     const d = Math.hypot(x - at.x, y - at.y);
     const straight = d - size / 2 - 0.5;
+    a.trip = Math.max(0, straight);
     if (straight < 1) return;
     const route = routeOf([{ x: at.x, y: at.y }, ...u.nav.path(at.x, at.y, at.x + ((x - at.x) * straight) / d, at.y + ((y - at.y) * straight) / d)]);
     // All the way around a wood: some gap the engine doesn't have was there.
-    if (route.length <= straight * TRIP_DETOUR + 3) a.route = route;
+    if (route.length <= straight * TRIP_DETOUR + 3) {
+      a.route = route;
+      a.trip = route.length;
+    }
   }
 
   // The same for a fishing ship, around the coast.

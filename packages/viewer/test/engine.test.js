@@ -3520,3 +3520,52 @@ test('a gate opens for its side only, and not when locked', () => {
   r.playerByNumber.get(2).team_id = 3;
   assert.equal(r.gateOpen(gate, at(2, 42.5)), false, 'an enemy');
 });
+
+// A lumberjack at a tree `far` tiles from its lumber camp, told so at once.
+function lumberjack(far, timeline = []) {
+  return new Replay({
+    game: { duration_ms: 900_000, players: [{ number: 1, name: 'A', color_id: 0, team_id: 2, start: { x: 10, y: 10 } }] },
+    map: { size: 60, terrain: new Array(3600).fill(0), elevation: new Array(3600).fill(0) },
+    initial_objects: [
+      { id: 100, player: 1, type_id: 109, x: 50, y: 50 },
+      { id: 101, player: 1, type_id: 562, x: 10, y: 10 },
+      { id: 102, player: 1, type_id: 83, x: 10 + far, y: 11 },
+      { id: 200, player: 0, type_id: 349, x: 10 + far, y: 10 },
+      { id: 201, player: 0, type_id: 349, x: 13 + far, y: 10 },
+    ],
+    timeline: [{ t: 0, type: 'ORDER', player: 1, object_ids: [102], target_id: 200, x: 10 + far, y: 10 }, ...timeline],
+    chat: [],
+    legend: {
+      terrain: { 0: { name: 'Grass', category: 'land' } },
+      objects: {
+        109: { name: 'Town Center', category: 'building' }, 562: { name: 'Lumber Camp', category: 'building' },
+        83: { name: 'Villager', category: 'unit' }, 349: { name: 'Oak Tree', category: 'tree' },
+      },
+    },
+  }, {
+    gameData: {
+      units: { 83: { speed: 0.8, class: 4, train: [[109, 25]] } },
+      buildings: { 109: { size: 4, buildTime: 0 }, 562: { size: 2, buildTime: 0 } },
+      techs: {}, work: { 123: 0.39 }, carry: { 83: 10, 123: 10 },
+    },
+  });
+}
+
+test('the farther the drop site, the longer a tree lasts', () => {
+  const near = lumberjack(2).resourceById.get(200).depletedAt;
+  const far = lumberjack(10).resourceById.get(200).depletedAt;
+  // Ten loads, eight tiles more each way at 0.8 a second: 200 s more.
+  assert.ok(Math.abs(far - near - 200_000) < 30_000, `${near} ${far}`);
+});
+
+test('a villager trained with the gather point on a tree already gone takes the next one', () => {
+  const r = lumberjack(2, [
+    { t: 1000, type: 'GATHER_POINT', player: 1, object_ids: [100], target_id: 200, x: 12, y: 10 },
+    { t: 500_000, type: 'DE_QUEUE', player: 1, object_ids: [100], unit_id: 83, amount: 1 },
+  ]);
+  assert.ok(r.resourceById.get(200).depletedAt < 500_000);
+  const trained = r.units.find((u) => u.key);
+  assert.equal(trained.activities[0]?.kind, 'tree');
+  const at = trained.path.at(-1);
+  assert.ok(Math.hypot(at.x1 - 15, at.y1 - 10) < 1.5, `${at.x1},${at.y1}`);
+});

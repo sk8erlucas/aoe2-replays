@@ -116,7 +116,7 @@ export function stockTimeline(replay) {
       const ship = replay.isShip(u.typeId);
       for (let from = t0; from < t1;) {
         const to = upgrades.get(u.player).find((t) => t > from && t < t1) ?? t1;
-        const rate = replay.gatherRate(u.player, a.kind, from, { own: a.rate, ship }) / 1000;
+        const rate = replay.gatherRate(u.player, a.kind, from, { own: a.rate, ship, trip: a.prey ? null : a.trip }) / 1000;
         list.push({ t: from, r: what, rate });
         if (Number.isFinite(to)) list.push({ t: to, r: what, rate: -rate });
         from = to;

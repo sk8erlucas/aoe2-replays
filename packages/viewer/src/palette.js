@@ -108,6 +108,12 @@ export const RESOURCE_AMOUNTS = {
   berries: 125,
 };
 
+// Seconds each load takes besides the work itself and the walk to the drop site and
+// back (a new tree, others in the way). Fitted against seven matches' exact totals;
+// with these, what comes in depends on how far each one's drop site is.
+export const TRIP_EXTRA_S = { tree: 6, gold: 1, stone: 4, berries: 0 };
+// Per game second, walks included: for whoever's drop site isn't known (yet), and
+// without the game's data.
 export const GATHER_RATES = {
   tree: 0.31,
   gold: 0.33,

@@ -281,7 +281,7 @@ export class Replay {
    * What one villager (or fishing ship) brings in per game second at `now`, walks included,
    * with its player's upgrades and civilization bonuses (estimated). `own`: the job's rate, if not the usual.
    */
-  gatherRate(player: number, kind: string, now: number, options?: { own?: number; ship?: boolean }): number;
+  gatherRate(player: number, kind: string, now: number, options?: { own?: number; ship?: boolean; trip?: number | null }): number;
   /** The map's gold and stone mines. */
   readonly mines: Mine[];
   /** What is left in a mine at t (estimated: who mines where, at the engine's rates). */
