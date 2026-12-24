@@ -9,6 +9,8 @@ python -m venv .venv
 .venv/Scripts/python terrain.py --game "C:/Program Files (x86)/Steam/steamapps/common/AoE2DE" --out ../../apps/web/public/sprites
 ```
 
+`extract.py` borra todos los `.webp` de la carpeta antes de empezar (también `tech-icons.webp`). Después de una corrida completa hay que correr, en este orden y con los mismos argumentos, `motions.py`, `effects.py`, `cycles.py` y `techicons.py`: si no, faltan las caídas, las obras, los proyectiles, el fuego, el doble de cuadros y los íconos de las investigaciones.
+
 ## Cómo funciona
 - [`sld.py`](sld.py) decodifica los `.sld` de DE (bloques BC1 para color, BC4 para sombra y máscara de color de jugador). Formato: [documentación de openage](https://github.com/SFTtech/openage/blob/master/doc/media/sld-files.md), con dos correcciones comprobadas: los bits de capas se cuentan desde el más significativo (capa principal = `0x01`) y el quinto campo de la cabecera es su tamaño (16 o 14 bytes).
 - [`extract.py`](extract.py) lee el archivo de datos del juego (`empires2_x2_p1.dat`, con [genieutils-py](https://github.com/SiegeEngineers/genieutils-py)) para saber qué gráfico usa cada civilización:

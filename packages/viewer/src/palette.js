@@ -237,7 +237,7 @@ export const SETUP_MS = 11_100;
 export const RAM_CREW_SPEED = 0.05;
 export const RAM_CREW_ATTACK = 10;
 export const PIERCED_SHARE = 0.5;
-// Stones a mangonel throws at once (estimated; the extractor writes the game's as `shot.n`).
+// Stones a mangonel throws at once when game-data.json lacks the game's (`shot.n`: 5 to 10).
 // Only the first one does damage.
 export const STONES = 5;
 // Food in a hunted or herded animal, and how fast one villager takes it (per
