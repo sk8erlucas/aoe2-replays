@@ -597,25 +597,35 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
   display: block;
   width: 100%;
   height: 100%;
-  cursor: grab;
+  /* The game's pointer, the gauntlet (tools/sprites/ui.py); its tip is the hotspot. */
+  cursor: url(/sprites/ui/cursor.png) 0 0, default;
   touch-action: none;
 }
 .stage canvas:active { cursor: grabbing; }
 
 /* The game's own interface art (tools/sprites/ui.py, in /sprites/ui). */
+/* icons.webp: ten cells in a row (food, wood, gold, stone, population, idle, four age shields). */
 .ui-icon {
+  --s: 22px;
+  --i: 0;
   display: inline-block;
   flex: none;
-  width: 22px;
-  height: 22px;
-  background: url(/sprites/ui/icons.webp) 0 0 / 110px 22px no-repeat;
+  width: var(--s);
+  height: var(--s);
+  background: url(/sprites/ui/icons.webp) calc(var(--i) * var(--s) * -1) 0 / calc(var(--s) * 10) var(--s) no-repeat;
   border-radius: 2px;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
 }
-.ui-wood { background-position-x: -22px; }
-.ui-gold { background-position-x: -44px; }
-.ui-stone { background-position-x: -66px; }
-.ui-pop { background-position-x: -88px; }
+.ui-wood { --i: 1; }
+.ui-gold { --i: 2; }
+.ui-stone { --i: 3; }
+.ui-pop { --i: 4; }
+.ui-idle { --i: 5; border-radius: 50%; }
+.ui-age { --s: 26px; box-shadow: none; }
+.ui-age-0 { --i: 6; }
+.ui-age-1 { --i: 7; }
+.ui-age-2 { --i: 8; }
+.ui-age-3 { --i: 9; }
 
 /* Round buttons over the top right of the map, like the game's menu: the on-map panels, settings and help. */
 .stage-menu { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 2px; }
@@ -627,7 +637,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: url(/sprites/ui/menu.webp) 0 0 / 114px 190px no-repeat;
+  background: url(/sprites/ui/menu.webp) 0 0 / 114px 304px no-repeat;
   cursor: pointer;
 }
 .menu-chat { background-position-y: -38px; }
@@ -768,9 +778,15 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .player-bar .swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
 .player-bar .res { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .player-bar .res-pop.housed { color: #ff8f7a; }
-/* The age on a slip of parchment, like the scroll in the middle of the game's bar. */
+/* Villagers at each resource, small and dim after the stock, as in the game. */
+.player-bar .vills { margin-left: 1px; font-size: 11px; font-weight: 500; color: rgba(241, 231, 208, 0.7); }
+.player-bar .res-idle.some { color: #ffd27a; }
+/* The age: its shield from the game and the name on a slip of parchment. */
 .player-bar .age {
-  padding: 1px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 0;
   background: linear-gradient(180deg, #ecdcb4, #cdb17c);
   color: #3a2a17;
   border: 1px solid #5c4628;
@@ -1072,6 +1088,20 @@ button.link:hover { color: var(--bronze); }
   border: 18px solid transparent;
   border-image: url(/sprites/ui/deck.webp) 18 fill / 18px round;
   color: var(--ink);
+  position: relative;
+  isolation: isolate;
+}
+/* The selected player's civilization emblem, faded in the middle of the parchment like the game's selection panel. */
+.deck-main::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+  z-index: -1;
+  /* Right of centre, where the controls leave the parchment free. */
+  background: var(--emblem, none) 72% 50% / auto 100% no-repeat;
+  mix-blend-mode: multiply;
+  opacity: 0.85;
+  pointer-events: none;
 }
 .deck .controls .age-flag::after, .deck .age-flag::after { border-left-color: var(--ink); }
 .deck .share-notice { color: var(--ink-soft); }
@@ -1086,7 +1116,7 @@ button.link:hover { color: var(--bronze); }
   background: url(/sprites/ui/map.webp) 0 0 / 100% 100% no-repeat;
   pointer-events: none;
 }
-.minimap-frame .minimap { position: absolute; left: 11.9%; top: 5.9%; width: 84.3%; height: 92.6%; background: #000; cursor: pointer; }
+.minimap-frame .minimap { position: absolute; left: 11.9%; top: 5.9%; width: 84.3%; height: 92.6%; background: #000; cursor: url(/sprites/ui/cursor.png) 0 0, pointer; }
 /* The four round sockets of the frame hold the view buttons. */
 .controls .socket {
   position: absolute;
@@ -1108,13 +1138,18 @@ button.link:hover { color: var(--bronze); }
 .controls .socket:hover { background-color: rgba(255, 255, 255, 0.14); }
 .controls .socket[aria-pressed="true"] { background-color: rgba(211, 154, 95, 0.35); color: var(--paper); box-shadow: none; }
 /* Score and panels: the game's round icons, sized to the socket (3 looks across, 5 buttons down). */
-.controls button.socket-icon[aria-pressed] { background: url(/sprites/ui/menu.webp) 0 0 / 300% 500% no-repeat; box-shadow: none; }
+.controls button.socket-icon[aria-pressed], .controls button.s-mode { background: url(/sprites/ui/menu.webp) 0 0 / 300% 800% no-repeat; box-shadow: none; }
 .controls button.socket-icon[aria-pressed="false"] { filter: grayscale(0.7) brightness(0.8); }
 .controls button.s-panels[aria-pressed]:hover { background-position: 50% 0; }
 .controls button.s-panels[aria-pressed="true"] { background-position: 100% 0; }
-.controls button.s-score[aria-pressed] { background-position: 0 50%; }
-.controls button.s-score[aria-pressed]:hover { background-position: 50% 50%; }
-.controls button.s-score[aria-pressed="true"] { background-position: 100% 50%; }
+.controls button.s-score[aria-pressed] { background-position: 0 28.571%; }
+.controls button.s-score[aria-pressed]:hover { background-position: 50% 28.571%; }
+.controls button.s-score[aria-pressed="true"] { background-position: 100% 28.571%; }
+/* The minimap's mode: the game's icon for the mode it is in. */
+.controls button.s-mode-color { background-position: 0 71.429%; }
+.controls button.s-mode-gray { background-position: 0 85.714%; }
+.controls button.s-mode-none { background-position: 0 100%; }
+.controls button.s-mode:hover { background-position-x: 50%; background-color: transparent; }
 
 /* A tab on the sidebar's edge folds it away and brings it back. */
 .viewer-body { position: relative; }
@@ -1419,13 +1454,11 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .chat-overlay { left: 8px; bottom: 8px; max-width: calc(100% - 16px); font-size: 12px; }
   .player-bar { max-width: calc(100% - 150px); gap: 2px 8px; font-size: 11px; border-width: 10px 14px; border-image-width: 10px 14px; min-height: 22px; }
   .player-bar .who { max-width: 90px; }
-  .ui-icon { width: 16px; height: 16px; background-size: 80px 16px; }
-  .ui-wood { background-position-x: -16px; }
-  .ui-gold { background-position-x: -32px; }
-  .ui-stone { background-position-x: -48px; }
-  .ui-pop { background-position-x: -64px; }
+  .ui-icon { --s: 16px; }
+  .ui-age { --s: 20px; }
+  .player-bar .vills { font-size: 9px; }
   .stage-menu { top: 4px; right: 4px; gap: 0; }
-  .menu-button { width: 30px; height: 30px; background-size: 90px 150px; }
+  .menu-button { width: 30px; height: 30px; background-size: 90px 240px; }
   .menu-chat { background-position-y: -30px; }
   .menu-score { background-position-y: -60px; }
   .menu-settings { background-position-y: -90px; }

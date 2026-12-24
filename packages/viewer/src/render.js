@@ -167,6 +167,8 @@ export class Renderer {
     this.q = QUALITY_SETTINGS[this.quality];
     this.k = this.#baseK();
     this.base = this.#buildBaseLayer();
+    /** The minimap's look, like the game's three modes: 'color', 'gray' or 'none' (no terrain). */
+    this.minimapMode = 'color';
     this.dpr = 1;
     this.fixed = null; // { w, h } when not sized by the page
     this.cam = { u: 0, v: size / 2, scale: 8 };
@@ -2347,7 +2349,20 @@ export class Renderer {
     ctx.clearRect(0, 0, w, h);
     const m = this.#minimapScale(w, h);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.base, m.ox, m.oy, this.base.width * (m.s / this.k), this.base.height * (m.s / this.k));
+    if (this.minimapMode === 'none') {
+      // Only the map's outline, dark: units and buildings stand out.
+      ctx.fillStyle = '#26221d';
+      ctx.beginPath();
+      for (const [x, y] of [[0, 0], [this.size, 0], [this.size, this.size], [0, this.size]]) {
+        const [u, v] = this.uv(x, y, 0);
+        ctx.lineTo(m.ox + (u + this.size) * m.s, m.oy + (v + this.elevPad) * m.s);
+      }
+      ctx.fill();
+    } else {
+      if (this.minimapMode === 'gray') ctx.filter = 'grayscale(1)';
+      ctx.drawImage(this.base, m.ox, m.oy, this.base.width * (m.s / this.k), this.base.height * (m.s / this.k));
+      ctx.filter = 'none';
+    }
     const dot = (x, y, color, r) => {
       const [u, v] = this.uv(x, y);
       ctx.fillStyle = color;

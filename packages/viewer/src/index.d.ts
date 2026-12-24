@@ -398,6 +398,8 @@ export class Renderer {
   update(dtMs: number, t: number): boolean;
   /** `pointer` (CSS px): what is under it is outlined, and a building shows its rally flag. */
   draw(state: State, options?: { pointer?: { x: number; y: number } | null }): void;
+  /** The minimap's look, like the game's modes: terrain in colour, in grey, or none. */
+  minimapMode: 'color' | 'gray' | 'none';
   drawMinimap(canvas: HTMLCanvasElement, state: State): void;
   minimapToWorld(canvas: HTMLCanvasElement, mx: number, my: number): [number, number];
   pick(state: State, sx: number, sy: number): Hit | null;

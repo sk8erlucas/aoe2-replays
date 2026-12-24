@@ -32,6 +32,7 @@ import { BuildOrderPanel } from "@/components/BuildOrderPanel";
 import { ChatOverlay } from "@/components/ChatOverlay";
 import { ChatPanel } from "@/components/ChatPanel";
 import { GamePanels, ResearchPanel } from "@/components/GamePanels";
+import { emblemUrl } from "@/lib/emblems";
 import { EmbedLegal } from "@/components/LegalNotice";
 import { MusicControl } from "@/components/MusicControl";
 import { PlayerBar } from "@/components/PlayerBar";
@@ -95,6 +96,9 @@ function deviceQuality(): Quality {
 
 // Unit train locations, speeds and build times from the game (tools/sprites).
 const PANELS_KEY = "viewer-panels";
+const MINIMAP_MODE_KEY = "viewer-minimap-mode";
+const MINIMAP_MODES = ["color", "gray", "none"] as const;
+type MinimapMode = (typeof MINIMAP_MODES)[number];
 
 /** Panels over the map: on unless turned off before (and off on small screens by default). */
 function readPanels(): boolean {
@@ -315,6 +319,32 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     }
   }
 
+  // The minimap's look, like the game's button: terrain in colour, grey or none. Kept in the browser.
+  const [minimapMode, setMinimapMode] = useState<MinimapMode>("color");
+  const minimapModeRef = useRef<MinimapMode>("color");
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(MINIMAP_MODE_KEY);
+      if (MINIMAP_MODES.includes(stored as MinimapMode)) {
+        setMinimapMode(stored as MinimapMode);
+        minimapModeRef.current = stored as MinimapMode;
+      }
+    } catch {
+      // storage blocked: colour
+    }
+  }, []);
+  function cycleMinimapMode() {
+    const next = MINIMAP_MODES[(MINIMAP_MODES.indexOf(minimapMode) + 1) % MINIMAP_MODES.length];
+    setMinimapMode(next);
+    minimapModeRef.current = next;
+    dirty.current = true;
+    try {
+      localStorage.setItem(MINIMAP_MODE_KEY, next);
+    } catch {
+      // storage blocked: lasts this visit
+    }
+  }
+
   // The tab of the panels by the minimap, picked last in this browser.
   const [panelPick, setPanelPick] = useState<PanelTab>("villagers");
   useEffect(() => setPanelPick(readPanelTab()), []);
@@ -401,6 +431,17 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
   const owner = ownerProp ?? openingPlayer ?? recordedBy;
   const [selected, setSelected] = useState<number>(() => owner ?? replay.players[0]?.number ?? 1);
   const selectedRef = useRef(selected);
+
+  // The selected player's civilization emblem, faded on the parchment like the game's selection panel.
+  const [emblem, setEmblem] = useState<string | null>(null);
+  const selectedCiv = replay.playerByNumber.get(selected)?.civilization;
+  useEffect(() => {
+    let live = true;
+    emblemUrl(selectedCiv).then((url) => live && setEmblem(url));
+    return () => {
+      live = false;
+    };
+  }, [selectedCiv]);
   selectedRef.current = selected;
 
   // The game's sounds: what everyone hears always; the selected player's own ones
@@ -569,7 +610,10 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
         const state = replay.stateAt(time.current);
         try {
           r.draw(state, { pointer: pointer.current });
-          if (minimap.current) r.drawMinimap(minimap.current, state);
+          if (minimap.current) {
+            r.minimapMode = minimapModeRef.current;
+            r.drawMinimap(minimap.current, state);
+          }
           const { w, h } = r.view;
           sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), toWorld: (sx, sy) => r.toWorld(sx, sy), inSight: (x, y) => r.inSight(x, y), width: w, height: h });
         } catch (err) {
@@ -1046,7 +1090,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
       </div>
 
       <footer className={`controls deck${controlsOpen ? "" : " compact"}`}>
-        <div className="deck-main">
+        <div className="deck-main" style={emblem ? ({ "--emblem": `url(${emblem})` } as React.CSSProperties) : undefined}>
         <div className="controls-main">
           <button type="button" className="play" onClick={togglePlay} aria-label={playing ? tr.viewer.pause : tr.viewer.play}>
             {playing ? "❚❚" : "▶"}
@@ -1202,18 +1246,13 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
           <button type="button" className="socket socket-bl" onClick={showFullMap} aria-label={tr.viewer.fullMap} title={`${tr.viewer.fullMapTitle} (M)`}>
             <span aria-hidden="true">◇</span>
           </button>
-          {embedPath == null && (
-            <button
-              type="button"
-              className="socket socket-br"
-              onClick={toggleSidebar}
-              aria-pressed={sidebar}
-              aria-label={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
-              title={sidebar ? tr.viewer.sidebarHide : tr.viewer.sidebarShow}
-            >
-              <span aria-hidden="true">◨</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`socket socket-br s-mode s-mode-${minimapMode}`}
+            onClick={cycleMinimapMode}
+            aria-label={tr.viewer.minimapMode(tr.viewer.minimapModes[minimapMode])}
+            title={tr.viewer.minimapMode(tr.viewer.minimapModes[minimapMode])}
+          />
         </div>
       </footer>
       {/* Inside the element that goes full screen, so it stays visible there. */}
