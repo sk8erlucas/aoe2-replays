@@ -5429,7 +5429,7 @@ export class Replay {
   // A gatherer standing at its resource walks its loads to the nearest drop site
   // and back, like in the game: work until it carries a load, walk there, walk
   // back. Only how it looks (position, walking, heading, loaded); the estimate of what is
-  // gathered already counts those walks. Told to bring in what it has, it goes
+  // gathered follows from the same walk (gatherRate). Told to bring in what it has, it goes
   // then. Null when it isn't gathering or is next to the drop site.
   #tripAt(u, at, t) {
     const a = u.activities.length ? this.#activityRecord(u, t) : null;

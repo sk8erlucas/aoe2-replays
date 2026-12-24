@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 24/12/2026
+- **Recolección según la distancia** ([53](./53-recoleccion-por-distancia-y-celular.md)): lo que junta cada aldeano depende de lo lejos que tiene el depósito, y los que salen hacia un recurso agotado van al más cercano. Recursos inventados por jugador y minuto: 81 → 44.
+- **Visor en celular** ([53](./53-recoleccion-por-distancia-y-celular.md)): controles siempre a la vista, distribución propia con el teléfono acostado y sin espacio vacío debajo. También se corrige el visor insertado en tamaños chicos.
+
 ## Hecho el 23/12/2026
 - **El visor, más parecido al juego** ([48](./48-fidelidad-visual.md)): lomas con pendiente, bordes de terreno irregulares, árboles que caen al talarlos, edificios que arden y que se levantan desde el suelo, granjas por etapa, unidades que caen, pájaros en vuelo y golpes al ritmo de recarga del juego.
 - **Mapa de lejos** ([48](./48-fidelidad-visual.md)): en mapas de selva todo el suelo se pintaba como bosque; ahora solo donde hay árboles.

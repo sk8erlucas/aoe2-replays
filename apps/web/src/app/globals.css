@@ -676,7 +676,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 .panel-tabs button:focus-visible, .panel-configure:focus-visible, .panel-layout button:focus-visible { outline: 2px solid var(--bronze-light); outline-offset: 1px; }
 .panel-note { margin: 3px 0 0; max-width: 220px; font-size: 11px; color: rgba(239, 226, 200, 0.7); white-space: normal; }
 /* Score, bottom right like the game's next to its minimap. */
-.score-overlay { right: 12px; bottom: 12px; padding: 4px 8px; max-width: min(260px, 45%); cursor: help; }
+.score-overlay { right: 12px; bottom: 12px; max-height: calc(100% - 16px); overflow-y: auto; padding: 4px 8px; max-width: min(260px, 45%); cursor: help; }
 .score-overlay ul { list-style: none; margin: 0; padding: 0; }
 .score-overlay li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
 .score-overlay li.team-start { border-top: 1px solid rgba(239, 226, 200, 0.25); }
@@ -750,6 +750,7 @@ button.primary:hover:not(:disabled), .button-primary:hover { border-color: var(-
 }
 
 .sidebar {
+  position: relative; /* or its hidden labels stretch the page */
   background: var(--paper-raised);
   border-left: 1px solid var(--rule);
   padding: 8px 16px 16px;
@@ -1237,6 +1238,10 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .legal { font-size: 10px; padding: 4px 12px; }
   /* The links stay, except where the viewer needs the room. */
   .legal-project, .app:has(.viewer) .legal p + p { display: none; }
+}
+
+/* The viewer on a phone, upright or on its side. */
+@media (max-width: 760px), (max-height: 500px) and (max-width: 1000px) {
   .stage { border-width: 3px 0; }
   .stage .minimap { width: 140px; height: 78px; left: 8px; bottom: 8px; }
   .chat-overlay { left: 8px; bottom: 94px; max-width: calc(100% - 16px); font-size: 12px; }
@@ -1245,12 +1250,14 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   .villagers-panel tbody th { max-width: 72px; }
   .research-panel { top: 6px; left: 6px; max-width: 40%; }
   .score-overlay { right: 6px; bottom: 8px; padding: 2px 5px; max-width: 42%; }
-  /* Phones: the viewer scrolls; the map gets most of the screen with its controls
-     right under it, and the players and events come after. */
-  .viewer { display: flex; flex-direction: column; overflow-y: auto; }
+  /* The viewer scrolls: the map takes what the bars leave, with its controls always
+     in sight under it, and the players and events come after. */
+  .viewer { display: flex; flex-direction: column; overflow-y: auto; container-type: size; }
   .viewer-body { display: contents; }
-  .viewer-info { order: 0; }
-  .stage { order: 1; flex: none; height: 60svh; }
+  /* Positioned: the share panel hangs from it, over the map. */
+  .viewer-info { order: 0; position: relative; z-index: 6; gap: 6px 12px; padding: 10px 12px 6px; }
+  .viewer-info p { flex-basis: 150px; font-size: 12px; }
+  .stage { order: 1; flex: none; height: max(240px, 100cqh - 300px); }
   .controls { order: 2; padding: 8px 10px; gap: 6px; }
   .sidebar { order: 3; flex: none; height: 70svh; border-left: 0; border-top: 1px solid var(--rule); }
   .controls-main { gap: 8px; }
@@ -1263,10 +1270,27 @@ button.danger:hover:not(:disabled) { background: var(--danger); color: var(--pap
   /* From the whole bar, the width of the screen. */
   .viewer-settings .settings-panel { left: 10px; right: 10px; width: auto; }
   .settings-panel select { max-width: 60%; }
-  /* Folded controls: the map takes the room they left. */
-  .viewer:has(.controls.compact) .stage { height: 68svh; }
+  /* Folded controls: the map takes the room they left (the rest: the match line and the bar). */
+  .viewer:not(.embedded):has(.controls.compact) .stage { height: max(180px, 100cqh - 142px); }
+  .controls.compact { position: sticky; bottom: 0; z-index: 5; }
   .viewer.full { overflow: hidden; }
-  .viewer.full .stage { flex: 1 1 auto; height: auto; min-height: 0; }
+  .viewer.full .stage, .viewer.full:not(.embedded):has(.controls.compact) .stage { flex: 1 1 auto; height: auto; min-height: 0; }
+}
+
+/* On its side there is little height: one thin row on top, and the match line under the map. */
+@media (max-height: 500px) and (min-width: 561px) and (max-width: 1000px) {
+  .app:has(.viewer) .topnav { display: none; }
+  .app:has(.viewer) .topbar { flex-wrap: nowrap; padding-top: 4px; padding-bottom: 8px; }
+  .app:has(.viewer) .topbar .player-search { order: 0; flex-basis: auto; }
+  .app:has(.viewer) .brand { white-space: nowrap; font-size: 14px; }
+  .app:has(.viewer) .legal { font-size: 9px; padding: 2px 12px; }
+  .app:has(.viewer) .legal p + p { display: none; }
+  .viewer-info { order: 2; }
+  .controls { order: 1; }
+  .viewer:not(.embedded, .full) .stage { height: max(120px, 100cqh - 146px); }
+  .viewer:not(.embedded):has(.controls.compact) .stage { height: max(160px, 100cqh - 62px); }
+  .score-overlay { font-size: 9px; line-height: 1.25; }
+  .score-overlay li { padding: 0; }
 }
 
 /* Share menu next to the match actions: opens below its button. The actions sit
