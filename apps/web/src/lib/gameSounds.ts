@@ -1,9 +1,9 @@
-import { blowsBetween, hears, soundTimeline, soundsAfter, type GameSound, type Replay, type State } from "@aoe2-replays/viewer";
+import { ambienceAround, blowsBetween, endingSounds, hears, soundTimeline, soundsAfter, workBetween, type GameSound, type Replay, type State } from "@aoe2-replays/viewer";
 
 // The game's sounds in the viewer (public/sounds, made by tools/music/sounds.py; see
 // public/images/CREDITS.md). What sounds when, and who hears it, comes from
 // sounds.js; this plays it with the Web Audio API, each clip cut from one of three
-// files ("audio sprites"): interface, units and combat.
+// files ("audio sprites"): interface, units, combat and the background of each terrain.
 
 type Manifest = {
   files: Record<string, string>;
@@ -12,17 +12,23 @@ type Manifest = {
   ui: Record<string, number>;
   units: Record<string, [number, number, number]>;
   buildings: Record<string, [number, number]>;
+  ambience: Record<string, number>;
+  work: Record<string, [number, number]>;
 };
 
 const BASE = "/sounds/";
-const GROUPS = ["ui", "units", "combat"];
+const GROUPS = ["ui", "units", "combat", "ambience"];
 // Interface sounds over the rest, as in the game.
-const LEVEL = { all: 1, player: 0.9, map: 0.6, blow: 0.35 };
+const LEVEL = { all: 1, player: 0.9, map: 0.6, blow: 0.35, work: 0.25, ambience: 0.22 };
 const MAX_VOICES = 14;
 const REPEAT_S = 0.15; // the same sound again this soon is dropped (a wall goes up in pieces)
 const SEEK_MS = 2500; // more game time than this between two frames is a jump: no backlog
 const MAX_BLOWS = 4; // per frame
 const EDGE_PX = 40; // a little past the edge of the screen still counts as in view
+const MAX_WORK = 3; // per frame
+const AMBIENCE_GAP_S = [3, 8]; // between two background sounds: random, like the game's
+const MAX_AMBIENCE = 2; // at once
+const SAMPLES = 5; // per side: a grid of screen points says what ground is on view
 
 /** Runs `fn` on the next click, tap or key press (browsers only allow audio after one). */
 export function onFirstGesture(fn: () => void): () => void {
@@ -45,6 +51,7 @@ export type Listening = {
   speed: number;
   playing: boolean;
   toScreen: (x: number, y: number) => [number, number];
+  toWorld: (sx: number, sy: number) => [number, number];
   width: number;
   height: number;
 };
@@ -56,6 +63,9 @@ export class GameSounds {
   private buffers = new Map<string, AudioBuffer>();
   private loading = false;
   private timeline: GameSound[] | null = null;
+  private won = new Map<number, boolean | null>();
+  private nextAmbience = 0;
+  private ambienceVoices = 0;
   private lastT: number | null = null;
   private recent = new Map<number, number>();
   private voices = 0;
@@ -76,6 +86,12 @@ export class GameSounds {
     }
     if (this.ctx?.state === "suspended") void this.ctx.resume();
     if (!this.ctx || this.ctx.state !== "running") this.stopWaiting ??= onFirstGesture(() => this.unlock());
+  }
+
+  /** The known result of each player (online matches), for victory and defeat. */
+  setResults(won: Map<number, boolean | null>) {
+    this.won = won;
+    this.timeline = null;
   }
 
   setVolume(v: number) {
@@ -136,7 +152,7 @@ export class GameSounds {
       const seen = sx >= -EDGE_PX && sx <= how.width + EDGE_PX && sy >= -EDGE_PX && sy <= how.height + EDGE_PX;
       return seen ? Math.max(-1, Math.min(1, (sx / how.width) * 2 - 1)) * 0.7 : null;
     };
-    const timeline = (this.timeline ??= soundTimeline(this.replay));
+    const timeline = (this.timeline ??= [...soundTimeline(this.replay), ...endingSounds(this.replay, this.won)].sort((a, b) => a.t - b.t));
     for (let i = soundsAfter(timeline, from); i < timeline.length && timeline[i].t <= state.t; i++) {
       const s = timeline[i];
       if (!hears(s, how.listener)) continue;
@@ -148,13 +164,39 @@ export class GameSounds {
       }
       this.play(this.eventOf(s), LEVEL[s.scope], pan);
     }
-    // Blows only at speeds where they can still be told apart.
+    this.ambience(how);
+    // Blows and work only at speeds where they can still be told apart.
     if (how.speed > 8) return;
+    const seen = (x: number, y: number) => where(x, y) != null;
     let blows = 0;
-    for (const b of blowsBetween(this.replay, state, from, (x, y) => where(x, y) != null)) {
+    for (const b of blowsBetween(this.replay, state, from, seen)) {
       if (blows++ >= MAX_BLOWS) break;
       this.play(this.manifest.units[b.typeId]?.[1], LEVEL.blow, where(b.x, b.y) ?? 0);
     }
+    if (how.speed > 4) return;
+    let work = 0;
+    for (const w of workBetween(this.replay, state, from, seen)) {
+      if (work++ >= MAX_WORK) break;
+      this.play(this.manifest.work[w.kind]?.[0], LEVEL.work, where(w.x, w.y) ?? 0);
+    }
+  }
+
+  // Now and then, a sound of the ground on view (birds over grass, waves over the sea).
+  private ambience(how: Listening) {
+    const ctx = this.ctx!;
+    if (ctx.currentTime < this.nextAmbience || this.ambienceVoices >= MAX_AMBIENCE) return;
+    const [lo, hi] = AMBIENCE_GAP_S;
+    this.nextAmbience = ctx.currentTime + lo + Math.random() * (hi - lo);
+    const tiles: [number, number][] = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      for (let j = 0; j < SAMPLES; j++) tiles.push(how.toWorld(((i + 0.5) / SAMPLES) * how.width, ((j + 0.5) / SAMPLES) * how.height));
+    }
+    const kind = ambienceAround(this.replay, tiles);
+    const event = kind ? this.manifest!.ambience[kind] : undefined;
+    const voice = this.play(event, LEVEL.ambience, (Math.random() - 0.5) * 0.6);
+    if (!voice) return;
+    this.ambienceVoices++;
+    voice.addEventListener("ended", () => this.ambienceVoices--);
   }
 
   private eventOf(s: GameSound): number | undefined {
@@ -174,17 +216,17 @@ export class GameSounds {
     }
   }
 
-  private play(event: number | undefined, level: number, pan: number) {
+  private play(event: number | undefined, level: number, pan: number): AudioBufferSourceNode | null {
     const ctx = this.ctx;
     const m = this.manifest;
-    if (!ctx || !m || !event || this.voices >= MAX_VOICES) return;
+    if (!ctx || !m || !event || this.voices >= MAX_VOICES) return null;
     const clips = m.events[event];
-    if (!clips?.length) return;
+    if (!clips?.length) return null;
     const now = ctx.currentTime;
-    if (now - (this.recent.get(event) ?? -Infinity) < REPEAT_S) return;
+    if (now - (this.recent.get(event) ?? -Infinity) < REPEAT_S) return null;
     const [group, start, duration] = m.clips[clips[Math.floor(Math.random() * clips.length)]];
     const buffer = this.buffers.get(group);
-    if (!buffer) return;
+    if (!buffer) return null;
     this.recent.set(event, now);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -200,5 +242,6 @@ export class GameSounds {
     };
     // A little past the end: AAC can shift the clip a few milliseconds later.
     source.start(0, start, duration + 0.05);
+    return source;
   }
 }

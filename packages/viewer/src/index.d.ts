@@ -370,6 +370,8 @@ export class Renderer {
   readonly view: { w: number; h: number };
   /** Tile coordinates (and height) to CSS pixels on the canvas. */
   toScreen(x: number, y: number, z: number): [number, number];
+  /** CSS pixels on the canvas to ground tile coordinates (ignores elevation). */
+  toWorld(sx: number, sy: number): [number, number];
   /** Draw at an exact size, for a canvas that is not on the page. */
   setFixedSize(w: number, h: number): void;
   resize(): void;
@@ -614,7 +616,8 @@ export type SoundScope = 'all' | 'map' | 'player';
 export type SoundKind =
   | 'train' | 'built' | 'destroyed' | 'die' | 'convert' | 'tech' | 'age_up'
   | 'wonder_started' | 'wonder_completed' | 'wonder_destroyed' | 'eliminated'
-  | 'under_attack' | 'town_under_attack' | 'flare' | 'relic' | 'tribute' | 'market_buy' | 'market_sell';
+  | 'under_attack' | 'town_under_attack' | 'flare' | 'relic' | 'tribute' | 'market_buy' | 'market_sell'
+  | 'victory' | 'defeat';
 export interface GameSound {
   t: number;
   kind: SoundKind;
@@ -634,4 +637,15 @@ export function hears(sound: GameSound, listener: number | null): boolean;
 /** Index of the first sound after t. */
 export function soundsAfter(timeline: GameSound[], t: number): number;
 /** Blows begun after t0 and up to state.t by the units `keep` accepts (on screen). */
+export type Ambience = 'plains' | 'forest' | 'jungle' | 'ocean' | 'lake' | 'desert' | 'snow';
+/** Background of a terrain, from its legend entry. */
+export function ambienceOf(entry: { name?: string | null; category?: string | null } | undefined): Ambience;
+/** The background most of these tiles ([x, y]) call for, or null. */
+export function ambienceAround(replay: Replay, tiles: Array<[number, number]>): Ambience | null;
+export type WorkKind = 'tree' | 'gold' | 'stone' | 'build' | 'animal';
+export const WORK_MS: number;
+/** Villagers whose work blow fell after t0 and up to state.t, among those `keep` accepts. */
+export function workBetween(replay: Replay, state: State, t0: number, keep?: (x: number, y: number) => boolean, periodMs?: number): Array<{ kind: WorkKind; x: number; y: number }>;
+/** Victory or defeat for each player whose result is known (`won`, else the resignations). */
+export function endingSounds(replay: Replay, won?: Map<number, boolean | null>): GameSound[];
 export function blowsBetween(replay: Replay, state: State, t0: number, keep?: (x: number, y: number) => boolean): Array<{ typeId: number; x: number; y: number }>;

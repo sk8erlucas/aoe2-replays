@@ -378,6 +378,10 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
   // picked: their fog, else the camera following them (or the recorder's).
   const sounds = useMemo(() => new GameSounds(replay), [replay]);
   useEffect(() => () => sounds.dispose(), [sounds]);
+  // Victory or defeat: the online result when there is one (else the resignations say).
+  useEffect(() => {
+    sounds.setResults(new Map([...(extras ?? [])].map(([n, e]) => [n, e.won])));
+  }, [sounds, extras]);
   const listener = (): number | null => {
     if (fogRef.current != null) return fogRef.current;
     const f = followRef.current;
@@ -522,7 +526,7 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
           r.draw(state, { pointer: pointer.current });
           if (minimap.current) r.drawMinimap(minimap.current, state);
           const { w, h } = r.view;
-          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), width: w, height: h });
+          sounds.update(state, { listener: listener(), speed: speedRef.current, playing: playingRef.current, toScreen: (x, y) => r.toScreen(x, y, 0), toWorld: (sx, sy) => r.toWorld(sx, sy), width: w, height: h });
         } catch (err) {
           // Most likely out of memory on a phone: a lighter quality instead of a frozen map.
           console.error(err);

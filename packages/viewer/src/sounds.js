@@ -152,3 +152,86 @@ export function blowsBetween(replay, state, t0, keep = () => true) {
   }
   return out;
 }
+
+/**
+ * Background of a terrain (its legend entry: { name, category }): plains, forest,
+ * jungle, ocean, lake, desert or snow, the game's sets of birds, wind and waves.
+ */
+export function ambienceOf(entry) {
+  const name = entry?.name ?? '';
+  const category = entry?.category ?? '';
+  if (/Snow|Ice/i.test(name) || category === 'snow') return 'snow';
+  if (category === 'deep_water' || /Deep|Medium/i.test(name)) return 'ocean';
+  if (category === 'shallows' || /Shallow/i.test(name)) return 'lake';
+  if (category === 'water' || /^Beach/i.test(name)) return 'ocean';
+  if (category === 'forest') return /Jungle|Bamboo|Rainforest|Palm|Mangrove|Baobab/i.test(name) ? 'jungle' : 'forest';
+  if (/Desert|Sand|Dune|Cracked/i.test(name) || category === 'sand') return 'desert';
+  return 'plains';
+}
+
+/** The background most of these tiles call for ([x, y] in tile coordinates), or null if none is on the map. */
+export function ambienceAround(replay, tiles) {
+  const map = replay.data.map;
+  const n = map?.size ?? 0;
+  const legend = replay.legend?.terrain ?? {};
+  const votes = new Map();
+  for (const [x, y] of tiles) {
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    if (tx < 0 || ty < 0 || tx >= n || ty >= n) continue;
+    const id = map.terrain?.[ty * n + tx];
+    if (id == null) continue;
+    const kind = ambienceOf(legend[id]);
+    votes.set(kind, (votes.get(kind) ?? 0) + 1);
+  }
+  let best = null;
+  for (const [kind, count] of votes) if (!best || count > best[1]) best = [kind, count];
+  return best?.[0] ?? null;
+}
+
+// Work the game gives a sound to: chopping, mining, building or repairing, and
+// cutting up an animal. One blow per loop of the work graphic (WORK_MS, the game's
+// 1.5 s for all of them), each villager on its own beat.
+export const WORK_MS = 1500;
+const WORK_KINDS = new Set(['tree', 'gold', 'stone', 'build', 'animal']);
+
+/**
+ * Villagers in `state` that `keep(x, y)` accepts whose work blow fell after t0:
+ * { kind, x, y }, kind as in WORK_KINDS. When each blow falls is our own guess.
+ */
+export function workBetween(replay, state, t0, keep = () => true, periodMs = WORK_MS) {
+  const t = state.t;
+  const out = [];
+  if (!(t > t0) || t - t0 > periodMs) return out;
+  for (const s of state.units) {
+    if (s.moving || s.fading != null || !(s.unit.player > 0)) continue;
+    const kind = s.unit.activityAt(t);
+    if (!WORK_KINDS.has(kind) || !keep(s.x, s.y)) continue;
+    const phase = ((s.unit.id ?? s.unit.spawnT) * 7919) % periodMs;
+    if (Math.floor((t + phase) / periodMs) > Math.floor((t0 + phase) / periodMs)) out.push({ kind, x: s.x, y: s.y });
+  }
+  return out;
+}
+
+/**
+ * Victory or defeat, for each player whose result is known: `won` (the online
+ * result, by player number) or else what the resignations tell (replay.winners).
+ * A loser hears it when they resign (or at the end); a winner when the last of the
+ * other side resigns (or at the end). Only that player hears it.
+ */
+export function endingSounds(replay, won = new Map()) {
+  const winners = replay.winners;
+  const result = (n) => won.get(n) ?? (winners ? winners.has(n) : null);
+  const end = replay.duration;
+  const out = [];
+  const losersOut = [];
+  for (const p of replay.players) if (result(p.number) === false) losersOut.push(replay.resignedAt.get(p.number) ?? Infinity);
+  const lastLoser = losersOut.length ? Math.max(...losersOut) : Infinity;
+  for (const p of replay.players) {
+    const r = result(p.number);
+    if (r == null) continue;
+    const t = r ? Math.min(end, lastLoser) : Math.min(end, replay.resignedAt.get(p.number) ?? Infinity);
+    out.push({ t, kind: r ? 'victory' : 'defeat', scope: 'player', player: p.number });
+  }
+  return out.sort((a, b) => a.t - b.t || a.player - b.player);
+}
