@@ -336,7 +336,11 @@ function ReplayStage({ data, actions, extras, moment, embedPath, replay, opening
     const r = renderer.current;
     if (!r) return;
     const hit = r.pick(replay.stateAt(time.current), x, y);
+    selectedHit.current = hit; // paused, nothing else draws the panel again after the next frame
     choose(hit ? (hit.kind === "unit" ? hit.unit : hit.kind === "building" ? hit.building : hit.mine) : null);
+    // Its sound, like the game; an animal already brought down and an unfinished building have none.
+    if (hit?.kind === "unit" && hit.typeId != null && !(hit.unit.killedAt <= time.current)) sounds.select("unit", hit.typeId);
+    if (hit?.kind === "building" && hit.building.startT + hit.building.buildTime <= time.current) sounds.select("building", hit.building.typeId);
   }
 
   // The minimap's look, like the game's button: terrain in colour, grey or none. Kept in the browser.

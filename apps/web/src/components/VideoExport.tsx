@@ -24,7 +24,7 @@ import { TRACKS } from "@/components/MusicControl";
 import { usePopup } from "@/components/usePopup";
 import { useI18n } from "@/i18n/I18nProvider";
 import { panelCell, panelTable, readLayout, readPanelTab, shownTab, type PanelTab } from "@/lib/panelTable";
-import { scoreBoard } from "@/lib/scoreBoard";
+import { rankPlayers, scoreBoard, startsTeam } from "@/lib/scoreBoard";
 
 // The encoder (Mediabunny) only loads once someone opens the dialog.
 let encoder: Promise<typeof import("@aoe2-replays/viewer/video")> | null = null;
@@ -182,12 +182,13 @@ export function VideoExport({ replay, renderer, now, pause, players, color, pane
     return {
       caption: p.captions[tab],
       columns,
-      players: players.map((pl, i) => ({
-        number: pl.number,
-        name: pl.name,
-        color: color(pl.number) ?? "#fff",
-        newTeam: i > 0 && pl.team_id > 1 && pl.team_id !== players[i - 1].team_id,
-      })),
+      players: (at) =>
+        rankPlayers(players, replay.scoresAt(Math.floor(at / 1000) * 1000)).map((pl, i, ranked) => ({
+          number: pl.number,
+          name: pl.name,
+          color: color(pl.number) ?? "#fff",
+          newTeam: startsTeam(ranked, i),
+        })),
       rows: (at) => {
         const { rows } = panelTable(replay, tab, Math.floor(at / 1000) * 1000, p, players);
         return new Map([...rows].map(([n, row]) => [n, Object.fromEntries(columns.map((c) => [c.key, panelCell(c.key, row[c.key])]))]));

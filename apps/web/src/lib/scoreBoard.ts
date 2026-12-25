@@ -5,16 +5,46 @@ export type ScoreLine =
   | { kind: "player"; number: number; name: string; points: number; out: boolean; newTeam: boolean }
   | { kind: "team"; team: number; points: number; newTeam: false; out: false };
 
+type Ranked = Pick<Player, "number" | "team_id">;
+type Totals = Map<number, { total: number }>;
+
 /**
- * The lines of the score as the game lists them: players by team (as given,
- * already sorted), and under each team of two or more its average score, like
+ * Players by score, teams kept together: the team with the highest average (the
+ * number its line shows) first, and each team's players from most to least points.
+ * Ties keep the given order. Team 1 in a replay means no team: each stands alone.
+ */
+export function rankPlayers<P extends Ranked>(players: P[], totals: Totals): P[] {
+  const points = (p: P) => totals.get(p.number)?.total ?? 0;
+  const teams = new Map<string, P[]>();
+  for (const p of players) {
+    const key = p.team_id > 1 ? `team-${p.team_id}` : `player-${p.number}`;
+    const team = teams.get(key);
+    if (team) team.push(p);
+    else teams.set(key, [p]);
+  }
+  const average = (team: P[]) => team.reduce((sum, p) => sum + points(p), 0) / team.length;
+  return [...teams.values()]
+    .map((team) => ({ team: team.sort((a, b) => points(b) - points(a)), average: average(team) }))
+    .sort((a, b) => b.average - a.average)
+    .flatMap(({ team }) => team);
+}
+
+/** Whether the player at `i` opens a new team in a list sorted by team. */
+export function startsTeam(players: Ranked[], i: number): boolean {
+  return i > 0 && players[i].team_id !== players[i - 1].team_id;
+}
+
+/**
+ * The lines of the score as the game lists them: players ranked by team and
+ * score (rankPlayers), and under each team of two or more its average score, like
  * the game's team line. Team 1 in a replay means no team: those players stand alone.
  */
 export function scoreBoard(
-  players: Pick<Player, "number" | "name" | "team_id">[],
-  totals: Map<number, { total: number }>,
+  given: Pick<Player, "number" | "name" | "team_id">[],
+  totals: Totals,
   out: (n: number) => boolean,
 ): ScoreLine[] {
+  const players = rankPlayers(given, totals);
   const lines: ScoreLine[] = [];
   let i = 0;
   while (i < players.length) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Player } from "@aoe2-replays/shared";
 import type { Replay } from "@aoe2-replays/viewer";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -17,6 +17,8 @@ import {
   type PanelLayout,
   type PanelTab,
 } from "@/lib/panelTable";
+import { rankPlayers, startsTeam } from "@/lib/scoreBoard";
+import { useRowSlide } from "@/lib/useRowSlide";
 
 const ICON_PX = 30; // shown size of a research icon
 
@@ -78,8 +80,8 @@ export function ResearchPanel({ replay, t, player }: { replay: Replay; t: number
 }
 
 /**
- * Panels by the minimap, like the game's spectator view: per player (by team),
- * villagers by job, army by kind, resources in stock (the game's, from the
+ * Panels by the minimap, like the game's spectator view: per player (by team
+ * and score), villagers by job, army by kind, resources in stock (the game's, from the
  * replay), a summary and the score, one tab each (which ones and in what order
  * is the viewer's choice, kept in the browser). The tab shown is the viewer's
  * (`picked`), so the minimap button can step through them. All but the resources are estimated by the engine (see tasks/done/18-visores-de-partida.md).
@@ -129,6 +131,10 @@ export function GamePanels({
     saveLayout(next);
   };
   const { rows, columns } = useMemo(() => panelTable(replay, tab, second * 1000, p, players), [replay, tab, second, p, players]);
+  // By score as it stands now, teams together, like the score over the map.
+  const ranked = useMemo(() => rankPlayers(players, replay.scoresAt(second * 1000)), [replay, second, players]);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useRowSlide(body, ranked);
   const noStock = tab === "resources" && replay.resourcesAt(0) === null;
 
   return (
@@ -211,13 +217,13 @@ export function GamePanels({
               ))}
             </tr>
           </thead>
-          <tbody>
-            {players.map((pl, i) => {
+          <tbody ref={body}>
+            {ranked.map((pl, i) => {
               const row = rows.get(pl.number);
               if (!row) return null;
-              const newTeam = i > 0 && pl.team_id > 1 && pl.team_id !== players[i - 1].team_id;
+              const newTeam = startsTeam(ranked, i);
               return (
-                <tr key={pl.number} className={newTeam ? "team-start" : ""}>
+                <tr key={pl.number} data-row={pl.number} className={newTeam ? "team-start" : ""}>
                   <th scope="row" title={compact ? pl.name : undefined}>
                     <span className="swatch" style={{ background: color(pl.number) ?? "#fff" }} aria-hidden="true" />
                     <span className={compact ? "sr-only" : "name"}>{pl.name}</span>
