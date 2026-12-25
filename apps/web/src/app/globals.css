@@ -1249,13 +1249,13 @@ button.link:hover { color: var(--bronze); }
   background: linear-gradient(180deg, var(--bronze), var(--bronze-dark));
   color: var(--paper);
 }
-.controls .seek-track { position: relative; flex: 1 1 auto; min-width: 0; padding-top: calc(var(--rows, 1) * 6px + 2px); }
+.controls .seek-track { position: relative; flex: 1 1 auto; min-width: 0; --flags-top: 6px; padding-top: calc(var(--flags-top) + var(--rows, 1) * 6px + 2px); }
 .controls .seek { width: 100%; margin: 0; accent-color: var(--bronze-light); }
 /* Age flags over the timeline, in rows where they would overlap; offset by
    half the 16px thumb so they line up with it. */
 .controls .age-flag {
   position: absolute;
-  top: calc(var(--row) * 6px);
+  top: calc(var(--flags-top) + var(--row) * 6px);
   left: calc(8px + (100% - 16px) * var(--at));
   width: 8px;
   height: 6px;

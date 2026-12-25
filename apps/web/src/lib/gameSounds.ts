@@ -2,25 +2,26 @@ import { ambienceAround, blowsBetween, endingSounds, hears, soundTimeline, sound
 
 // The game's sounds in the viewer (public/sounds, made by tools/music/sounds.py; see
 // public/images/CREDITS.md). What sounds when, and who hears it, comes from
-// sounds.js; this plays it with the Web Audio API, each clip cut from one of three
-// files ("audio sprites"): interface, units, combat and the background of each terrain.
+// sounds.js; this plays it with the Web Audio API, each clip cut from one of five
+// files ("audio sprites"): interface, units, combat, voices and the background of each terrain.
 
 type Manifest = {
   files: Record<string, string>;
   clips: [string, number, number][];
   events: Record<string, number[]>;
   ui: Record<string, number>;
-  units: Record<string, [number, number, number]>;
-  buildings: Record<string, [number, number]>;
+  units: Record<string, [train: number, attack: number, dying: number, selection: number]>;
+  buildings: Record<string, [built: number, destroyed: number, selection: number]>;
   ambience: Record<string, number>;
   work: Record<string, [number, number]>;
 };
 
 const BASE = "/sounds/";
-const GROUPS = ["ui", "units", "combat", "ambience"];
+const GROUPS = ["ui", "units", "combat", "voices", "ambience"];
 // Interface sounds over the rest, as in the game.
-const LEVEL = { all: 1, player: 0.9, map: 0.6, blow: 0.35, work: 0.25, ambience: 0.22 };
+const LEVEL = { all: 1, player: 0.9, select: 0.7, map: 0.6, blow: 0.35, work: 0.25, ambience: 0.22 };
 const MAX_VOICES = 14;
+const KEPT_VOICES = 4; // never taken by blows, work or background: a big fight must not silence the notices
 const REPEAT_S = 0.15; // the same sound again this soon is dropped (a wall goes up in pieces)
 const SEEK_MS = 2500; // more game time than this between two frames is a jump: no backlog
 const MAX_BLOWS = 4; // per frame
@@ -103,6 +104,7 @@ export class GameSounds {
 
   dispose() {
     this.stopWaiting?.();
+    this.stopWaiting = null; // mounted again (React's development mode): it waits for a click again
     void this.ctx?.close();
     this.ctx = null;
   }
@@ -183,6 +185,13 @@ export class GameSounds {
     }
   }
 
+  /** A unit, animal or building clicked on the map: its sound, also with the replay paused. */
+  select(kind: "unit" | "building", typeId: number) {
+    if (!this.enabled || this.ctx?.state !== "running") return;
+    const event = kind === "unit" ? this.manifest?.units[typeId]?.[3] : this.manifest?.buildings[typeId]?.[2];
+    this.play(event, LEVEL.select, 0);
+  }
+
   // Now and then, a sound of the ground on view (birds over grass, waves over the sea).
   private ambience(how: Listening) {
     const ctx = this.ctx!;
@@ -221,7 +230,8 @@ export class GameSounds {
   private play(event: number | undefined, level: number, pan: number): AudioBufferSourceNode | null {
     const ctx = this.ctx;
     const m = this.manifest;
-    if (!ctx || !m || !event || this.voices >= MAX_VOICES) return null;
+    if (!ctx || !m || !event) return null;
+    if (this.voices >= (level < LEVEL.map ? MAX_VOICES - KEPT_VOICES : MAX_VOICES)) return null;
     const clips = m.events[event];
     if (!clips?.length) return null;
     const now = ctx.currentTime;

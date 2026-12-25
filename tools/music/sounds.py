@@ -1,7 +1,7 @@
-"""Game sounds for the viewer: apps/web/public/sounds/{ui,units,combat}.m4a + sounds.json.
+"""Game sounds for the viewer: apps/web/public/sounds/{ui,units,combat,voices,ambience}.m4a + sounds.json.
 
 What each unit, building and animal plays comes from the game's data file (the
-Wwise event ids of its train, attack and dying sounds); the interface sounds
+Wwise event ids of its train, attack, dying and selection sounds); the interface sounds
 (age up, technology researched, under attack...) are found by name: a Wwise event
 id is the FNV-1 hash of its name in lower case. bank.py follows each event to its
 .wem files, vgmstream decodes them and ffmpeg packs each group into one AAC file
@@ -31,7 +31,7 @@ RATE = 44100
 GAP = 0.25  # seconds of silence around each clip: AAC adds a short delay at the start
 # Per group: how many takes of each sound (a random container has up to a dozen) and
 # how long a clip can be (a collapse or a fanfare goes on; the start is what tells).
-LIMITS = {'ui': (1, 6.0), 'units': (2, 3.0), 'combat': (3, 2.5), 'ambience': (6, 10.0)}
+LIMITS = {'ui': (1, 6.0), 'units': (2, 3.0), 'combat': (3, 2.5), 'voices': (3, 3.0), 'ambience': (6, 10.0)}
 BITRATE = {'ambience': '32k'}  # birds and wind in the background: less is enough
 
 PACKAGES = ['Base.pck', 'Base.1.pck', 'DLC1.pck', 'DLC2.pck', 'DLC3.pck', 'DLCPortland.pck']
@@ -51,6 +51,7 @@ UI = {
     'relic': 'Play_Relic_Pickup',
     'tribute': 'Play_Tribute',
     'convert': 'Play_Monk_Convert_Complete',
+    'herd': 'play_animal_discovered',
     'victory': 'play_victory',
     'defeat': 'play_defeat',
     'market_buy': 'Play_Market_Buy',
@@ -75,6 +76,10 @@ AMBIENCE = {
 # work graphic (the lumberjack's axe, the miner's pick...). Farmers and foragers
 # have none in the game.
 WORK = {'tree': 123, 'gold': 579, 'stone': 124, 'build': 118, 'animal': 122}
+
+# The game's mining and building blows are recorded some 15 dB under the axe's: they
+# are raised to its peak, or they would not be heard under the rest.
+WORK_PEAK = 0.18  # of full scale (-15 dB)
 
 
 def work_event(dat, type_id):
@@ -113,25 +118,30 @@ def graphic_sound(dat, graphic_id):
 
 
 def unit_events(dat, type_id):
-    """[train, attack, dying] Wwise events of a unit (0 when it has none)."""
+    """[train, attack, dying, selection] Wwise events of a unit (0 when it has none)."""
     for civ in dat.civs[1:]:
         u = civ.units[type_id] if type_id < len(civ.units) else None
         if u is None:
             continue
         attack = graphic_sound(dat, u.type_50.attack_graphic) if u.type_50 else 0
-        return [unsigned(u.wwise_train_sound_id), attack, graphic_sound(dat, u.dying_graphic)]
-    return [0, 0, 0]
+        return [
+            unsigned(u.wwise_train_sound_id),
+            attack,
+            graphic_sound(dat, u.dying_graphic),
+            unsigned(u.wwise_selection_sound_id),
+        ]
+    return [0, 0, 0, 0]
 
 
 def building_events(dat, type_id):
-    """[built, destroyed] Wwise events of a building."""
+    """[built, destroyed, selection] Wwise events of a building."""
     for civ in dat.civs[1:]:
         u = civ.units[type_id] if type_id < len(civ.units) else None
         if u is None:
             continue
         built = unsigned(u.building.wwise_construction_sound_id) if u.building else 0
-        return [built, graphic_sound(dat, u.dying_graphic)]
-    return [0, 0]
+        return [built, graphic_sound(dat, u.dying_graphic), unsigned(u.wwise_selection_sound_id)]
+    return [0, 0, 0]
 
 
 def decode(wem, vgmstream, work, seconds):
@@ -172,6 +182,14 @@ def trim_silence(pcm, threshold=96):
     if not loud:
         return b''
     return pcm[loud[0] * 2 : (loud[-1] + 1) * 2]
+
+
+def raise_peak(pcm, peak):
+    """A quiet clip made louder until its peak is `peak` of full scale; a louder one, as it is."""
+    samples = struct.unpack(f'<{len(pcm) // 2}h', pcm)
+    top = max(map(abs, samples), default=0)
+    gain = peak * 32767 / top if top else 1
+    return struct.pack(f'<{len(samples)}h', *(round(s * gain) for s in samples)) if gain > 1 else pcm
 
 
 def write_sprite(clips, path, bitrate='48k'):
@@ -237,13 +255,16 @@ def main():
     work = {kind: work_event(dat, type_id) for kind, type_id in WORK.items()}
 
     # Which group (file) each event goes to: the interface first (small, loads fast).
-    groups = {'ui': list(ui.values()), 'units': [], 'combat': []}
-    for train, attack, dying in units.values():
+    groups = {'ui': list(ui.values()), 'units': [], 'combat': [], 'voices': []}
+    for train, attack, dying, selection in units.values():
         groups['units'].append(train)
         groups['combat'] += [attack, dying]
-    for built, destroyed in buildings.values():
+        groups['voices'].append(selection)
+    for built, destroyed, selection in buildings.values():
         groups['units'].append(built)
         groups['combat'].append(destroyed)
+        groups['voices'].append(selection)
+    work_events = {event for event, _ in work.values()}
     groups['combat'] += [event for event, _ in work.values()]
     groups['ambience'] = list(ambience.values())  # last: the least needed, and the biggest
 
@@ -262,7 +283,10 @@ def main():
                 indexes = []
                 for wem in wems:
                     data = wwise.wem_bytes(bank, streams, wem)
-                    pcm = trim_silence(decode(data, args.vgmstream, scratch, seconds)) if data else b''
+                    pcm = decode(data, args.vgmstream, scratch, seconds) if data else b''
+                    if event in work_events:
+                        pcm = raise_peak(pcm, WORK_PEAK)
+                    pcm = trim_silence(pcm)
                     if pcm:
                         indexes.append(len(clips) + len(pcm_clips))
                         pcm_clips.append(pcm)

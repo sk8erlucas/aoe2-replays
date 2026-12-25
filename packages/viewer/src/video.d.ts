@@ -12,7 +12,8 @@ export function videoFormat(height?: VideoHeight, vertical?: boolean): Promise<V
 export interface VideoTable {
   caption: string;
   columns: Array<{ key: string; label: string }>;
-  players: Array<{ number: number; name: string; color: string; newTeam?: boolean }>;
+  /** In the order they are listed at game time t (it follows the score). */
+  players: (t: number) => Array<{ number: number; name: string; color: string; newTeam?: boolean }>;
   /** Cells by player number at game time t (numbers already formatted are fine). */
   rows: (t: number) => Map<number, Record<string, number | string | null>>;
 }

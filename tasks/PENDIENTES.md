@@ -51,8 +51,9 @@ Todo lo que falta, en un solo lugar: lo que necesita una decisión o acción tuy
 ### Gráficos y sonido
 - [ ] Unidades separadas al dibujar ([50](./done/50-unidades-separadas.md)): ver con un video del juego cuánto se separa un grupo quieto, y si conviene pasarlo al motor.
 - [ ] Comparar con el juego los números estimados: cuánto tarda en caer un árbol (5 s, [48](./done/48-fidelidad-visual.md)) y a qué distancia se abre una puerta (1 casilla, [51](./done/51-graficos-del-juego.md)).
-- [ ] **Fidelidad, lo que falta** ([52](./done/52-fidelidad-del-juego.md)): animación de las unidades quietas (unos 30 MB más de atlas o más), derrumbe animado de los edificios (3,4 GB en el juego: hay que elegir), velas animadas, y comparar con una captura del juego el teñido de los colores de jugador, el movimiento del agua y la luz de las lomas, que son estimados.
+- [ ] **Fidelidad, lo que falta** ([52](./done/52-fidelidad-del-juego.md)): animación de las unidades quietas (unos 30 MB más de atlas o más), velas animadas, y comparar con una captura del juego el teñido de los colores de jugador, el movimiento del agua y la luz de las lomas, que son estimados.
 - [ ] Bordes de las granjas mezclados con el terreno de al lado y sonidos del juego (bancos de Wwise): avanzar de edad, chat, construir ([08](./done/08-experiencia-de-juego.md)).
+
 
 ### Web e infraestructura
 - [ ] Con la clave de Resend: recuperar la contraseña (enlace de un solo uso, misma respuesta exista o no el email), verificar el email al registrarse y actualizar `/privacy`, LEGAL, DEPLOY y las variables ([13](./done/13-cuentas.md)).

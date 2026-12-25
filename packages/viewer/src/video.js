@@ -392,7 +392,8 @@ function drawScore(ctx, w, h, t, score, unit, font, below) {
 
 // The viewer's players panel (the tab picked there), top right: a caption, a
 // header row and one row per player with its colour swatch.
-function drawTable(ctx, w, t, { caption, columns, players, rows }, unit, font) {
+function drawTable(ctx, w, t, { caption, columns, players: listed, rows }, unit, font) {
+  const players = listed(t);
   const data = rows(t);
   const pad = 8 * unit;
   const line = 19 * unit;

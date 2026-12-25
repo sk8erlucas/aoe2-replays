@@ -83,6 +83,8 @@ export interface Building {
   y: number;
   t: number;
   size: number;
+  /** When its construction begins (the first builder arrives), estimated. */
+  startT: number;
   buildTime: number;
   /** When its owner deleted it (Infinity if never). */
   removedAt: number;
@@ -638,7 +640,7 @@ export function estimateGifBytes(range: { from: number; to: number; speed: numbe
 /** Who hears a sound: everyone, where it happens on the map (on screen), or only its player (and `to`). sounds.js */
 export type SoundScope = 'all' | 'map' | 'player';
 export type SoundKind =
-  | 'train' | 'built' | 'destroyed' | 'die' | 'convert' | 'tech' | 'age_up'
+  | 'train' | 'built' | 'destroyed' | 'die' | 'convert' | 'herd' | 'tech' | 'age_up'
   | 'wonder_started' | 'wonder_completed' | 'wonder_destroyed' | 'eliminated'
   | 'under_attack' | 'town_under_attack' | 'flare' | 'relic' | 'tribute' | 'market_buy' | 'market_sell'
   | 'victory' | 'defeat';

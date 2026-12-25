@@ -171,3 +171,23 @@ test('victory and defeat: when the losers resign, from the known result or the r
     [120000, 'victory', 2],
   ]);
 });
+
+test('a unit cries out when its player deletes it, not when it falls in a fight', () => {
+  const r = new Replay(replayData([]));
+  const u = r.units.find((v) => v.typeId === 83);
+  u.removedAt = 5000;
+  u.fell = true;
+  assert.equal(soundTimeline(r).filter((s) => s.kind === 'die').length, 0);
+  u.fell = false;
+  u.deleted = true;
+  assert.deepEqual(soundTimeline(r).filter((s) => s.kind === 'die').map((s) => [s.t, s.scope, s.player]), [[5000, 'map', 1]]);
+});
+
+test("finding a herdable is its finder's own sound, not a monk's conversion", () => {
+  const data = replayData([{ t: 60_000, type: 'MOVE', player: 1, object_ids: [101], x: 13, y: 10 }]);
+  data.initial_objects.push({ id: 403, player: 0, type_id: 594, class_id: 70, x: 13, y: 10 });
+  data.legend.objects[594] = { name: 'Sheep', category: 'animal' };
+  const sounds = soundTimeline(new Replay(data));
+  assert.equal(sounds.filter((s) => s.kind === 'convert').length, 0);
+  assert.deepEqual(sounds.filter((s) => s.kind === 'herd').map((s) => [s.scope, s.player]), [['player', 1]]);
+});

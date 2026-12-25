@@ -5,10 +5,11 @@
 // - 'all': every player hears it, wherever they look (someone reaching an age,
 //   a wonder started, finished or destroyed, a player out of the game).
 // - 'map': it happens somewhere on the map and is heard where you look (a unit
-//   falling, a building collapsing, a conversion, a blow).
+//   its player deletes, an animal brought down, a building collapsing, a
+//   conversion, a blow). Units that fall in a fight have no sound of their own.
 // - 'player': only its player hears it (a unit trained, a building finished, a
-//   technology researched, under attack) or those it was sent to (flares,
-//   tribute). The page plays them only for the player whose view is selected.
+//   technology researched, a herdable found, under attack) or those it was sent
+//   to (flares, tribute). The page plays them only for the player whose view is selected.
 //
 // Like everything the engine infers, the times are estimated: trained units come
 // out when the engine thinks they do, and "under attack" follows its fights.
@@ -23,7 +24,7 @@ const at = (o, t) => (o.positionAt ? o.positionAt(t) : { x: o.x, y: o.y });
 /**
  * Every sound of a replay, sorted by time: { t, kind, scope, player, typeId?, x?, y?, to? }.
  * `to`: who else hears a 'player' sound (flares, tribute). Kinds: train, built, destroyed,
- * die, convert, tech, age_up, wonder_started, wonder_completed, wonder_destroyed,
+ * die, convert, herd, tech, age_up, wonder_started, wonder_completed, wonder_destroyed,
  * eliminated, under_attack, town_under_attack, flare, relic, tribute, market_buy, market_sell.
  */
 export function soundTimeline(replay) {
@@ -38,11 +39,14 @@ export function soundTimeline(replay) {
     if (u.player > 0 && u.key !== undefined && u.spawnT > 0 && !u.was) {
       add({ t: u.spawnT, kind: 'train', scope: 'player', player: u.player, typeId: u.typeId, ...at(u, u.spawnT) });
     }
-    if (u.converted) {
+    const herdable = replay.herdables.has(u);
+    // A herdable found (or taken from another player): a sound of its own, not the monk's.
+    if (herdable && u.was && u.player > 0) add({ t: u.spawnT, kind: 'herd', scope: 'player', player: u.player, typeId: u.typeId, ...at(u, u.spawnT) });
+    if (u.converted && !herdable) {
       add({ t: u.removedAt, kind: 'convert', scope: 'map', player: u.player, typeId: u.typeAt(u.removedAt - 1), ...at(u, u.removedAt) });
-    } else {
-      const died = u.killedAt < Infinity ? u.killedAt : u.fell ? u.removedAt : Infinity;
-      // A trained unit the orders never name again is dropped where it came out: no fall to hear.
+    } else if (!u.converted) {
+      // As in the game: a unit cries out when its player deletes it, not when it falls in a fight.
+      const died = u.killedAt < Infinity ? u.killedAt : u.deleted ? u.removedAt : Infinity;
       if (died < Infinity && died > u.spawnT) add({ t: died, kind: 'die', scope: 'map', player: u.player, typeId: u.typeAt(died - 1), ...at(u, died) });
     }
     for (const trip of u.relicTrips ?? []) add({ t: trip.t0, kind: 'relic', scope: 'player', player: u.player, ...at(u, trip.t0) });

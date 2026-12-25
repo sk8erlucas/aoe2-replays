@@ -2,6 +2,10 @@
 
 Lo hecho en cada sesión, de lo más nuevo a lo más viejo. Lo que falta está en [`PENDIENTES.md`](../PENDIENTES.md).
 
+## Hecho el 25/12/2026
+- **Voces al seleccionar y filas que se deslizan** ([62](./62-voces-y-filas-que-se-deslizan.md)): un clic en una unidad, un animal o un edificio reproduce su sonido del juego; construir y minar se oyen; las filas del puntaje y los paneles se deslizan al cambiar de orden; el panel de selección anda con la partida en pausa. El derrumbe animado de los edificios queda descartado.
+- **Sonidos corregidos y orden por puntaje** ([61](./61-sonidos-y-orden-por-puntaje.md)): la oveja encontrada tiene su sonido del juego (no el del monje), las unidades gritan solo cuando su jugador las elimina, y el puntaje, los paneles y el video ordenan los equipos y sus jugadores por puntaje a medida que cambia. Margen sobre las banderitas de edad y el mismo número de equipo en todo el visor.
+
 ## Hecho el 24/12/2026
 - **Ovejas y animales de pastoreo** ([60](./60-ovejas.md)): pasan al jugador que llega a verlos (a 3 casillas, como en el juego) o que les da una orden, y se pintan de su color; los animales que dan comida caminan y pastan con los gráficos del juego (`tools/sprites/animals.py`).
 - **Interfaz más fiel al juego** ([59](./59-interfaz-fiel-al-juego.md)):
